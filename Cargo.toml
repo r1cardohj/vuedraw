@@ -1,0 +1,11 @@
+[workspace]
+members = [
+  "crates/renderer-wgpu",
+  "crates/desktop-host",
+]
+resolver = "2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

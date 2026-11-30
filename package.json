@@ -9,6 +9,8 @@
   "scripts": {
     "dev": "npm run dev -w @vuedraw/counter",
     "build": "npm run build -w @vuedraw/counter",
+    "build:desktop": "vite build --config apps/counter/vite.desktop.config.ts",
+    "dev:desktop": "npm run build:desktop && cargo run -p vuedraw-desktop-host --release",
     "typecheck": "vue-tsc --noEmit -p apps/counter/tsconfig.json",
     "test:smoke": "node scripts/smoke-cdp.mjs"
   },
