@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 
 	"github.com/dop251/goja"
 )
@@ -44,24 +43,6 @@ func newApplicationFromSource(bundleName, bundle string) (*application, error) {
 func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	runtime := goja.New()
 	app.js = runtime
-
-	// Load Vue shared utilities first, then the HMR runtime.
-	sharedPath := filepath.Join(filepath.Dir(bundleName), "..", "..", "..", "..", "node_modules", "@vue", "shared", "dist", "shared.cjs.js")
-	if sharedSource, err := os.ReadFile(sharedPath); err == nil {
-		wrapped := fmt.Sprintf(`(function(exports, require, module) { %s })(moduleExports, function(){}, {exports: moduleExports})`, string(sharedSource))
-		runtime.Set("moduleExports", runtime.NewObject())
-		if _, err := runtime.RunScript("shared.cjs.js", wrapped); err != nil {
-			log.Printf("hmr: load vue shared: %v", err)
-		}
-	}
-	hmrPath := filepath.Join(filepath.Dir(bundleName), "..", "..", "..", "..", "node_modules", "@vue", "runtime-core", "dist", "runtime-core.cjs.js")
-	if hmrSource, err := os.ReadFile(hmrPath); err == nil {
-		wrapped := fmt.Sprintf(`(function(exports, require, module) { %s })(moduleExports, function(){ return moduleExports }, {exports: moduleExports})`, string(hmrSource))
-		if _, err := runtime.RunScript("runtime-core.cjs.js", wrapped); err != nil {
-			log.Printf("hmr: load vue runtime: %v", err)
-		}
-	}
-
 	native := runtime.NewObject()
 	if err := native.Set("getViewport", func() string {
 		encoded, _ := json.Marshal(app.renderer.viewport)
