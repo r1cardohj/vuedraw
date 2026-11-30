@@ -25,7 +25,9 @@ npm install
 npm run dev
 ```
 
-The root command starts the Counter example. Each application also owns its development command:
+The root command starts the Counter example. Development mode rebuilds and restarts the application after successful source changes while preserving the current application after build errors.
+
+Each application also owns its development command:
 
 ```bash
 npm run dev --workspace @vuedraw/counter

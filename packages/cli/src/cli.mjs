@@ -20,6 +20,70 @@ function run(command, args, cwd) {
   })
 }
 
+function stopProcess(child) {
+  return new Promise((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      resolve()
+      return
+    }
+    child.once('error', resolve)
+    child.once('exit', resolve)
+    child.kill()
+  })
+}
+
+async function startDevelopment(appDirectory, appName, configFile, bundlePath) {
+  const developmentDirectory = path.join(appDirectory, 'node_modules', '.vuedraw')
+  await mkdir(developmentDirectory, { recursive: true })
+  const executableName = process.platform === 'win32' ? `${appName}-dev.exe` : `${appName}-dev`
+  const executablePath = path.join(developmentDirectory, executableName)
+  await run('go', ['build', '-o', executablePath, '.'], desktopDirectory)
+
+  let application = null
+  let closing = false
+  let restartRequested = false
+  let restarting = false
+
+  async function restart() {
+    restartRequested = true
+    if (restarting) return
+    restarting = true
+    try {
+      while (restartRequested && !closing) {
+        restartRequested = false
+        if (application) {
+          await stopProcess(application)
+          application = null
+        }
+        if (closing) break
+        application = spawn(executablePath, ['-app', bundlePath], {
+          cwd: path.dirname(bundlePath),
+          stdio: 'inherit',
+        })
+        application.once('error', (error) => { console.error(error.message) })
+      }
+    } finally {
+      restarting = false
+    }
+  }
+
+  const watcher = await viteBuild({ configFile, build: { watch: {} } })
+  watcher.on('event', (event) => {
+    if (event.code === 'END') void restart().catch((error) => { console.error(error.message) })
+    if (event.code === 'ERROR') console.error(event.error)
+  })
+
+  async function shutdown() {
+    if (closing) return
+    closing = true
+    await watcher.close()
+    if (application) await stopProcess(application)
+    process.exit(0)
+  }
+  process.once('SIGINT', () => { void shutdown() })
+  process.once('SIGTERM', () => { void shutdown() })
+}
+
 async function main() {
   const command = process.argv[2]
   if (command !== 'dev' && command !== 'build') {
@@ -33,13 +97,13 @@ async function main() {
 
   const outputDirectory = path.join(appDirectory, 'dist', 'desktop')
   const bundlePath = path.join(outputDirectory, 'app.js')
-  await viteBuild({ configFile: path.join(appDirectory, 'vite.desktop.config.ts') })
-
+  const configFile = path.join(appDirectory, 'vite.desktop.config.ts')
   if (command === 'dev') {
-    await run('go', ['run', '.', '-app', bundlePath], desktopDirectory)
+    await startDevelopment(appDirectory, appName, configFile, bundlePath)
     return
   }
 
+  await viteBuild({ configFile })
   const executableName = process.platform === 'win32' ? `${appName}.exe` : appName
   const executablePath = path.join(outputDirectory, executableName)
   const linkerFlags = process.platform === 'win32' ? '-s -w -H=windowsgui' : '-s -w'
