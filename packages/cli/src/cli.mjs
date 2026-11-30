@@ -32,6 +32,39 @@ function stopProcess(child) {
   })
 }
 
+function hmrBridgePlugin() {
+  return {
+    name: 'vuedraw-hmr-bridge',
+    configResolved(config) {
+      config.devServer = { config: { server: { hmr: true } } }
+    },
+    transform(code, id) {
+      if (!id.endsWith('.vue')) return null
+      // @vitejs/plugin-vue only injects HMR in dev server mode; we do it here for build watch.
+      const hmrId = JSON.stringify(id.replace(/\?.*$/, ''))
+      const injected = `
+_sfc_main.__hmrId = ${hmrId};
+typeof __VUE_HMR_RUNTIME__ !== 'undefined' && __VUE_HMR_RUNTIME__.createRecord(_sfc_main.__hmrId, _sfc_main);
+globalThis.__vuedrawHotAccept && globalThis.__vuedrawHotAccept(${hmrId}, (mod) => {
+  if (!mod) return;
+  const { default: updated, _rerender_only } = mod;
+  if (_rerender_only) {
+    __VUE_HMR_RUNTIME__.rerender(updated.__hmrId, updated.render);
+  } else {
+    __VUE_HMR_RUNTIME__.reload(updated.__hmrId, updated);
+  }
+});
+`
+      return { code: code + injected, map: null }
+    },
+    renderChunk(code) {
+      return code
+        .replace(/import\.meta\.hot\.accept/g, 'globalThis.__vuedrawHotAccept')
+        .replace(/import\.meta\.hot\.on/g, 'globalThis.__vuedrawHotOn')
+    },
+  }
+}
+
 async function startDevelopment(appDirectory, appName, configFile, bundlePath) {
   const developmentDirectory = path.join(appDirectory, 'node_modules', '.vuedraw')
   await mkdir(developmentDirectory, { recursive: true })
@@ -48,7 +81,11 @@ async function startDevelopment(appDirectory, appName, configFile, bundlePath) {
   })
   application.once('error', (error) => { console.error(error.message) })
 
-  const watcher = await viteBuild({ configFile, build: { watch: {} } })
+  const watcher = await viteBuild({
+    configFile,
+    build: { watch: {} },
+    plugins: [hmrBridgePlugin()],
+  })
   watcher.on('event', (event) => {
     if (event.code === 'ERROR') console.error(event.error)
   })
