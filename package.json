@@ -12,6 +12,9 @@
     "build:sfc": "vite build --config desktop/vite.config.ts",
     "build:desktop": "npm run build:sfc && go -C desktop build -trimpath -ldflags=\"-s -w\" .",
     "dev:desktop": "npm run build:sfc && go -C desktop run .",
+    "test": "npm run test:unit && npm run test:go",
+    "test:unit": "vitest run",
+    "test:go": "go -C desktop test ./...",
     "typecheck": "vue-tsc --noEmit -p apps/counter/tsconfig.json"
   },
   "devDependencies": {
@@ -21,6 +24,7 @@
     "postcss": "^8.5.0",
     "typescript": "^5.8.0",
     "vite": "^7.0.0",
+    "vitest": "^3.2.7",
     "vue-tsc": "^3.0.0"
   }
 }

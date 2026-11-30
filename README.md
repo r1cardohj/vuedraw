@@ -59,10 +59,12 @@ The current Counter example produced the following results on one Windows develo
 ## Checks
 
 ```bash
+npm test
 npm run typecheck
-go -C desktop test ./...
 go -C desktop vet ./...
 ```
+
+`npm test` runs the Vitest suites for layout, events, and reactive rendering, followed by the Go tests for text measurement, color parsing, font caching, and CPU rasterization.
 
 With the desktop window running on Windows:
 

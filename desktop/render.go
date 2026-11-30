@@ -81,6 +81,10 @@ func fontWeightValue(value any) float64 {
 	switch value := value.(type) {
 	case float64:
 		return value
+	case int:
+		return float64(value)
+	case int64:
+		return float64(value)
 	case string:
 		parsed, _ := strconv.ParseFloat(value, 64)
 		return parsed
