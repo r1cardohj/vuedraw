@@ -9,6 +9,17 @@ const defaults: Record<string, Style> = {
     fontSize: 16,
     fontWeight: 400,
   },
+  input: {
+    backgroundColor: '#ffffff',
+    borderRadius: 6,
+    color: '#111827',
+    fontSize: 16,
+    fontWeight: 400,
+    paddingTop: 10,
+    paddingRight: 12,
+    paddingBottom: 10,
+    paddingLeft: 12,
+  },
   button: {
     alignItems: 'center',
     backgroundColor: '#2563eb',

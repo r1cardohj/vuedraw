@@ -72,6 +72,25 @@ describe('createFrame', () => {
     ])
   })
 
+  it('distributes remaining main-axis space to growing children', () => {
+    const host = new TestHost()
+    const first = element('view', { style: { width: 40, height: 20 } })
+    const growing = element('view', { style: { height: 20, flexGrow: 1 } })
+    const last = element('view', { style: { width: 40, height: 20 } })
+    const container = element('view', {
+      style: { width: 300, height: 100, padding: 10, flexDirection: 'row', gap: 10 },
+    }, [first, growing, last])
+
+    const frame = createFrame(element('root', {}, [container]), host)
+    const children = frame.boxes[0]?.children
+
+    expect(children?.map(({ x, width }) => ({ x, width }))).toEqual([
+      { x: 10, width: 40 },
+      { x: 60, width: 180 },
+      { x: 250, width: 40 },
+    ])
+  })
+
   it('resolves registered classes before inline styles', () => {
     const unregister = registerStyles('layout-test', {
       title: { color: '#111111', fontSize: 20 },

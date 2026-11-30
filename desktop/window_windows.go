@@ -19,6 +19,10 @@ const (
 	wmPaint        = 0x000f
 	wmClose        = 0x0010
 	wmEraseBkgnd   = 0x0014
+	wmKeyDown      = 0x0100
+	wmChar         = 0x0102
+	wmMouseMove    = 0x0200
+	wmLButtonDown  = 0x0201
 	wmLButtonUp    = 0x0202
 	wsCaption      = 0x00c00000
 	wsSysMenu      = 0x00080000
@@ -208,6 +212,44 @@ func (host *nativeWindow) run() error {
 	}
 }
 
+func virtualKeyName(key uintptr) string {
+	switch key {
+	case 0x08:
+		return "Backspace"
+	case 0x09:
+		return "Tab"
+	case 0x0d:
+		return "Enter"
+	case 0x1b:
+		return "Escape"
+	case 0x23:
+		return "End"
+	case 0x24:
+		return "Home"
+	case 0x25:
+		return "ArrowLeft"
+	case 0x26:
+		return "ArrowUp"
+	case 0x27:
+		return "ArrowRight"
+	case 0x28:
+		return "ArrowDown"
+	case 0x2e:
+		return "Delete"
+	default:
+		return ""
+	}
+}
+
+func (host *nativeWindow) pointer(eventType string, lParam uintptr) {
+	x := int16(lParam & 0xffff)
+	y := int16((lParam >> 16) & 0xffff)
+	if _, err := host.app.dispatchPointer(goja.Undefined(), host.app.js.ToValue(eventType), host.app.js.ToValue(x), host.app.js.ToValue(y)); err != nil {
+		log.Printf("dispatch JavaScript pointer event: %v", err)
+		postQuitMessage(1)
+	}
+}
+
 func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lParam uintptr) uintptr {
 	switch message {
 	case wmSize:
@@ -223,11 +265,27 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 			}
 		}
 		return 0
+	case wmMouseMove:
+		host.pointer("pointermove", lParam)
+		return 0
+	case wmLButtonDown:
+		host.pointer("pointerdown", lParam)
+		return 0
 	case wmLButtonUp:
-		x := int16(lParam & 0xffff)
-		y := int16((lParam >> 16) & 0xffff)
-		if _, err := host.app.dispatchClick(goja.Undefined(), host.app.js.ToValue(x), host.app.js.ToValue(y)); err != nil {
-			log.Printf("dispatch JavaScript click: %v", err)
+		host.pointer("pointerup", lParam)
+		host.pointer("click", lParam)
+		return 0
+	case wmKeyDown:
+		if key := virtualKeyName(wParam); key != "" {
+			if _, err := host.app.keyDown(goja.Undefined(), host.app.js.ToValue(key)); err != nil {
+				log.Printf("dispatch JavaScript key event: %v", err)
+				postQuitMessage(1)
+			}
+		}
+		return 0
+	case wmChar:
+		if _, err := host.app.textInput(goja.Undefined(), host.app.js.ToValue(uint16(wParam))); err != nil {
+			log.Printf("dispatch JavaScript text input: %v", err)
 			postQuitMessage(1)
 		}
 		return 0

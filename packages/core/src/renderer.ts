@@ -8,7 +8,13 @@ import type {
   RenderFrame,
   RenderHost,
 } from '@vuedraw/renderer-interface'
-import { dispatchPointer } from './events'
+import {
+  dispatchKey,
+  dispatchPointer,
+  dispatchTextInput,
+  findFocusable,
+  findPointerTarget,
+} from './events'
 import { createFrame } from './layout'
 import { onStylesChange } from './styles'
 
@@ -18,6 +24,12 @@ function detach(child: HostNode): void {
   const index = parent.children.indexOf(child)
   if (index >= 0) parent.children.splice(index, 1)
   child.parent = null
+}
+
+function isAttached(root: HostElement, element: HostElement): boolean {
+  let current: HostElement | null = element
+  while (current?.parent) current = current.parent
+  return current === root
 }
 
 function createVueRenderer(invalidate: () => void) {
@@ -96,10 +108,12 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   let mounted = false
   let scheduled = false
   let frame: RenderFrame | null = null
+  let focused: HostElement | null = null
 
   const render = () => {
     if (!mounted) return
-    frame = createFrame(root, host)
+    if (focused && !isAttached(root, focused)) focused = null
+    frame = createFrame(root, host, focused)
     host.render(frame)
   }
 
@@ -117,7 +131,18 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   const app = vueApp as VuedrawApp
 
   host.setPointerHandler((event: HostPointerEvent) => {
-    if (frame) dispatchPointer(frame, event)
+    if (!frame) return
+    if (event.type === 'pointerdown') {
+      focused = findFocusable(findPointerTarget(frame, event.x, event.y))
+      invalidate()
+    }
+    dispatchPointer(frame, event)
+  })
+  host.setKeyHandler((event) => {
+    if (focused) dispatchKey(focused, event)
+  })
+  host.setTextInputHandler((text) => {
+    if (focused) dispatchTextInput(focused, text)
   })
   host.setResizeHandler(invalidate)
   const unsubscribeStyles = onStylesChange(invalidate)
@@ -133,6 +158,7 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   app.unmount = () => {
     unmount()
     mounted = false
+    focused = null
     unsubscribeStyles()
   }
 

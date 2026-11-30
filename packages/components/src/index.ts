@@ -1,4 +1,7 @@
 import { defineComponent, h, type Plugin } from '@vue/runtime-core'
+import { Input } from './input'
+
+export { Input } from './input'
 
 export const View = defineComponent({
   name: 'View',
@@ -33,5 +36,6 @@ export const VuedrawComponents: Plugin = {
     app.component('View', View)
     app.component('Text', Text)
     app.component('Button', Button)
+    app.component('Input', Input)
   },
 }

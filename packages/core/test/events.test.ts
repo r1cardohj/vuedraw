@@ -41,6 +41,27 @@ describe('dispatchPointer', () => {
     expect(parentClick).toHaveBeenCalledTimes(2)
   })
 
+  it('dispatches pointer lifecycle events to their corresponding handlers', () => {
+    const pointerDown = vi.fn()
+    const pointerUp = vi.fn()
+    const pointerMove = vi.fn()
+    const button = element('button', {
+      style: { width: 100, height: 40 },
+      onPointerdown: pointerDown,
+      onPointerup: pointerUp,
+      onPointermove: pointerMove,
+    })
+    const frame = createFrame(element('root', {}, [button]), new TestHost())
+
+    dispatchPointer(frame, { type: 'pointerdown', x: 10, y: 10 })
+    dispatchPointer(frame, { type: 'pointerup', x: 10, y: 10 })
+    dispatchPointer(frame, { type: 'pointermove', x: 10, y: 10 })
+
+    expect(pointerDown).toHaveBeenCalledOnce()
+    expect(pointerUp).toHaveBeenCalledOnce()
+    expect(pointerMove).toHaveBeenCalledOnce()
+  })
+
   it('invokes every function in a handler array', () => {
     const first = vi.fn()
     const second = vi.fn()

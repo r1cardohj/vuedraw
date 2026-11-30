@@ -31,6 +31,7 @@ Each application also owns its development command:
 
 ```bash
 npm run dev --workspace @vuedraw/counter
+npm run dev:todo
 ```
 
 ## Build
@@ -46,12 +47,12 @@ Development builds keep `app.js` external for inspection and pass it to the host
 ## Current capabilities
 
 - Vue SFC and Composition API through a custom `@vue/runtime-core` renderer
-- `View`, `Text`, and `Button` components
+- `View`, `Text`, `Button`, and controlled single-line `Input` components
 - Basic class styles, inline style objects, and a small Flex subset
 - Reactive updates through goja and a native bridge
 - Custom OpenGL shaders for rectangles and rounded rectangles
 - CPU-rasterized glyph images rendered as cached GPU textures
-- Win32 window events, clicking, resizing, and on-demand redraws
+- Win32 pointer events, keyboard input, focus, resizing, and on-demand redraws
 - Zero CGo and no third-party windowing or graphics engine
 
 ## Measurements
@@ -76,10 +77,16 @@ go -C desktop vet ./...
 
 `npm test` runs the Vitest suites for layout, events, and reactive rendering, followed by the Go tests for text measurement, color parsing, font caching, and CPU rasterization.
 
-With the desktop window running on Windows:
+With the Counter desktop window running on Windows:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/desktop-smoke.ps1
+```
+
+With the Todo desktop window running:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/todo-smoke.ps1
 ```
 
 ## Repository layout
@@ -89,8 +96,9 @@ packages/core/               Vue renderer, layout, styles, and events
 packages/renderer-interface/ Host, layout, and render-command interfaces
 packages/renderer-desktop/   goja RenderHost adapter
 packages/cli/                Application development and build commands
-packages/components/         View, Text, and Button
-apps/counter/                Shared Vue SFC example
+packages/components/         View, Text, Button, and Input
+apps/counter/                Counter Vue SFC example
+apps/todo/                   Todo input and list example
 desktop/                     goja and the custom Windows backend
 build/                       Vite SFC style compilation
 scripts/                     Desktop smoke checks

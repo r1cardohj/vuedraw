@@ -1,5 +1,7 @@
 import type {
   HostElement,
+  HostKeyEvent,
+  HostNode,
   HostPointerEvent,
   LayoutBox,
   RenderFrame,
@@ -15,8 +17,8 @@ function findDeepestBox(boxes: LayoutBox[], x: number, y: number): LayoutBox | u
   }
 }
 
-function invokeHandler(element: HostElement, event: HostPointerEvent): boolean {
-  const handler = element.props.onClick
+function invokeHandler(element: HostElement, name: string, event: unknown): boolean {
+  const handler = element.props[name]
   if (Array.isArray(handler)) {
     handler.forEach((item) => {
       if (typeof item === 'function') item(event)
@@ -30,12 +32,50 @@ function invokeHandler(element: HostElement, event: HostPointerEvent): boolean {
   return false
 }
 
+function pointerHandlerName(type: HostPointerEvent['type']): string {
+  switch (type) {
+    case 'pointerdown': return 'onPointerdown'
+    case 'pointerup': return 'onPointerup'
+    case 'pointermove': return 'onPointermove'
+    case 'click': return 'onClick'
+  }
+}
+
+export function findPointerTarget(frame: RenderFrame, x: number, y: number): HostElement | null {
+  return findDeepestBox(frame.boxes, x, y)?.source ?? null
+}
+
+export function findFocusable(element: HostElement | null): HostElement | null {
+  let current = element
+  while (current) {
+    if (current.type === 'input') return current
+    current = current.parent
+  }
+  return null
+}
+
 export function dispatchPointer(frame: RenderFrame, event: HostPointerEvent): void {
-  const box = findDeepestBox(frame.boxes, event.x, event.y)
-  let element = box?.source ?? null
+  let element = findPointerTarget(frame, event.x, event.y)
+  const handlerName = pointerHandlerName(event.type)
 
   while (element) {
-    if (invokeHandler(element, event)) return
+    if (invokeHandler(element, handlerName, event)) return
     element = element.parent
+  }
+}
+
+export function dispatchKey(element: HostElement, event: HostKeyEvent): void {
+  let current: HostNode | null = element
+  while (current?.kind === 'element') {
+    if (invokeHandler(current, 'onKeydown', event)) return
+    current = current.parent
+  }
+}
+
+export function dispatchTextInput(element: HostElement, text: string): void {
+  let current: HostNode | null = element
+  while (current?.kind === 'element') {
+    if (invokeHandler(current, 'onTextinput', text)) return
+    current = current.parent
   }
 }

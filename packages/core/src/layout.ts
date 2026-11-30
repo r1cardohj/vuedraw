@@ -47,7 +47,17 @@ function getText(node: HostNode): string {
 }
 
 function isTextElement(element: HostElement): boolean {
-  return element.type === 'text' || element.type === 'button'
+  return element.type === 'text' || element.type === 'button' || element.type === 'input'
+}
+
+function inputText(element: HostElement): string {
+  const value = typeof element.props.value === 'string' ? element.props.value : ''
+  if (value) return value
+  return typeof element.props.placeholder === 'string' ? element.props.placeholder : ''
+}
+
+function elementText(element: HostElement): string {
+  return element.type === 'input' ? inputText(element) : getText(element)
 }
 
 function measureElement(
@@ -64,7 +74,7 @@ function measureElement(
   let contentHeight = 0
 
   if (isTextElement(element)) {
-    const metrics = host.measureText(getText(element), style)
+    const metrics = host.measureText(elementText(element), style)
     contentWidth = metrics.width
     contentHeight = metrics.height
   } else {
@@ -95,9 +105,10 @@ function layoutElement(
   availableWidth: number,
   availableHeight: number,
   host: RenderHost,
+  sizeOverride?: Size,
 ): LayoutBox {
   const style = resolveStyle(element)
-  const size = measureElement(element, availableWidth, availableHeight, host)
+  const size = sizeOverride ?? measureElement(element, availableWidth, availableHeight, host)
   const edges = getEdges(style)
   const box: LayoutBox = {
     source: element,
@@ -117,9 +128,22 @@ function layoutElement(
   const sizes = children.map((child) => measureElement(child, innerWidth, innerHeight, host))
   const gap = style.gap ?? 0
   const isRow = style.flexDirection === 'row'
-  const occupiedMain = sizes.reduce((total, childSize) => total + (isRow ? childSize.width : childSize.height), 0)
+  let occupiedMain = sizes.reduce((total, childSize) => total + (isRow ? childSize.width : childSize.height), 0)
     + Math.max(0, children.length - 1) * gap
-  const freeMain = Math.max(0, (isRow ? innerWidth : innerHeight) - occupiedMain)
+  let freeMain = Math.max(0, (isRow ? innerWidth : innerHeight) - occupiedMain)
+  const totalGrow = children.reduce((total, child) => total + Math.max(0, resolveStyle(child).flexGrow ?? 0), 0)
+  if (totalGrow > 0 && freeMain > 0) {
+    children.forEach((child, index) => {
+      const childSize = sizes[index]
+      if (!childSize) return
+      const grow = Math.max(0, resolveStyle(child).flexGrow ?? 0)
+      const growth = freeMain * grow / totalGrow
+      if (isRow) childSize.width += growth
+      else childSize.height += growth
+      occupiedMain += growth
+    })
+    freeMain = Math.max(0, (isRow ? innerWidth : innerHeight) - occupiedMain)
+  }
   const justifyOffset = style.justifyContent === 'center'
     ? freeMain / 2
     : style.justifyContent === 'flex-end' ? freeMain : 0
@@ -134,14 +158,18 @@ function layoutElement(
       : style.alignItems === 'flex-end' ? freeCross : 0
     const childX = x + edges.left + (isRow ? mainOffset : crossOffset)
     const childY = y + edges.top + (isRow ? crossOffset : mainOffset)
-    box.children.push(layoutElement(child, childX, childY, innerWidth, innerHeight, host))
+    box.children.push(layoutElement(child, childX, childY, innerWidth, innerHeight, host, childSize))
     mainOffset += (isRow ? childSize.width : childSize.height) + gap
   })
 
   return box
 }
 
-function createCommands(box: LayoutBox): RenderCommand[] {
+function createCommands(
+  box: LayoutBox,
+  host: RenderHost,
+  focusedElement: HostElement | null,
+): RenderCommand[] {
   const commands: RenderCommand[] = []
   const { style } = box
 
@@ -160,22 +188,47 @@ function createCommands(box: LayoutBox): RenderCommand[] {
   if (isTextElement(box.source)) {
     const edges = getEdges(style)
     const fontSize = style.fontSize ?? 16
+    const value = box.source.type === 'input' && typeof box.source.props.value === 'string'
+      ? box.source.props.value
+      : ''
+    const textColor = box.source.type === 'input' && !value
+      ? '#9ca3af'
+      : style.color ?? '#111827'
+    const textX = box.x + edges.left
     commands.push({
       kind: 'text',
-      text: getText(box.source),
-      x: box.x + edges.left,
+      text: elementText(box.source),
+      x: textX,
       y: box.y + edges.top + fontSize,
-      color: style.color ?? '#111827',
+      color: textColor,
       fontSize,
       fontWeight: style.fontWeight ?? 400,
     })
+    if (box.source === focusedElement && box.source.type === 'input') {
+      const cursor = typeof box.source.props.cursor === 'number' ? box.source.props.cursor : value.length
+      const cursorX = textX + host.measureText(value.slice(0, cursor), style).width
+      const height = host.measureText(value, style).height
+      commands.push({
+        kind: 'rect',
+        x: cursorX,
+        y: box.y + edges.top,
+        width: 1,
+        height,
+        color: style.color ?? '#111827',
+        radius: 0,
+      })
+    }
   }
 
-  box.children.forEach((child) => commands.push(...createCommands(child)))
+  box.children.forEach((child) => commands.push(...createCommands(child, host, focusedElement)))
   return commands
 }
 
-export function createFrame(root: HostElement, host: RenderHost): RenderFrame {
+export function createFrame(
+  root: HostElement,
+  host: RenderHost,
+  focusedElement: HostElement | null = null,
+): RenderFrame {
   const viewport = host.getViewport()
   const boxes = elementChildren(root).map((child) => (
     layoutElement(child, 0, 0, viewport.width, viewport.height, host)
@@ -184,6 +237,6 @@ export function createFrame(root: HostElement, host: RenderHost): RenderFrame {
   return {
     viewport,
     boxes,
-    commands: boxes.flatMap(createCommands),
+    commands: boxes.flatMap((box) => createCommands(box, host, focusedElement)),
   }
 }

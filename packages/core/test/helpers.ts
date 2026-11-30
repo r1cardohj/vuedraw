@@ -1,5 +1,6 @@
 import type {
   HostElement,
+  HostKeyEvent,
   HostNode,
   HostPointerEvent,
   HostText,
@@ -34,6 +35,8 @@ export class TestHost implements RenderHost {
   viewport: Size = { width: 320, height: 200 }
   frames: RenderFrame[] = []
   private pointerHandler: ((event: HostPointerEvent) => void) | null = null
+  private keyHandler: ((event: HostKeyEvent) => void) | null = null
+  private textInputHandler: ((text: string) => void) | null = null
   private resizeHandler: (() => void) | null = null
 
   getViewport(): Size {
@@ -53,12 +56,34 @@ export class TestHost implements RenderHost {
     this.pointerHandler = handler
   }
 
+  setKeyHandler(handler: (event: HostKeyEvent) => void): void {
+    this.keyHandler = handler
+  }
+
+  setTextInputHandler(handler: (text: string) => void): void {
+    this.textInputHandler = handler
+  }
+
   setResizeHandler(handler: () => void): void {
     this.resizeHandler = handler
   }
 
+  pointer(type: HostPointerEvent['type'], x: number, y: number): void {
+    this.pointerHandler?.({ type, x, y })
+  }
+
   click(x: number, y: number): void {
-    this.pointerHandler?.({ type: 'click', x, y })
+    this.pointer('pointerdown', x, y)
+    this.pointer('pointerup', x, y)
+    this.pointer('click', x, y)
+  }
+
+  keyDown(key: string): void {
+    this.keyHandler?.({ type: 'keydown', key })
+  }
+
+  textInput(value: string): void {
+    this.textInputHandler?.(value)
   }
 
   resizeTo(width: number, height: number): void {

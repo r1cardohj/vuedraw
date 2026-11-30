@@ -24,7 +24,7 @@ const native = globalThis.__vuedrawNative;
 native.render(JSON.stringify({ viewport: JSON.parse(native.getViewport()), commands: [] }));
 globalThis.measuredWidth = JSON.parse(native.measureText("Hi", 16, 600)).width;
 globalThis.__vuedrawDesktop = {
-  dispatchClick(x, y) {
+  dispatchPointer(type, x, y) {
     native.render(JSON.stringify({
       viewport: JSON.parse(native.getViewport()),
       commands: [{
@@ -37,6 +37,12 @@ globalThis.__vuedrawDesktop = {
         fontWeight: 400
       }]
     }));
+  },
+  keyDown(key) {
+    globalThis.lastKey = key;
+  },
+  textInput(code) {
+    globalThis.lastTextCode = code;
   },
   resize() {
     globalThis.resizeCalled = true;
@@ -57,14 +63,27 @@ globalThis.__vuedrawDesktop = {
 
 	invalidations := 0
 	app.invalidate = func() { invalidations++ }
-	if _, err := app.dispatchClick(goja.Undefined(), app.js.ToValue(12), app.js.ToValue(34)); err != nil {
-		t.Fatalf("dispatchClick: %v", err)
+	if _, err := app.dispatchPointer(goja.Undefined(), app.js.ToValue("click"), app.js.ToValue(12), app.js.ToValue(34)); err != nil {
+		t.Fatalf("dispatchPointer: %v", err)
 	}
 	if invalidations != 1 {
 		t.Fatalf("render invalidations = %d, want 1", invalidations)
 	}
 	if len(app.renderer.frame.Commands) != 1 || app.renderer.frame.Commands[0].Text != "12,34" {
 		t.Fatalf("unexpected rendered commands: %+v", app.renderer.frame.Commands)
+	}
+
+	if _, err := app.keyDown(goja.Undefined(), app.js.ToValue("Enter")); err != nil {
+		t.Fatalf("keyDown: %v", err)
+	}
+	if got := app.js.Get("lastKey").String(); got != "Enter" {
+		t.Fatalf("key callback received %q, want Enter", got)
+	}
+	if _, err := app.textInput(goja.Undefined(), app.js.ToValue(65)); err != nil {
+		t.Fatalf("textInput: %v", err)
+	}
+	if got := app.js.Get("lastTextCode").ToInteger(); got != 65 {
+		t.Fatalf("text input callback received %d, want 65", got)
 	}
 
 	if _, err := app.resize(goja.Undefined()); err != nil {
@@ -89,8 +108,10 @@ func TestApplicationValidatesDesktopCallbacks(t *testing.T) {
 		wantErr string
 	}{
 		{name: "missing global", source: "", wantErr: "missing desktop global"},
-		{name: "missing click", source: "globalThis.__vuedrawDesktop = { resize() {} };", wantErr: "missing desktop click dispatcher"},
-		{name: "missing resize", source: "globalThis.__vuedrawDesktop = { dispatchClick() {} };", wantErr: "missing desktop resize handler"},
+		{name: "missing pointer", source: "globalThis.__vuedrawDesktop = {};", wantErr: "missing desktop pointer dispatcher"},
+		{name: "missing key", source: "globalThis.__vuedrawDesktop = { dispatchPointer() {} };", wantErr: "missing desktop key handler"},
+		{name: "missing text input", source: "globalThis.__vuedrawDesktop = { dispatchPointer() {}, keyDown() {} };", wantErr: "missing desktop text input handler"},
+		{name: "missing resize", source: "globalThis.__vuedrawDesktop = { dispatchPointer() {}, keyDown() {}, textInput() {} };", wantErr: "missing desktop resize handler"},
 	}
 
 	for _, test := range tests {

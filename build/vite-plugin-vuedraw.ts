@@ -12,6 +12,7 @@ const supportedProperties = new Set([
   'paddingBottom',
   'paddingLeft',
   'gap',
+  'flexGrow',
   'flexDirection',
   'alignItems',
   'justifyContent',

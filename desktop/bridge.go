@@ -10,11 +10,13 @@ import (
 )
 
 type application struct {
-	js            *goja.Runtime
-	dispatchClick goja.Callable
-	resize        goja.Callable
-	renderer      *renderer
-	invalidate    func()
+	js              *goja.Runtime
+	dispatchPointer goja.Callable
+	keyDown         goja.Callable
+	textInput       goja.Callable
+	resize          goja.Callable
+	renderer        *renderer
+	invalidate      func()
 }
 
 func newApplication(bundlePath string) (*application, error) {
@@ -84,15 +86,25 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 		return fmt.Errorf("missing desktop global")
 	}
 	desktop := desktopValue.ToObject(runtime)
-	dispatchClick, ok := goja.AssertFunction(desktop.Get("dispatchClick"))
+	dispatchPointer, ok := goja.AssertFunction(desktop.Get("dispatchPointer"))
 	if !ok {
-		return fmt.Errorf("missing desktop click dispatcher")
+		return fmt.Errorf("missing desktop pointer dispatcher")
+	}
+	keyDown, ok := goja.AssertFunction(desktop.Get("keyDown"))
+	if !ok {
+		return fmt.Errorf("missing desktop key handler")
+	}
+	textInput, ok := goja.AssertFunction(desktop.Get("textInput"))
+	if !ok {
+		return fmt.Errorf("missing desktop text input handler")
 	}
 	resize, ok := goja.AssertFunction(desktop.Get("resize"))
 	if !ok {
 		return fmt.Errorf("missing desktop resize handler")
 	}
-	app.dispatchClick = dispatchClick
+	app.dispatchPointer = dispatchPointer
+	app.keyDown = keyDown
+	app.textInput = textInput
 	app.resize = resize
 	return nil
 }

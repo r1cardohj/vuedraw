@@ -36,7 +36,9 @@ App.vue
 
 Go 回调 JavaScript：
 
-- `__vuedrawDesktop.dispatchClick(x, y)`
+- `__vuedrawDesktop.dispatchPointer(type, x, y)`
+- `__vuedrawDesktop.keyDown(key)`
+- `__vuedrawDesktop.textInput(utf16CodeUnit)`
 - `__vuedrawDesktop.resize()`
 
 ## GPU 绘制

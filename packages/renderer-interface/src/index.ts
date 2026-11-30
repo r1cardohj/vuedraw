@@ -9,6 +9,7 @@ export interface Style {
   paddingBottom?: number
   paddingLeft?: number
   gap?: number
+  flexGrow?: number
   flexDirection?: 'row' | 'column'
   alignItems?: 'flex-start' | 'center' | 'flex-end'
   justifyContent?: 'flex-start' | 'center' | 'flex-end'
@@ -90,9 +91,14 @@ export interface TextMetrics {
 }
 
 export interface HostPointerEvent {
-  type: 'click'
+  type: 'click' | 'pointerdown' | 'pointerup' | 'pointermove'
   x: number
   y: number
+}
+
+export interface HostKeyEvent {
+  type: 'keydown'
+  key: string
 }
 
 export interface RenderHost {
@@ -100,5 +106,7 @@ export interface RenderHost {
   measureText(text: string, style: Style): TextMetrics
   render(frame: RenderFrame): void
   setPointerHandler(handler: (event: HostPointerEvent) => void): void
+  setKeyHandler(handler: (event: HostKeyEvent) => void): void
+  setTextInputHandler(handler: (text: string) => void): void
   setResizeHandler(handler: () => void): void
 }

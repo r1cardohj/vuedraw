@@ -1,4 +1,5 @@
 import type {
+  HostKeyEvent,
   HostPointerEvent,
   RenderFrame,
   RenderHost,
@@ -17,13 +18,17 @@ interface NativeBridge {
 declare global {
   var __vuedrawNative: NativeBridge
   var __vuedrawDesktop: {
-    dispatchClick(x: number, y: number): void
+    dispatchPointer(type: HostPointerEvent['type'], x: number, y: number): void
+    keyDown(key: string): void
+    textInput(code: number): void
     resize(): void
   }
 }
 
 class DesktopHost implements RenderHost {
   private pointerHandler: ((event: HostPointerEvent) => void) | null = null
+  private keyHandler: ((event: HostKeyEvent) => void) | null = null
+  private textInputHandler: ((text: string) => void) | null = null
   private resizeHandler: (() => void) | null = null
 
   getViewport(): Size {
@@ -49,12 +54,28 @@ class DesktopHost implements RenderHost {
     this.pointerHandler = handler
   }
 
+  setKeyHandler(handler: (event: HostKeyEvent) => void): void {
+    this.keyHandler = handler
+  }
+
+  setTextInputHandler(handler: (text: string) => void): void {
+    this.textInputHandler = handler
+  }
+
   setResizeHandler(handler: () => void): void {
     this.resizeHandler = handler
   }
 
-  dispatchClick(x: number, y: number): void {
-    this.pointerHandler?.({ type: 'click', x, y })
+  dispatchPointer(type: HostPointerEvent['type'], x: number, y: number): void {
+    this.pointerHandler?.({ type, x, y })
+  }
+
+  keyDown(key: string): void {
+    this.keyHandler?.({ type: 'keydown', key })
+  }
+
+  textInput(code: number): void {
+    this.textInputHandler?.(String.fromCharCode(code))
   }
 
   resize(): void {
@@ -68,7 +89,9 @@ export function createDesktopHost(): RenderHost {
   }
   const host = new DesktopHost()
   globalThis.__vuedrawDesktop = {
-    dispatchClick: (x, y) => host.dispatchClick(x, y),
+    dispatchPointer: (type, x, y) => host.dispatchPointer(type, x, y),
+    keyDown: (key) => host.keyDown(key),
+    textInput: (code) => host.textInput(code),
     resize: () => host.resize(),
   }
   globalThis.console = {
