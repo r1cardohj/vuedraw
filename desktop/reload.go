@@ -34,24 +34,29 @@ func watchBundle(path string, host *nativeWindow) {
 }
 
 func (app *application) reloadFromSource(source string) error {
+	log.Printf("hmr: reloadFromSource called, %d bytes", len(source))
 	// Re-execute the bundle in the existing runtime so component records survive.
 	app.js.Set("__vuedrawHMR", true)
 	app.js.Set("__vuedrawNewComponents", app.js.NewObject())
 	if _, err := app.js.RunScript("app.js", source); err != nil {
+		log.Printf("hmr: RunScript error: %v", err)
 		return err
 	}
 	app.js.Set("__vuedrawHMR", false)
 
 	registry := app.js.Get("__VUE_HMR_RUNTIME__")
 	if registry == nil || goja.IsUndefined(registry) || goja.IsNull(registry) {
+		log.Printf("hmr: no __VUE_HMR_RUNTIME__, falling back to invalidate")
 		app.invalidate()
 		return nil
 	}
 	newComponents := app.js.Get("__vuedrawNewComponents").ToObject(app.js)
+	log.Printf("hmr: found %d new components", len(newComponents.Keys()))
 	for _, id := range newComponents.Keys() {
 		newComp := newComponents.Get(id)
 		reload := registry.ToObject(app.js).Get("reload")
 		if fn, ok := goja.AssertFunction(reload); ok {
+			log.Printf("hmr: calling reload for %s", id)
 			if _, err := fn(goja.Undefined(), app.js.ToValue(id), newComp); err != nil {
 				log.Printf("hmr: reload %s: %v", id, err)
 			}
