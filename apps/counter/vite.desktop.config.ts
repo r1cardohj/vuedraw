@@ -24,13 +24,13 @@ export default defineConfig({
   },
   build: {
     target: 'es2020',
-    outDir: appPath('../../crates/desktop-host/assets'),
+    outDir: appPath('dist/desktop'),
     emptyOutDir: true,
     lib: {
-      entry: appPath('src/main.desktop.ts'),
-      name: 'VueDrawDesktop',
+      entry: appPath('src/main.ts'),
+      name: 'VueDraw',
       formats: ['iife'],
-      fileName: () => 'counter.js',
+      fileName: () => 'app.js',
     },
   },
 })

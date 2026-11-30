@@ -25,13 +25,21 @@ npm install
 npm run dev
 ```
 
+The root command starts the Counter example. Each application also owns its development command:
+
+```bash
+npm run dev --workspace @vuedraw/counter
+```
+
 ## Build
 
 ```bash
 npm run build
 ```
 
-The command produces `desktop/desktop.exe` using `-trimpath -ldflags="-s -w"`.
+The command produces a single `apps/counter/dist/desktop/counter.exe`. The application bundle and fonts are embedded in the executable, so no adjacent JavaScript file is required.
+
+Development builds keep `app.js` external for inspection and pass it to the host internally. The `vuedraw` CLI manages Vite, Go, bundle paths, and embedding. The host's optional `-app` flag can override the embedded bundle for advanced use.
 
 ## Current capabilities
 
@@ -78,6 +86,7 @@ powershell -ExecutionPolicy Bypass -File scripts/desktop-smoke.ps1
 packages/core/               Vue renderer, layout, styles, and events
 packages/renderer-interface/ Host, layout, and render-command interfaces
 packages/renderer-desktop/   goja RenderHost adapter
+packages/cli/                Application development and build commands
 packages/components/         View, Text, and Button
 apps/counter/                Shared Vue SFC example
 desktop/                     goja and the custom Windows backend

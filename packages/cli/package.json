@@ -1,0 +1,12 @@
+{
+  "name": "@vuedraw/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "vuedraw": "./src/cli.mjs"
+  },
+  "dependencies": {
+    "vite": "^7.0.0"
+  }
+}

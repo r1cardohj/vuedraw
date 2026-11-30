@@ -3,6 +3,7 @@ dist/
 .vite/
 *.log
 target/
-desktop/assets/counter.js
 desktop/desktop
 desktop/desktop.exe
+desktop/bundle_embed.go
+desktop/generated/

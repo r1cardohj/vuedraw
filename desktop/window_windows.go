@@ -158,7 +158,7 @@ func (host *nativeWindow) run() error {
 		return err
 	}
 	className, _ := syscall.UTF16PtrFromString("VueDrawWindow")
-	title, _ := syscall.UTF16PtrFromString("VueDraw Counter - goja")
+	title, _ := syscall.UTF16PtrFromString("VueDraw")
 	instance := getModuleHandleW(nil)
 	cursor := loadCursorW(0, 32512)
 	class := nativeWindowClass{

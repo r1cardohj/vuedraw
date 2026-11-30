@@ -1,14 +1,37 @@
 package main
 
 import (
+	"flag"
 	"log"
+	"os"
+	"path/filepath"
 	"runtime"
 )
+
+func resolveBundlePath(configuredPath, executablePath string) string {
+	if configuredPath != "" {
+		return configuredPath
+	}
+	return filepath.Join(filepath.Dir(executablePath), "app.js")
+}
+
+func loadApplication(configuredPath, executablePath string) (*application, error) {
+	if configuredPath == "" && embeddedBundle != "" {
+		return newApplicationFromSource("app.js", embeddedBundle)
+	}
+	return newApplication(resolveBundlePath(configuredPath, executablePath))
+}
 
 func main() {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	app, err := newApplication()
+	configuredPath := flag.String("app", "", "path to an external application bundle")
+	flag.Parse()
+	executablePath, err := os.Executable()
+	if err != nil {
+		log.Fatal(err)
+	}
+	app, err := loadApplication(*configuredPath, executablePath)
 	if err != nil {
 		log.Fatal(err)
 	}

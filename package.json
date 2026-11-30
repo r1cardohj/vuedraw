@@ -7,11 +7,8 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "npm run dev:desktop",
-    "build": "npm run build:desktop",
-    "build:sfc": "vite build --config desktop/vite.config.ts",
-    "build:desktop": "npm run build:sfc && go -C desktop build -trimpath -ldflags=\"-s -w\" .",
-    "dev:desktop": "npm run build:sfc && go -C desktop run .",
+    "dev": "npm run dev --workspace @vuedraw/counter",
+    "build": "npm run build --workspace @vuedraw/counter",
     "test": "npm run test:unit && npm run test:go",
     "test:unit": "vitest run",
     "test:go": "go -C desktop test ./...",

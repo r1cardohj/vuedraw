@@ -1,16 +1,13 @@
 package main
 
 import (
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
 
 	"github.com/dop251/goja"
 )
-
-//go:embed assets/counter.js
-var counterBundle string
 
 type application struct {
 	js            *goja.Runtime
@@ -20,19 +17,27 @@ type application struct {
 	invalidate    func()
 }
 
-func newApplication() (*application, error) {
+func newApplication(bundlePath string) (*application, error) {
+	bundle, err := os.ReadFile(bundlePath)
+	if err != nil {
+		return nil, fmt.Errorf("read application bundle %q: %w", bundlePath, err)
+	}
+	return newApplicationFromSource(bundlePath, string(bundle))
+}
+
+func newApplicationFromSource(bundleName, bundle string) (*application, error) {
 	renderer, err := newRenderer()
 	if err != nil {
 		return nil, err
 	}
 	app := &application{renderer: renderer, invalidate: func() {}}
-	if err := app.initializeJavaScript(); err != nil {
+	if err := app.initializeJavaScript(bundleName, bundle); err != nil {
 		return nil, err
 	}
 	return app, nil
 }
 
-func (app *application) initializeJavaScript() error {
+func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	runtime := goja.New()
 	app.js = runtime
 	native := runtime.NewObject()
@@ -70,11 +75,15 @@ func (app *application) initializeJavaScript() error {
 	if err := runtime.Set("__vuedrawNative", native); err != nil {
 		return err
 	}
-	if _, err := runtime.RunScript("counter.js", counterBundle); err != nil {
-		return fmt.Errorf("evaluate Vue bundle: %w", err)
+	if _, err := runtime.RunScript(bundleName, bundle); err != nil {
+		return fmt.Errorf("evaluate application bundle: %w", err)
 	}
 
-	desktop := runtime.Get("__vuedrawDesktop").ToObject(runtime)
+	desktopValue := runtime.Get("__vuedrawDesktop")
+	if desktopValue == nil || goja.IsUndefined(desktopValue) || goja.IsNull(desktopValue) {
+		return fmt.Errorf("missing desktop global")
+	}
+	desktop := desktopValue.ToObject(runtime)
 	dispatchClick, ok := goja.AssertFunction(desktop.Get("dispatchClick"))
 	if !ok {
 		return fmt.Errorf("missing desktop click dispatcher")

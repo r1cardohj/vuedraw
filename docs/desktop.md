@@ -5,7 +5,7 @@
 ```text
 App.vue
   → Vite / plugin-vue
-  → counter.js
+  → Application bundle（app.js）
   → goja
   → renderer-desktop
   → Native Bridge
@@ -17,8 +17,9 @@ App.vue
 
 ## 模块边界
 
+- `packages/cli/`：提供应用级 `dev` 和 `build` 命令，调用 Vite、桌面构建及发布 bundle 嵌入。
 - `packages/renderer-desktop/`：实现 `RenderHost`，传递视口、文本测量和绘制命令。
-- `desktop/bridge.go`：goja 运行时与 Native Bridge。
+- `desktop/bridge.go`：应用 bundle 加载、goja 运行时与 Native Bridge。
 - `desktop/render.go`：共享命令、字体测量和字体资源。
 - `desktop/gpu_windows.go`：OpenGL shader、GPU 纹理和文本字形缓存。
 - `desktop/window_windows.go`：Win32 窗口、消息循环、输入与 GPU 呈现。
