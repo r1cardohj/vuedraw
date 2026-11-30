@@ -77,6 +77,7 @@ type renderer struct {
 	fallbackBold    []*opentype.Font
 	fallbackFaces   map[*opentype.Font]map[int]font.Face
 	fallbacksLoaded bool
+	fallbackData    [][]byte
 }
 
 func newRenderer() (*renderer, error) {

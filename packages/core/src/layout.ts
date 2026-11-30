@@ -202,6 +202,18 @@ function inputCaret(box: LayoutBox, host: RenderHost): Caret {
   }
 }
 
+function runeWidth(char: string, style: Style, host: RenderHost): number {
+  const key = `${style.fontSize ?? 16}|${style.fontWeight ?? 400}|${char}`
+  const cached = runeWidths.get(key)
+  if (cached !== undefined) return cached
+  const width = host.measureText(char, style).width
+  if (runeWidths.size > 4096) runeWidths.clear()
+  runeWidths.set(key, width)
+  return width
+}
+
+const runeWidths = new Map<string, number>()
+
 function inputDisplay(box: LayoutBox, host: RenderHost): { text: string; x: number; clip: ClipRect; offset: number } {
   const edges = getEdges(box.style)
   const contentWidth = Math.max(0, box.width - edges.left - edges.right)
@@ -220,16 +232,23 @@ function inputDisplay(box: LayoutBox, host: RenderHost): { text: string; x: numb
 
   let accumulated = 0
   let windowStart = 0
-  let text = ''
+  let startIndex = -1
+  let endIndex = 0
+  let index = 0
   for (const char of full) {
-    const width = host.measureText(char, box.style).width
+    const width = runeWidth(char, box.style, host)
     if (accumulated + width > offset && accumulated < offset + contentWidth) {
-      if (text === '') windowStart = accumulated
-      text += char
+      if (startIndex < 0) {
+        startIndex = index
+        windowStart = accumulated
+      }
+      endIndex = index + char.length
     }
     accumulated += width
+    index += char.length
     if (accumulated >= offset + contentWidth) break
   }
+  const text = startIndex < 0 ? '' : full.slice(startIndex, endIndex)
   return { text, x: originX - (windowStart - offset), clip, offset }
 }
 

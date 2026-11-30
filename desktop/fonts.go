@@ -57,44 +57,56 @@ func systemFontCandidates() (regular []string, bold []string) {
 	return regular, bold
 }
 
-func parseFontFile(path string) []*opentype.Font {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	if filepath.Ext(path) == ".ttc" {
-		collection, err := opentype.ParseCollection(data)
-		if err != nil || collection.NumFonts() == 0 {
-			return nil
-		}
-		first, err := collection.Font(0)
-		if err != nil {
-			return nil
-		}
-		return []*opentype.Font{first}
-	}
-	parsed, err := opentype.Parse(data)
-	if err != nil {
-		return nil
-	}
-	return []*opentype.Font{parsed}
-}
-
 func (r *renderer) loadFallbacks() {
 	if r.fallbacksLoaded {
 		return
 	}
 	r.fallbacksLoaded = true
 	regularPaths, boldPaths := systemFontCandidates()
+	// Load candidates lazily: only the first usable font is read into memory.
 	for _, path := range regularPaths {
-		r.fallbackRegular = append(r.fallbackRegular, parseFontFile(path)...)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		if parsed := r.parseFont(data, filepath.Ext(path) == ".ttc"); len(parsed) > 0 {
+			r.fallbackRegular = parsed
+			break
+		}
 	}
 	for _, path := range boldPaths {
-		r.fallbackBold = append(r.fallbackBold, parseFontFile(path)...)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		if parsed := r.parseFont(data, filepath.Ext(path) == ".ttc"); len(parsed) > 0 {
+			r.fallbackBold = parsed
+			break
+		}
 	}
 	if len(r.fallbackBold) == 0 {
 		r.fallbackBold = r.fallbackRegular
 	}
+}
+
+// parseFont retains the raw bytes because sfnt reads glyph data lazily.
+func (r *renderer) parseFont(data []byte, collection bool) []*opentype.Font {
+	var parsed *opentype.Font
+	var err error
+	if collection {
+		var col *opentype.Collection
+		col, err = opentype.ParseCollection(data)
+		if err == nil && col.NumFonts() > 0 {
+			parsed, err = col.Font(0)
+		}
+	} else {
+		parsed, err = opentype.Parse(data)
+	}
+	if err != nil || parsed == nil {
+		return nil
+	}
+	r.fallbackData = append(r.fallbackData, data)
+	return []*opentype.Font{parsed}
 }
 
 func fontHasGlyph(source *opentype.Font, r rune) bool {
@@ -171,7 +183,10 @@ func (r *renderer) textRuns(text string, fontSize float64, weight any) []textRun
 
 func measureRuns(runs []textRun) (width, ascent, descent fixed.Int26_6) {
 	for _, run := range runs {
-		width += font.MeasureString(run.face, run.text)
+		for _, char := range run.text {
+			advance, _ := run.face.GlyphAdvance(char)
+			width += advance
+		}
 		metrics := run.face.Metrics()
 		if metrics.Ascent > ascent {
 			ascent = metrics.Ascent
@@ -185,8 +200,11 @@ func measureRuns(runs []textRun) (width, ascent, descent fixed.Int26_6) {
 
 func drawRuns(dst *image.RGBA, src image.Image, runs []textRun, dot fixed.Point26_6) {
 	for _, run := range runs {
-		drawer := font.Drawer{Dst: dst, Src: src, Face: run.face, Dot: dot}
-		drawer.DrawString(run.text)
-		dot = drawer.Dot
+		for _, char := range run.text {
+			drawer := font.Drawer{Dst: dst, Src: src, Face: run.face, Dot: dot}
+			drawer.DrawString(string(char))
+			advance, _ := run.face.GlyphAdvance(char)
+			dot.X += advance
+		}
 	}
 }

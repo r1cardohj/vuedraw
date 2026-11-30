@@ -10,6 +10,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
 )
 
@@ -53,6 +54,8 @@ var (
 	wglSwapIntervalEXT         func(int32) bool
 	glFinish                   func()
 	glScissor                  func(int32, int32, int32, int32)
+	glTexSubImage2D            func(uint32, int32, int32, int32, int32, int32, uint32, uint32, uintptr)
+	glDeleteTextures           func(int32, *uint32)
 	glCreateShader             func(uint32) uint32
 	glShaderSource             func(uint32, int32, **byte, *int32)
 	glCompileShader            func(uint32)
@@ -126,19 +129,6 @@ type gpuVertex struct {
 	Radius   float32
 }
 
-type textTextureKey struct {
-	Text     string
-	FontSize float64
-	Weight   string
-}
-
-type gpuTexture struct {
-	ID     uint32
-	Width  int
-	Height int
-	Ascent int
-}
-
 type gpuContext struct {
 	dc              uintptr
 	context         uintptr
@@ -146,7 +136,7 @@ type gpuContext struct {
 	vao             uint32
 	vbo             uint32
 	viewportUniform int32
-	textures        map[textTextureKey]gpuTexture
+	glyphs          *glyphCache
 	renderer        *renderer
 }
 
@@ -166,6 +156,8 @@ func newGPUContext(dc uintptr, renderer *renderer) (*gpuContext, error) {
 		{&wglGetProcAddress, "wglGetProcAddress"},
 		{&glFinish, "glFinish"},
 		{&glScissor, "glScissor"},
+		{&glTexSubImage2D, "glTexSubImage2D"},
+		{&glDeleteTextures, "glDeleteTextures"},
 	} {
 		purego.RegisterLibFunc(binding.target, uintptr(opengl), binding.name)
 	}
@@ -263,7 +255,7 @@ func newGPUContext(dc uintptr, renderer *renderer) (*gpuContext, error) {
 		dc:       dc,
 		context:  context,
 		renderer: renderer,
-		textures: make(map[textTextureKey]gpuTexture),
+		glyphs:   newGlyphCache(),
 	}
 	if err := gpu.initialize(); err != nil {
 		return nil, err
@@ -390,6 +382,21 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 	glBindVertexArray(gpu.vao)
 	glBindBuffer(glArrayBuffer, gpu.vbo)
 
+	uploaded := false
+	for _, command := range frame.Commands {
+		if command.Kind != "text" {
+			continue
+		}
+		for _, char := range command.Text {
+			if gpu.ensureGlyph(command, char) {
+				uploaded = true
+			}
+		}
+	}
+	if uploaded {
+		glFinish()
+	}
+
 	type drawRange struct {
 		first   int32
 		count   int32
@@ -405,15 +412,35 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 			vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, command.Radius)...)
 			ranges = append(ranges, drawRange{first: first, count: 6, clip: command.Clip})
 		case "text":
-			texture := gpu.textTexture(command)
-			if texture.ID == 0 {
-				continue
+			penX := command.X
+			for _, char := range command.Text {
+				entry := gpu.glyphs.entries[gpu.glyphKeyFor(command, char)]
+				if entry == nil {
+					continue
+				}
+				gpu.glyphs.touch(entry)
+				if !entry.empty {
+					quad := renderCommand{
+						X:      penX + entry.offsetX,
+						Y:      command.Y + entry.offsetY,
+						Width:  float64(entry.region.w),
+						Height: float64(entry.region.h),
+						Color:  command.Color,
+					}
+					u0 := float64(entry.region.x) / atlasSize
+					v0 := float64(entry.region.y) / atlasSize
+					u1 := float64(entry.region.x+entry.region.w) / atlasSize
+					v1 := float64(entry.region.y+entry.region.h) / atlasSize
+					vertices = append(vertices, quadVertices(quad, u0, v0, u1, v1, -1)...)
+					ranges = append(ranges, drawRange{
+						first:   int32(len(vertices) - 6),
+						count:   6,
+						texture: entry.page.texture,
+						clip:    command.Clip,
+					})
+				}
+				penX += entry.advance
 			}
-			command.Y -= float64(texture.Ascent)
-			command.Width = float64(texture.Width)
-			command.Height = float64(texture.Height)
-			vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, -1)...)
-			ranges = append(ranges, drawRange{first: first, count: 6, texture: texture.ID, clip: command.Clip})
 		}
 	}
 	if len(vertices) > 0 {
@@ -425,9 +452,11 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 		)
 		// drivers may read the source pointer after glBufferData returns; the arena must stay unmodified until then
 		glFinish()
+		bound := uint32(0)
 		for _, r := range ranges {
-			if r.texture != 0 {
+			if r.texture != 0 && r.texture != bound {
 				glBindTexture(glTexture2D, r.texture)
+				bound = r.texture
 			}
 			if r.clip != nil {
 				glEnable(glScissorTest)
@@ -478,53 +507,88 @@ func quadVertices(command renderCommand, u0, v0, u1, v1 float64, radius float64)
 	return vertices
 }
 
-func (gpu *gpuContext) textTexture(command renderCommand) gpuTexture {
-	key := textTextureKey{
-		Text:     command.Text,
-		FontSize: command.FontSize,
-		Weight:   fmt.Sprint(command.FontWeight),
+func (gpu *gpuContext) glyphKeyFor(command renderCommand, char rune) glyphKey {
+	return glyphKey{
+		char: char,
+		size: int(math.Round(command.FontSize * 64)),
+		face: gpu.renderer.faceForRune(char, command.FontSize, command.FontWeight),
 	}
-	if texture, ok := gpu.textures[key]; ok {
-		return texture
+}
+
+func (gpu *gpuContext) ensureGlyph(command renderCommand, char rune) bool {
+	key := gpu.glyphKeyFor(command, char)
+	if entry, ok := gpu.glyphs.entries[key]; ok {
+		gpu.glyphs.touch(entry)
+		return false
 	}
-	runs := gpu.renderer.textRuns(command.Text, command.FontSize, command.FontWeight)
-	runWidth, runAscent, runDescent := measureRuns(runs)
-	ascent := runAscent.Ceil()
-	height := (runAscent + runDescent).Ceil()
-	width := runWidth.Ceil()
-	if width <= 0 || height <= 0 {
-		return gpuTexture{}
-	}
+	face := key.face
+	advance, _ := face.GlyphAdvance(char)
+	metrics := face.Metrics()
+	ascent := metrics.Ascent.Ceil()
+	width := advance.Ceil() + 2*glyphPad
+	height := ascent + metrics.Descent.Ceil() + 2*glyphPad
 	bitmap := image.NewRGBA(image.Rect(0, 0, width, height))
-	drawRuns(bitmap, image.White, runs, fixed.Point26_6{Y: fixed.Int26_6(ascent * 64)})
+	drawer := font.Drawer{
+		Dst:  bitmap,
+		Src:  image.White,
+		Face: face,
+		Dot:  fixed.Point26_6{X: glyphPad * 64, Y: fixed.Int26_6((ascent + glyphPad) * 64)},
+	}
+	drawer.DrawString(string(char))
 	alpha := make([]byte, width*height)
+	empty := true
 	for index := range alpha {
 		alpha[index] = bitmap.Pix[index*4+3]
+		if alpha[index] != 0 {
+			empty = false
+		}
 	}
-
-	texture := gpuTexture{Width: width, Height: height, Ascent: ascent}
-	glGenTextures(1, &texture.ID)
-	glBindTexture(glTexture2D, texture.ID)
-	glTexParameteri(glTexture2D, glTextureMinFilter, glLinear)
-	glTexParameteri(glTexture2D, glTextureMagFilter, glLinear)
-	glTexParameteri(glTexture2D, glTextureWrapS, glClampToEdge)
-	glTexParameteri(glTexture2D, glTextureWrapT, glClampToEdge)
+	page, region, ok := gpu.glyphs.place(width, height)
+	if !ok {
+		return false
+	}
+	if page.texture == 0 {
+		glGenTextures(1, &page.texture)
+		glBindTexture(glTexture2D, page.texture)
+		glTexParameteri(glTexture2D, glTextureMinFilter, glLinear)
+		glTexParameteri(glTexture2D, glTextureMagFilter, glLinear)
+		glTexParameteri(glTexture2D, glTextureWrapS, glClampToEdge)
+		glTexParameteri(glTexture2D, glTextureWrapT, glClampToEdge)
+		glPixelStorei(glUnpackAlignment, 1)
+		glTexImage2D(glTexture2D, 0, glR8, atlasSize, atlasSize, 0, glRed, glUnsignedByte, 0)
+	}
+	glBindTexture(glTexture2D, page.texture)
 	glPixelStorei(glUnpackAlignment, 1)
-	glTexImage2D(
+	glTexSubImage2D(
 		glTexture2D,
 		0,
-		glR8,
-		int32(width),
-		int32(height),
-		0,
+		int32(region.x),
+		int32(region.y),
+		int32(region.w),
+		int32(region.h),
 		glRed,
 		glUnsignedByte,
 		uintptr(unsafe.Pointer(&alpha[0])),
 	)
-	// drivers may read the source pointer after glTexImage2D returns; alpha must stay unmodified until then
-	glFinish()
-	gpu.textures[key] = texture
-	return texture
+	entry := &glyphEntry{
+		page:    page,
+		region:  region,
+		advance: float64(advance) / 64,
+		offsetX: -glyphPad,
+		offsetY: float64(-(ascent + glyphPad)),
+		empty:   empty,
+	}
+	gpu.glyphs.entries[key] = entry
+	gpu.glyphs.bytes += width * height
+	gpu.glyphs.touch(entry)
+	for gpu.glyphs.bytes > glyphBudget {
+		victim := gpu.glyphs.evictLRU()
+		if victim == nil {
+			break
+		}
+		glDeleteTextures(1, &victim.texture)
+	}
+	return true
 }
 
 func (gpu *gpuContext) close() {

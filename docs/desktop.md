@@ -47,7 +47,7 @@ Go 回调 JavaScript：
 
 ## GPU 绘制
 
-矩形和圆角通过 OpenGL 3.3 shader 绘制。文本由 `x/image/font` 在 CPU 上生成字形位图，再以 R8 纹理交给 GPU 绘制；纹理按文本、字号和字重缓存。
+矩形和圆角通过 OpenGL 3.3 shader 绘制。文本按单字形栅格化：每个（字符、字号、字体）组合只 rasterize 一次，存入 1024×1024 的 R8 atlas 页（shelf 装箱），字符串由逐字形 quad 拼装绘制。字形缓存按字节预算（8MB）做 LRU：超预算时整页淘汰最久未用的 atlas 页并删除其 GPU 纹理。测量与绘制统一使用逐字形 advance（不含 kerning）。
 
 嵌入的 Inter 字体缺字时（如 CJK），按平台加载系统字体回退：Windows 依次尝试微软雅黑、宋体、黑体等，macOS 尝试苹方，Linux 尝试 Noto Sans CJK / 文泉驿。文本按字形归属切分为 run，逐 run 测量与绘制，基线对齐。
 
