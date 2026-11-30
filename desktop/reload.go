@@ -6,6 +6,8 @@ import (
 	"log"
 	"os"
 	"time"
+
+	"github.com/dop251/goja"
 )
 
 // watchBundle polls the bundle file and requests an in-process reload when it changes.
@@ -32,17 +34,29 @@ func watchBundle(path string, host *nativeWindow) {
 }
 
 func (app *application) reloadFromSource(source string) error {
-	fresh, err := newApplicationFromSource("app.js", source)
-	if err != nil {
+	// Re-execute the bundle in the existing runtime so component records survive.
+	app.js.Set("__vuedrawHMR", true)
+	app.js.Set("__vuedrawNewComponents", app.js.NewObject())
+	if _, err := app.js.RunScript("app.js", source); err != nil {
 		return err
 	}
-	fresh.invalidate = app.invalidate
-	fresh.renderer = app.renderer
-	app.js = fresh.js
-	app.dispatchPointer = fresh.dispatchPointer
-	app.keyDown = fresh.keyDown
-	app.textInput = fresh.textInput
-	app.resize = fresh.resize
+	app.js.Set("__vuedrawHMR", false)
+
+	registry := app.js.Get("__VUE_HMR_RUNTIME__")
+	if registry == nil || goja.IsUndefined(registry) || goja.IsNull(registry) {
+		app.invalidate()
+		return nil
+	}
+	newComponents := app.js.Get("__vuedrawNewComponents").ToObject(app.js)
+	for _, id := range newComponents.Keys() {
+		newComp := newComponents.Get(id)
+		reload := registry.ToObject(app.js).Get("reload")
+		if fn, ok := goja.AssertFunction(reload); ok {
+			if _, err := fn(goja.Undefined(), app.js.ToValue(id), newComp); err != nil {
+				log.Printf("hmr: reload %s: %v", id, err)
+			}
+		}
+	}
 	app.invalidate()
 	return nil
 }

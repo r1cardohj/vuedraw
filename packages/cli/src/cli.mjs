@@ -40,11 +40,12 @@ function hmrBridgePlugin() {
     },
     transform(code, id) {
       if (!id.endsWith('.vue')) return null
-      // @vitejs/plugin-vue only injects HMR in dev server mode; we do it here for build watch.
       const hmrId = JSON.stringify(id.replace(/\?.*$/, ''))
       const injected = `
 _sfc_main.__hmrId = ${hmrId};
 typeof __VUE_HMR_RUNTIME__ !== 'undefined' && __VUE_HMR_RUNTIME__.createRecord(_sfc_main.__hmrId, _sfc_main);
+globalThis.__vuedrawNewComponents = globalThis.__vuedrawNewComponents || {};
+globalThis.__vuedrawNewComponents[${hmrId}] = _sfc_main;
 globalThis.__vuedrawHotAccept && globalThis.__vuedrawHotAccept(${hmrId}, (mod) => {
   if (!mod) return;
   const { default: updated, _rerender_only } = mod;
@@ -61,6 +62,7 @@ globalThis.__vuedrawHotAccept && globalThis.__vuedrawHotAccept(${hmrId}, (mod) =
       return code
         .replace(/import\.meta\.hot\.accept/g, 'globalThis.__vuedrawHotAccept')
         .replace(/import\.meta\.hot\.on/g, 'globalThis.__vuedrawHotOn')
+        .replace(/\bapp\.mount\(\)/g, 'globalThis.__vuedrawHMR ? null : app.mount()')
     },
   }
 }
