@@ -37,7 +37,7 @@ func (app *application) reloadFromSource(source string) error {
 		return err
 	}
 	fresh.invalidate = app.invalidate
-	fresh.renderer = app.renderer
+	app.renderer.frame = fresh.renderer.frame
 	app.js = fresh.js
 	app.dispatchPointer = fresh.dispatchPointer
 	app.keyDown = fresh.keyDown

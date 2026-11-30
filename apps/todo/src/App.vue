@@ -1,7 +1,7 @@
 <template>
   <View class="container">
     <Text class="title">VueDraw Todo</Text>
-    <Text class="summary">{{ remaining }} tasks remaining</Text>
+    <Text class="summary">{{ remaining }} tasks remaining what</Text>
     <View class="editor">
       <Input
         v-model="draft"
