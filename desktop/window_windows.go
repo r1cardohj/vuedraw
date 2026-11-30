@@ -7,6 +7,7 @@ import (
 	"image"
 	"log"
 	"syscall"
+	"unicode/utf16"
 	"unsafe"
 
 	"github.com/dop251/goja"
@@ -14,47 +15,61 @@ import (
 )
 
 const (
-	wmDestroy      = 0x0002
-	wmSize         = 0x0005
-	wmPaint        = 0x000f
-	wmClose        = 0x0010
-	wmEraseBkgnd   = 0x0014
-	wmKeyDown      = 0x0100
-	wmChar         = 0x0102
-	wmMouseMove    = 0x0200
-	wmLButtonDown  = 0x0201
-	wmLButtonUp    = 0x0202
-	wsCaption      = 0x00c00000
-	wsSysMenu      = 0x00080000
-	wsThickFrame   = 0x00040000
-	wsMinimizeBox  = 0x00020000
-	wsMaximizeBox  = 0x00010000
-	wsVisible      = 0x10000000
-	csDoubleClicks = 0x0008
-	csOwnDC        = 0x0020
-	swShow         = 5
+	wmDestroy                  = 0x0002
+	wmSize                     = 0x0005
+	wmPaint                    = 0x000f
+	wmClose                    = 0x0010
+	wmEraseBkgnd               = 0x0014
+	wmKeyDown                  = 0x0100
+	wmChar                     = 0x0102
+	wmIMEComposition           = 0x010f
+	wmIMEStartComposition      = 0x010d
+	wmIMEEndComposition        = 0x010e
+	wmIMESetContext            = 0x0281
+	gcsResultStr               = 0x0800
+	gcsCompStr                 = 0x0008
+	iscShowUICompositionWindow = 0x80000000
+	cfsPoint                   = 0x0002
+	cfsExclude                 = 0x0080
+	wmMouseMove                = 0x0200
+	wmLButtonDown              = 0x0201
+	wmLButtonUp                = 0x0202
+	wsCaption                  = 0x00c00000
+	wsSysMenu                  = 0x00080000
+	wsThickFrame               = 0x00040000
+	wsMinimizeBox              = 0x00020000
+	wsMaximizeBox              = 0x00010000
+	wsVisible                  = 0x10000000
+	csDoubleClicks             = 0x0008
+	csOwnDC                    = 0x0020
+	swShow                     = 5
 )
 
 var (
-	registerClassExW  func(*nativeWindowClass) uint16
-	createWindowExW   func(uint32, *uint16, *uint16, uint32, int32, int32, int32, int32, uintptr, uintptr, uintptr, uintptr) uintptr
-	defWindowProcW    func(uintptr, uintptr, uintptr, uintptr) uintptr
-	showWindow        func(uintptr, int32) int32
-	updateWindow      func(uintptr) int32
-	getMessageW       func(*nativeMessage, uintptr, uint32, uint32) int32
-	translateMessage  func(*nativeMessage) int32
-	dispatchMessageW  func(*nativeMessage) uintptr
-	destroyWindow     func(uintptr) int32
-	postQuitMessage   func(int32)
-	invalidateRect    func(uintptr, uintptr, int32) int32
-	beginPaint        func(uintptr, *nativePaint) uintptr
-	endPaint          func(uintptr, *nativePaint) int32
-	loadCursorW       func(uintptr, uintptr) uintptr
-	getDC             func(uintptr) uintptr
-	choosePixelFormat func(uintptr, *pixelFormatDescriptor) int32
-	setPixelFormat    func(uintptr, int32, *pixelFormatDescriptor) int32
-	swapBuffers       func(uintptr) int32
-	getModuleHandleW  func(*uint16) uintptr
+	registerClassExW         func(*nativeWindowClass) uint16
+	createWindowExW          func(uint32, *uint16, *uint16, uint32, int32, int32, int32, int32, uintptr, uintptr, uintptr, uintptr) uintptr
+	defWindowProcW           func(uintptr, uintptr, uintptr, uintptr) uintptr
+	showWindow               func(uintptr, int32) int32
+	updateWindow             func(uintptr) int32
+	getMessageW              func(*nativeMessage, uintptr, uint32, uint32) int32
+	translateMessage         func(*nativeMessage) int32
+	dispatchMessageW         func(*nativeMessage) uintptr
+	destroyWindow            func(uintptr) int32
+	postQuitMessage          func(int32)
+	invalidateRect           func(uintptr, uintptr, int32) int32
+	beginPaint               func(uintptr, *nativePaint) uintptr
+	endPaint                 func(uintptr, *nativePaint) int32
+	loadCursorW              func(uintptr, uintptr) uintptr
+	getDC                    func(uintptr) uintptr
+	choosePixelFormat        func(uintptr, *pixelFormatDescriptor) int32
+	setPixelFormat           func(uintptr, int32, *pixelFormatDescriptor) int32
+	swapBuffers              func(uintptr) int32
+	getModuleHandleW         func(*uint16) uintptr
+	immGetContext            func(uintptr) uintptr
+	immReleaseContext        func(uintptr, uintptr) int32
+	immGetCompositionStringW func(uintptr, uint32, uintptr, uint32) int32
+	immSetCompositionWindow  func(uintptr, *compositionForm) int32
+	immSetCandidateWindow    func(uintptr, *candidateForm) int32
 )
 
 type nativeRect struct {
@@ -62,6 +77,24 @@ type nativeRect struct {
 	Top    int32
 	Right  int32
 	Bottom int32
+}
+
+type nativePoint struct {
+	X int32
+	Y int32
+}
+
+type compositionForm struct {
+	Style uint32
+	Point nativePoint
+	Area  nativeRect
+}
+
+type candidateForm struct {
+	Index uint32
+	Style uint32
+	Point nativePoint
+	Area  nativeRect
 }
 
 type nativePaint struct {
@@ -99,9 +132,10 @@ type nativeWindowClass struct {
 }
 
 type nativeWindow struct {
-	app  *application
-	hwnd uintptr
-	gpu  *gpuContext
+	app         *application
+	hwnd        uintptr
+	gpu         *gpuContext
+	composition string
 }
 
 var _ platformWindow = (*nativeWindow)(nil)
@@ -117,6 +151,7 @@ func registerNativeFunctions() error {
 		"user32":   "user32.dll",
 		"gdi32":    "gdi32.dll",
 		"kernel32": "kernel32.dll",
+		"imm32":    "imm32.dll",
 	}
 	handles := make(map[string]uintptr, len(libraries))
 	for name, path := range libraries {
@@ -150,6 +185,11 @@ func registerNativeFunctions() error {
 		{"gdi32", &setPixelFormat, "SetPixelFormat"},
 		{"gdi32", &swapBuffers, "SwapBuffers"},
 		{"kernel32", &getModuleHandleW, "GetModuleHandleW"},
+		{"imm32", &immGetContext, "ImmGetContext"},
+		{"imm32", &immReleaseContext, "ImmReleaseContext"},
+		{"imm32", &immGetCompositionStringW, "ImmGetCompositionStringW"},
+		{"imm32", &immSetCompositionWindow, "ImmSetCompositionWindow"},
+		{"imm32", &immSetCandidateWindow, "ImmSetCandidateWindow"},
 	}
 	for _, binding := range bindings {
 		purego.RegisterLibFunc(binding.target, handles[binding.library], binding.name)
@@ -289,6 +329,26 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 			postQuitMessage(1)
 		}
 		return 0
+	case wmIMESetContext:
+		return defWindowProcW(hwnd, message, wParam, lParam&^iscShowUICompositionWindow)
+	case wmIMEStartComposition:
+		host.positionIME(hwnd)
+		return defWindowProcW(hwnd, message, wParam, lParam)
+	case wmIMEComposition:
+		host.positionIME(hwnd)
+		if lParam&gcsResultStr != 0 {
+			host.composition = ""
+			host.imeResult(hwnd)
+			host.invalidate()
+			return 0
+		}
+		host.composition = string(utf16.Decode(host.imeString(hwnd, gcsCompStr)))
+		host.invalidate()
+		return 0
+	case wmIMEEndComposition:
+		host.composition = ""
+		host.invalidate()
+		return 0
 	case wmPaint:
 		var paint nativePaint
 		dc := beginPaint(hwnd, &paint)
@@ -311,6 +371,56 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 	}
 }
 
+func (host *nativeWindow) positionIME(hwnd uintptr) {
+	caret := host.app.renderer.frame.Caret
+	if caret == nil {
+		return
+	}
+	himc := immGetContext(hwnd)
+	if himc == 0 {
+		return
+	}
+	defer immReleaseContext(hwnd, himc)
+	point := nativePoint{X: int32(caret.X), Y: int32(caret.Y)}
+	line := nativeRect{
+		Left:   point.X,
+		Top:    point.Y,
+		Right:  point.X + 1,
+		Bottom: point.Y + int32(caret.Height),
+	}
+	immSetCompositionWindow(himc, &compositionForm{Style: cfsPoint, Point: point, Area: line})
+	immSetCandidateWindow(himc, &candidateForm{Index: 0, Style: cfsExclude, Point: point, Area: line})
+}
+
+func (host *nativeWindow) imeString(hwnd uintptr, index uint32) []uint16 {
+	himc := immGetContext(hwnd)
+	if himc == 0 {
+		return nil
+	}
+	defer immReleaseContext(hwnd, himc)
+	needed := immGetCompositionStringW(himc, index, 0, 0)
+	if needed <= 0 {
+		return nil
+	}
+	buf := make([]uint16, needed/2+1)
+	immGetCompositionStringW(himc, index, uintptr(unsafe.Pointer(&buf[0])), uint32(needed))
+	end := 0
+	for end < len(buf) && buf[end] != 0 {
+		end++
+	}
+	return buf[:end]
+}
+
+func (host *nativeWindow) imeResult(hwnd uintptr) {
+	for _, unit := range host.imeString(hwnd, gcsResultStr) {
+		if _, err := host.app.textInput(goja.Undefined(), host.app.js.ToValue(unit)); err != nil {
+			log.Printf("dispatch JavaScript IME text input: %v", err)
+			postQuitMessage(1)
+			return
+		}
+	}
+}
+
 func (host *nativeWindow) present(_ uintptr) {
 	dc := getDC(host.hwnd)
 	if host.gpu == nil {
@@ -322,10 +432,35 @@ func (host *nativeWindow) present(_ uintptr) {
 		}
 		host.gpu = gpu
 	}
+	if host.composition != "" && host.app.renderer.frame.Caret != nil {
+		if err := host.gpu.render(host.withComposition(host.app.renderer.frame)); err != nil {
+			log.Printf("render GPU frame: %v", err)
+			postQuitMessage(1)
+		}
+		return
+	}
 	if err := host.gpu.render(host.app.renderer.frame); err != nil {
 		log.Printf("render GPU frame: %v", err)
 		postQuitMessage(1)
 	}
+}
+
+func (host *nativeWindow) withComposition(frame renderFrame) renderFrame {
+	caret := frame.Caret
+	fontSize := caret.FontSize
+	if fontSize <= 0 {
+		fontSize = 16
+	}
+	runs := host.app.renderer.textRuns(host.composition, fontSize, 400)
+	width, _, _ := measureRuns(runs)
+	compositionWidth := float64(width) / 64
+	augmented := frame
+	augmented.Commands = append(append([]renderCommand{}, frame.Commands...),
+		renderCommand{Kind: "rect", X: caret.X, Y: caret.Y, Width: compositionWidth, Height: caret.Height, Color: "#ffffff"},
+		renderCommand{Kind: "text", Text: host.composition, X: caret.X, Y: caret.Y + fontSize, Color: "#111827", FontSize: fontSize, FontWeight: 400},
+		renderCommand{Kind: "rect", X: caret.X, Y: caret.Y + caret.Height, Width: compositionWidth, Height: 1, Color: "#111827"},
+	)
+	return augmented
 }
 
 func (host *nativeWindow) invalidate() {

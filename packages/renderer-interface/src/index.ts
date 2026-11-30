@@ -10,6 +10,7 @@ export interface Style {
   paddingLeft?: number
   gap?: number
   flexGrow?: number
+  flexShrink?: number
   flexDirection?: 'row' | 'column'
   alignItems?: 'flex-start' | 'center' | 'flex-end'
   justifyContent?: 'flex-start' | 'center' | 'flex-end'
@@ -65,6 +66,7 @@ export interface RectCommand {
   height: number
   color: string
   radius: number
+  clip?: ClipRect
 }
 
 export interface TextCommand {
@@ -75,6 +77,14 @@ export interface TextCommand {
   color: string
   fontSize: number
   fontWeight: number | string
+  clip?: ClipRect
+}
+
+export interface ClipRect {
+  x: number
+  y: number
+  width: number
+  height: number
 }
 
 export type RenderCommand = RectCommand | TextCommand
@@ -83,11 +93,19 @@ export interface RenderFrame {
   viewport: Size
   boxes: LayoutBox[]
   commands: RenderCommand[]
+  caret?: Caret | null
 }
 
 export interface TextMetrics {
   width: number
   height: number
+}
+
+export interface Caret {
+  x: number
+  y: number
+  height: number
+  fontSize: number
 }
 
 export interface HostPointerEvent {

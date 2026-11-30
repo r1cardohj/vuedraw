@@ -47,6 +47,7 @@ class DesktopHost implements RenderHost {
     globalThis.__vuedrawNative.render(JSON.stringify({
       viewport: frame.viewport,
       commands: frame.commands,
+      caret: frame.caret ?? null,
     }))
   }
 

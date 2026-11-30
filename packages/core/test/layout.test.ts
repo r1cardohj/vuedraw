@@ -43,6 +43,7 @@ describe('createFrame', () => {
         color: '#2563eb',
         fontSize: 20,
         fontWeight: 600,
+        clip: { x: 10, y: 10, width: 20, height: 24 },
       },
     ])
   })
@@ -113,5 +114,55 @@ describe('createFrame', () => {
     } finally {
       unregister()
     }
+  })
+})
+
+describe('caret', () => {
+  it('reports the caret position of the focused input', () => {
+    const input = element('input', { value: 'abcd', cursor: 2 })
+    const frame = createFrame(element('root', {}, [input]), new TestHost(), input)
+
+    expect(frame.caret).toEqual({ x: 28, y: 10, height: 19.2, fontSize: 16 })
+  })
+
+  it('has no caret without a focused input', () => {
+    const input = element('input', { value: 'abcd' })
+    const frame = createFrame(element('root', {}, [input]), new TestHost())
+
+    expect(frame.caret).toBeNull()
+  })
+})
+
+describe('flex shrink', () => {
+  it('bounds a growing input inside a fixed-width row', () => {
+    const input = element('input', {
+      value: 'x'.repeat(200),
+      style: { flexGrow: 1 },
+    })
+    const button = element('button', { style: { width: 60, flexShrink: 0 } }, [text('Add')])
+    const row = element('view', { style: { width: 500, flexDirection: 'row', gap: 8 } }, [input, button])
+    const frame = createFrame(element('root', {}, [row]), new TestHost())
+
+    const rowBox = frame.boxes[0]
+    const inputBox = rowBox?.children[0]
+    const buttonBox = rowBox?.children[1]
+    expect(inputBox?.width).toBeLessThanOrEqual(500 - 60 - 8)
+    expect(buttonBox?.width).toBeGreaterThan(50)
+    expect((inputBox?.x ?? 0) + (inputBox?.width ?? 0)).toBeLessThanOrEqual(buttonBox?.x ?? 0)
+  })
+})
+
+describe('input scrolling', () => {
+  it('clips long value to the content box and keeps the caret visible', () => {
+    const value = 'y'.repeat(100)
+    const input = element('input', { value, cursor: value.length, style: { width: 100 } })
+    const frame = createFrame(element('root', {}, [input]), new TestHost(), input)
+
+    const textCommand = frame.commands.find((command) => command.kind === 'text')
+    expect(textCommand?.clip).toEqual({ x: 12, y: 0, width: 76, height: 39.2 })
+    expect(textCommand?.text.length).toBeLessThan(value.length)
+    const caretCommand = frame.commands.find((command) => command.kind === 'rect' && command.width === 1)
+    expect(caretCommand?.x).toBeGreaterThan(12)
+    expect(caretCommand?.x).toBeLessThanOrEqual(88)
   })
 })

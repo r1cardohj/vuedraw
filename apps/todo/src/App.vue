@@ -89,6 +89,7 @@ function removeTodo(id: number): void {
 
 .add {
   background-color: #2563eb;
+  flex-shrink: 0;
 }
 
 .list {
@@ -116,6 +117,7 @@ function removeTodo(id: number): void {
   width: 68px;
   background-color: #e5e7eb;
   color: #111827;
+  flex-shrink: 0;
 }
 
 .todo-text {
@@ -131,5 +133,6 @@ function removeTodo(id: number): void {
 .delete {
   background-color: #dc2626;
   font-size: 14px;
+  flex-shrink: 0;
 }
 </style>

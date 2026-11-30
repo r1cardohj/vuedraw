@@ -10,13 +10,13 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
-	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
 )
 
 const (
 	glColorBufferBit   = 0x00004000
 	glDepthTest        = 0x0b71
+	glScissorTest      = 0x0c11
 	glBlend            = 0x0be2
 	glSrcAlpha         = 0x0302
 	glOneMinusSrcAlpha = 0x0303
@@ -51,6 +51,8 @@ var (
 	wglGetProcAddress          func(*byte) uintptr
 	wglCreateContextAttribsARB func(uintptr, uintptr, *int32) uintptr
 	wglSwapIntervalEXT         func(int32) bool
+	glFinish                   func()
+	glScissor                  func(int32, int32, int32, int32)
 	glCreateShader             func(uint32) uint32
 	glShaderSource             func(uint32, int32, **byte, *int32)
 	glCompileShader            func(uint32)
@@ -162,6 +164,8 @@ func newGPUContext(dc uintptr, renderer *renderer) (*gpuContext, error) {
 		{&wglDeleteContext, "wglDeleteContext"},
 		{&wglMakeCurrent, "wglMakeCurrent"},
 		{&wglGetProcAddress, "wglGetProcAddress"},
+		{&glFinish, "glFinish"},
+		{&glScissor, "glScissor"},
 	} {
 		purego.RegisterLibFunc(binding.target, uintptr(opengl), binding.name)
 	}
@@ -386,27 +390,54 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 	glBindVertexArray(gpu.vao)
 	glBindBuffer(glArrayBuffer, gpu.vbo)
 
+	type drawRange struct {
+		first   int32
+		count   int32
+		texture uint32
+		clip    *clipRect
+	}
 	vertices := make([]gpuVertex, 0, len(frame.Commands)*6)
+	ranges := make([]drawRange, 0, len(frame.Commands))
 	for _, command := range frame.Commands {
-		if command.Kind == "rect" {
+		first := int32(len(vertices))
+		switch command.Kind {
+		case "rect":
 			vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, command.Radius)...)
+			ranges = append(ranges, drawRange{first: first, count: 6, clip: command.Clip})
+		case "text":
+			texture := gpu.textTexture(command)
+			if texture.ID == 0 {
+				continue
+			}
+			command.Y -= float64(texture.Ascent)
+			command.Width = float64(texture.Width)
+			command.Height = float64(texture.Height)
+			vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, -1)...)
+			ranges = append(ranges, drawRange{first: first, count: 6, texture: texture.ID, clip: command.Clip})
 		}
 	}
-	gpu.drawVertices(vertices)
-
-	for _, command := range frame.Commands {
-		if command.Kind != "text" {
-			continue
+	if len(vertices) > 0 {
+		glBufferData(
+			glArrayBuffer,
+			uintptr(len(vertices)*int(unsafe.Sizeof(gpuVertex{}))),
+			uintptr(unsafe.Pointer(&vertices[0])),
+			glDynamicDraw,
+		)
+		// drivers may read the source pointer after glBufferData returns; the arena must stay unmodified until then
+		glFinish()
+		for _, r := range ranges {
+			if r.texture != 0 {
+				glBindTexture(glTexture2D, r.texture)
+			}
+			if r.clip != nil {
+				glEnable(glScissorTest)
+				glScissor(int32(r.clip.X), int32(height)-int32(r.clip.Y+r.clip.Height), int32(r.clip.Width), int32(r.clip.Height))
+			}
+			glDrawArrays(glTriangles, r.first, r.count)
+			if r.clip != nil {
+				glDisable(glScissorTest)
+			}
 		}
-		texture := gpu.textTexture(command)
-		if texture.ID == 0 {
-			continue
-		}
-		glBindTexture(glTexture2D, texture.ID)
-		command.Y -= float64(texture.Ascent)
-		command.Width = float64(texture.Width)
-		command.Height = float64(texture.Height)
-		gpu.drawVertices(quadVertices(command, 0, 0, 1, 1, -1))
 	}
 	swapBuffers(gpu.dc)
 	return nil
@@ -447,19 +478,6 @@ func quadVertices(command renderCommand, u0, v0, u1, v1 float64, radius float64)
 	return vertices
 }
 
-func (gpu *gpuContext) drawVertices(vertices []gpuVertex) {
-	if len(vertices) == 0 {
-		return
-	}
-	glBufferData(
-		glArrayBuffer,
-		uintptr(len(vertices)*int(unsafe.Sizeof(gpuVertex{}))),
-		uintptr(unsafe.Pointer(&vertices[0])),
-		glDynamicDraw,
-	)
-	glDrawArrays(glTriangles, 0, int32(len(vertices)))
-}
-
 func (gpu *gpuContext) textTexture(command renderCommand) gpuTexture {
 	key := textTextureKey{
 		Text:     command.Text,
@@ -469,23 +487,16 @@ func (gpu *gpuContext) textTexture(command renderCommand) gpuTexture {
 	if texture, ok := gpu.textures[key]; ok {
 		return texture
 	}
-
-	face := gpu.renderer.face(command.FontSize, command.FontWeight)
-	metrics := face.Metrics()
-	ascent := metrics.Ascent.Ceil()
-	height := (metrics.Ascent + metrics.Descent).Ceil()
-	width := font.MeasureString(face, command.Text).Ceil()
+	runs := gpu.renderer.textRuns(command.Text, command.FontSize, command.FontWeight)
+	runWidth, runAscent, runDescent := measureRuns(runs)
+	ascent := runAscent.Ceil()
+	height := (runAscent + runDescent).Ceil()
+	width := runWidth.Ceil()
 	if width <= 0 || height <= 0 {
 		return gpuTexture{}
 	}
 	bitmap := image.NewRGBA(image.Rect(0, 0, width, height))
-	drawer := font.Drawer{
-		Dst:  bitmap,
-		Src:  image.White,
-		Face: face,
-		Dot:  fixed.Point26_6{Y: fixed.Int26_6(ascent * 64)},
-	}
-	drawer.DrawString(command.Text)
+	drawRuns(bitmap, image.White, runs, fixed.Point26_6{Y: fixed.Int26_6(ascent * 64)})
 	alpha := make([]byte, width*height)
 	for index := range alpha {
 		alpha[index] = bitmap.Pix[index*4+3]
@@ -510,6 +521,8 @@ func (gpu *gpuContext) textTexture(command renderCommand) gpuTexture {
 		glUnsignedByte,
 		uintptr(unsafe.Pointer(&alpha[0])),
 	)
+	// drivers may read the source pointer after glTexImage2D returns; alpha must stay unmodified until then
+	glFinish()
 	gpu.textures[key] = texture
 	return texture
 }

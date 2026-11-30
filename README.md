@@ -9,7 +9,7 @@ VueDraw is an experimental desktop UI framework built with Vue SFC, a custom Vue
 
 - Windows prototype using Win32, purego, WGL, and OpenGL 3.3.
 - Linux and macOS currently contain only compilable platform stubs, not working window implementations.
-- No browser backend, HMR, accessibility, or complex text input.
+- No browser backend, HMR, or accessibility.
 - APIs and rendering behavior are expected to change frequently.
 
 ## Requirements
@@ -52,6 +52,8 @@ Development builds keep `app.js` external for inspection and pass it to the host
 - Reactive updates through goja and a native bridge
 - Custom OpenGL shaders for rectangles and rounded rectangles
 - CPU-rasterized glyph images rendered as cached GPU textures
+- System font fallback for CJK and other glyphs missing from the embedded fonts
+- IME composition input on Windows (committed text via IMM32)
 - Win32 pointer events, keyboard input, focus, resizing, and on-demand redraws
 - Zero CGo and no third-party windowing or graphics engine
 

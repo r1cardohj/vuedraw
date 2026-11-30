@@ -1,4 +1,6 @@
 import type {
+  Caret,
+  ClipRect,
   HostElement,
   HostNode,
   LayoutBox,
@@ -131,6 +133,29 @@ function layoutElement(
   let occupiedMain = sizes.reduce((total, childSize) => total + (isRow ? childSize.width : childSize.height), 0)
     + Math.max(0, children.length - 1) * gap
   let freeMain = Math.max(0, (isRow ? innerWidth : innerHeight) - occupiedMain)
+  const innerMain = isRow ? innerWidth : innerHeight
+  if (occupiedMain > innerMain) {
+    const weights = children.map((child, index) => {
+      const childSize = sizes[index]
+      const base = childSize ? (isRow ? childSize.width : childSize.height) : 0
+      return base * Math.max(0, resolveStyle(child).flexShrink ?? 1)
+    })
+    const totalWeight = weights.reduce((total, weight) => total + weight, 0)
+    const overflow = occupiedMain - innerMain
+    if (totalWeight > 0) {
+      children.forEach((child, index) => {
+        const childSize = sizes[index]
+        if (!childSize) return
+        const base = isRow ? childSize.width : childSize.height
+        const shrunk = Math.max(0, base - overflow * (weights[index] ?? 0) / totalWeight)
+        if (isRow) childSize.width = shrunk
+        else childSize.height = shrunk
+      })
+      occupiedMain = sizes.reduce((total, childSize) => total + (isRow ? childSize.width : childSize.height), 0)
+        + Math.max(0, children.length - 1) * gap
+    }
+    freeMain = Math.max(0, innerMain - occupiedMain)
+  }
   const totalGrow = children.reduce((total, child) => total + Math.max(0, resolveStyle(child).flexGrow ?? 0), 0)
   if (totalGrow > 0 && freeMain > 0) {
     children.forEach((child, index) => {
@@ -165,6 +190,49 @@ function layoutElement(
   return box
 }
 
+function inputCaret(box: LayoutBox, host: RenderHost): Caret {
+  const edges = getEdges(box.style)
+  const value = typeof box.source.props.value === 'string' ? box.source.props.value : ''
+  const cursor = typeof box.source.props.cursor === 'number' ? box.source.props.cursor : value.length
+  return {
+    x: box.x + edges.left + host.measureText(value.slice(0, cursor), box.style).width,
+    y: box.y + edges.top,
+    height: host.measureText(value, box.style).height,
+    fontSize: box.style.fontSize ?? 16,
+  }
+}
+
+function inputDisplay(box: LayoutBox, host: RenderHost): { text: string; x: number; clip: ClipRect; offset: number } {
+  const edges = getEdges(box.style)
+  const contentWidth = Math.max(0, box.width - edges.left - edges.right)
+  const clip: ClipRect = { x: box.x + edges.left, y: box.y, width: contentWidth, height: box.height }
+  const originX = box.x + edges.left
+  const full = elementText(box.source)
+  const total = host.measureText(full, box.style).width
+  if (total <= contentWidth) return { text: full, x: originX, clip, offset: 0 }
+
+  const value = typeof box.source.props.value === 'string' ? box.source.props.value : ''
+  const cursor = typeof box.source.props.cursor === 'number' ? box.source.props.cursor : value.length
+  const caretWidth = host.measureText(value.slice(0, cursor), box.style).width
+  const maxOffset = total - contentWidth
+  let offset = Math.min(Math.max(caretWidth - contentWidth + 2, 0), maxOffset)
+  if (caretWidth < offset) offset = Math.max(0, caretWidth - 2)
+
+  let accumulated = 0
+  let windowStart = 0
+  let text = ''
+  for (const char of full) {
+    const width = host.measureText(char, box.style).width
+    if (accumulated + width > offset && accumulated < offset + contentWidth) {
+      if (text === '') windowStart = accumulated
+      text += char
+    }
+    accumulated += width
+    if (accumulated >= offset + contentWidth) break
+  }
+  return { text, x: originX - (windowStart - offset), clip, offset }
+}
+
 function createCommands(
   box: LayoutBox,
   host: RenderHost,
@@ -194,34 +262,50 @@ function createCommands(
     const textColor = box.source.type === 'input' && !value
       ? '#9ca3af'
       : style.color ?? '#111827'
-    const textX = box.x + edges.left
+    const display = box.source.type === 'input'
+      ? inputDisplay(box, host)
+      : {
+        text: elementText(box.source),
+        x: box.x + edges.left,
+        clip: { x: box.x, y: box.y, width: box.width, height: box.height },
+        offset: 0,
+      }
     commands.push({
       kind: 'text',
-      text: elementText(box.source),
-      x: textX,
+      text: display.text,
+      x: display.x,
       y: box.y + edges.top + fontSize,
       color: textColor,
       fontSize,
       fontWeight: style.fontWeight ?? 400,
+      clip: display.clip,
     })
     if (box.source === focusedElement && box.source.type === 'input') {
-      const cursor = typeof box.source.props.cursor === 'number' ? box.source.props.cursor : value.length
-      const cursorX = textX + host.measureText(value.slice(0, cursor), style).width
-      const height = host.measureText(value, style).height
+      const caret = inputCaret(box, host)
       commands.push({
         kind: 'rect',
-        x: cursorX,
-        y: box.y + edges.top,
+        x: caret.x - display.offset,
+        y: caret.y,
         width: 1,
-        height,
+        height: caret.height,
         color: style.color ?? '#111827',
         radius: 0,
+        clip: display.clip,
       })
     }
   }
 
   box.children.forEach((child) => commands.push(...createCommands(child, host, focusedElement)))
   return commands
+}
+
+function findBox(boxes: LayoutBox[], element: HostElement): LayoutBox | null {
+  for (const box of boxes) {
+    if (box.source === element) return box
+    const found = findBox(box.children, element)
+    if (found) return found
+  }
+  return null
 }
 
 export function createFrame(
@@ -234,9 +318,16 @@ export function createFrame(
     layoutElement(child, 0, 0, viewport.width, viewport.height, host)
   ))
 
+  let caret: Caret | null = null
+  if (focusedElement && focusedElement.type === 'input') {
+    const box = findBox(boxes, focusedElement)
+    if (box) caret = inputCaret(box, host)
+  }
+
   return {
     viewport,
     boxes,
     commands: boxes.flatMap((box) => createCommands(box, host, focusedElement)),
+    caret,
   }
 }

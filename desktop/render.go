@@ -29,19 +29,35 @@ type size struct {
 type renderFrame struct {
 	Viewport size            `json:"viewport"`
 	Commands []renderCommand `json:"commands"`
+	Caret    *caretInfo      `json:"caret"`
+}
+
+type caretInfo struct {
+	X        float64 `json:"x"`
+	Y        float64 `json:"y"`
+	Height   float64 `json:"height"`
+	FontSize float64 `json:"fontSize"`
 }
 
 type renderCommand struct {
-	Kind       string  `json:"kind"`
-	X          float64 `json:"x"`
-	Y          float64 `json:"y"`
-	Width      float64 `json:"width"`
-	Height     float64 `json:"height"`
-	Color      string  `json:"color"`
-	Radius     float64 `json:"radius"`
-	Text       string  `json:"text"`
-	FontSize   float64 `json:"fontSize"`
-	FontWeight any     `json:"fontWeight"`
+	Kind       string    `json:"kind"`
+	X          float64   `json:"x"`
+	Y          float64   `json:"y"`
+	Width      float64   `json:"width"`
+	Height     float64   `json:"height"`
+	Color      string    `json:"color"`
+	Radius     float64   `json:"radius"`
+	Text       string    `json:"text"`
+	FontSize   float64   `json:"fontSize"`
+	FontWeight any       `json:"fontWeight"`
+	Clip       *clipRect `json:"clip"`
+}
+
+type clipRect struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
 }
 
 type frameBuffer struct {
@@ -51,12 +67,16 @@ type frameBuffer struct {
 }
 
 type renderer struct {
-	viewport      size
-	frame         renderFrame
-	regular       *opentype.Font
-	semiBold      *opentype.Font
-	regularFaces  map[int]font.Face
-	semiBoldFaces map[int]font.Face
+	viewport        size
+	frame           renderFrame
+	regular         *opentype.Font
+	semiBold        *opentype.Font
+	regularFaces    map[int]font.Face
+	semiBoldFaces   map[int]font.Face
+	fallbackRegular []*opentype.Font
+	fallbackBold    []*opentype.Font
+	fallbackFaces   map[*opentype.Font]map[int]font.Face
+	fallbacksLoaded bool
 }
 
 func newRenderer() (*renderer, error) {
@@ -74,6 +94,7 @@ func newRenderer() (*renderer, error) {
 		semiBold:      semiBold,
 		regularFaces:  make(map[int]font.Face),
 		semiBoldFaces: make(map[int]font.Face),
+		fallbackFaces: make(map[*opentype.Font]map[int]font.Face),
 	}, nil
 }
 
@@ -118,14 +139,17 @@ func (r *renderer) face(fontSize float64, weight any) font.Face {
 }
 
 func (r *renderer) measureText(content string, fontSize float64, weight any) string {
-	face := r.face(fontSize, weight)
-	width := float64(font.MeasureString(face, content)) / 64
-	metrics := face.Metrics()
-	height := float64(metrics.Ascent+metrics.Descent) / 64
+	runs := r.textRuns(content, fontSize, weight)
+	width, ascent, descent := measureRuns(runs)
+	if len(runs) == 0 {
+		metrics := r.face(fontSize, weight).Metrics()
+		ascent, descent = metrics.Ascent, metrics.Descent
+	}
+	height := float64(ascent+descent) / 64
 	if height < fontSize*1.2 {
 		height = fontSize * 1.2
 	}
-	encoded, _ := json.Marshal(size{Width: width, Height: height})
+	encoded, _ := json.Marshal(size{Width: float64(width) / 64, Height: height})
 	return string(encoded)
 }
 
@@ -154,13 +178,25 @@ func (r *renderer) rasterize() frameBuffer {
 	return frameBuffer{Width: width, Height: height, Pixels: pixels}
 }
 
+func clipBounds(target *image.RGBA, clip *clipRect) image.Rectangle {
+	if clip == nil {
+		return target.Bounds()
+	}
+	return image.Rect(
+		int(clip.X),
+		int(clip.Y),
+		int(math.Ceil(clip.X+clip.Width)),
+		int(math.Ceil(clip.Y+clip.Height)),
+	).Intersect(target.Bounds())
+}
+
 func drawRect(target *image.RGBA, command renderCommand) {
 	bounds := image.Rect(
 		int(command.X),
 		int(command.Y),
 		int(math.Ceil(command.X+command.Width)),
 		int(math.Ceil(command.Y+command.Height)),
-	).Intersect(target.Bounds())
+	).Intersect(clipBounds(target, command.Clip))
 	if bounds.Empty() {
 		return
 	}
@@ -194,16 +230,18 @@ func blendPixel(target *image.RGBA, x, y int, source color.NRGBA, alpha float64)
 }
 
 func (r *renderer) drawText(target *image.RGBA, command renderCommand) {
-	drawer := font.Drawer{
-		Dst:  target,
-		Src:  image.NewUniform(parseColor(command.Color)),
-		Face: r.face(command.FontSize, command.FontWeight),
-		Dot: fixed.Point26_6{
-			X: fixed.Int26_6(math.Round(command.X * 64)),
-			Y: fixed.Int26_6(math.Round(command.Y * 64)),
-		},
+	runs := r.textRuns(command.Text, command.FontSize, command.FontWeight)
+	dot := fixed.Point26_6{
+		X: fixed.Int26_6(math.Round(command.X * 64)),
+		Y: fixed.Int26_6(math.Round(command.Y * 64)),
 	}
-	drawer.DrawString(command.Text)
+	dst := target
+	if command.Clip != nil {
+		if sub, ok := target.SubImage(clipBounds(target, command.Clip)).(*image.RGBA); ok {
+			dst = sub
+		}
+	}
+	drawRuns(dst, image.NewUniform(parseColor(command.Color)), runs, dot)
 }
 
 func parseColor(value string) color.NRGBA {

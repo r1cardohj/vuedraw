@@ -84,6 +84,59 @@ func TestMeasureTextAndCacheFaces(t *testing.T) {
 	}
 }
 
+func TestMeasureTextFallback(t *testing.T) {
+	renderer, err := newRenderer()
+	if err != nil {
+		t.Fatalf("newRenderer: %v", err)
+	}
+	renderer.loadFallbacks()
+	if len(renderer.fallbackRegular) == 0 {
+		t.Skip("no system fallback font available")
+	}
+
+	var cjk size
+	if err := json.Unmarshal([]byte(renderer.measureText("你好世界", 16, 400)), &cjk); err != nil {
+		t.Fatalf("decode cjk metrics: %v", err)
+	}
+	if cjk.Width < 60 || cjk.Width > 68 {
+		t.Fatalf("cjk width %v, want four full-width glyphs near 64", cjk.Width)
+	}
+
+	var latin size
+	json.Unmarshal([]byte(renderer.measureText("A", 16, 400)), &latin)
+	var mixed size
+	json.Unmarshal([]byte(renderer.measureText("A你", 16, 400)), &mixed)
+	if mixed.Width <= latin.Width || mixed.Width >= latin.Width+cjk.Width/4+2 {
+		t.Fatalf("mixed width %v should combine latin %v and one cjk glyph", mixed.Width, latin.Width)
+	}
+}
+
+func TestRasterizeTextFallback(t *testing.T) {
+	renderer, err := newRenderer()
+	if err != nil {
+		t.Fatalf("newRenderer: %v", err)
+	}
+	renderer.loadFallbacks()
+	if len(renderer.fallbackRegular) == 0 {
+		t.Skip("no system fallback font available")
+	}
+	renderer.viewport = size{Width: 120, Height: 40}
+	renderer.frame = renderFrame{Commands: []renderCommand{
+		{Kind: "text", X: 10, Y: 30, Text: "你好", FontSize: 20, FontWeight: 400, Color: "#111827"},
+	}}
+
+	buffer := renderer.rasterize()
+	ink := 0
+	for index := 0; index < len(buffer.Pixels); index += 4 {
+		if buffer.Pixels[index] < 200 && buffer.Pixels[index+1] < 200 {
+			ink++
+		}
+	}
+	if ink < 30 {
+		t.Fatalf("cjk text produced %d ink pixels, want visible glyphs", ink)
+	}
+}
+
 func TestRasterizeRect(t *testing.T) {
 	renderer, err := newRenderer()
 	if err != nil {
