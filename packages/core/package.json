@@ -1,0 +1,12 @@
+{
+  "name": "@vuedraw/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@vuedraw/renderer-interface": "0.0.0",
+    "@vue/reactivity": "^3.5.0",
+    "@vue/runtime-core": "^3.5.0"
+  }
+}

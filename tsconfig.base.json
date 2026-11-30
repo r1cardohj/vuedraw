@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "useDefineForClassFields": true,
+    "baseUrl": ".",
+    "paths": {
+      "@vuedraw/core": ["packages/core/src/index.ts"],
+      "@vuedraw/components": ["packages/components/src/index.ts"],
+      "@vuedraw/renderer-canvaskit": ["packages/renderer-canvaskit/src/index.ts"],
+      "@vuedraw/renderer-interface": ["packages/renderer-interface/src/index.ts"]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "@vuedraw/renderer-canvaskit",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@expo-google-fonts/inter": "^0.4.2",
+    "@vuedraw/renderer-interface": "0.0.0",
+    "canvaskit-wasm": "^0.40.0"
+  }
+}

@@ -1,0 +1,10 @@
+export { computed, reactive, ref, watch } from '@vue/reactivity'
+export { createApp, type VuedrawApp } from './renderer'
+export { registerStyles } from './styles'
+export type {
+  HostElement,
+  HostPointerEvent,
+  RenderFrame,
+  RenderHost,
+  Style,
+} from '@vuedraw/renderer-interface'

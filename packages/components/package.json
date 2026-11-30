@@ -1,0 +1,10 @@
+{
+  "name": "@vuedraw/components",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@vue/runtime-core": "^3.5.0"
+  }
+}

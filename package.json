@@ -1,0 +1,24 @@
+{
+  "name": "vuedraw",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @vuedraw/counter",
+    "build": "npm run build -w @vuedraw/counter",
+    "typecheck": "vue-tsc --noEmit -p apps/counter/tsconfig.json",
+    "test:smoke": "node scripts/smoke-cdp.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@vitejs/plugin-vue": "^6.0.0",
+    "@vue/compiler-sfc": "^3.5.0",
+    "postcss": "^8.5.0",
+    "typescript": "^5.8.0",
+    "vite": "^7.0.0",
+    "vue-tsc": "^3.0.0"
+  }
+}
