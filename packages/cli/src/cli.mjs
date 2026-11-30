@@ -41,35 +41,15 @@ async function startDevelopment(appDirectory, appName, configFile, bundlePath) {
 
   let application = null
   let closing = false
-  let restartRequested = false
-  let restarting = false
 
-  async function restart() {
-    restartRequested = true
-    if (restarting) return
-    restarting = true
-    try {
-      while (restartRequested && !closing) {
-        restartRequested = false
-        if (application) {
-          await stopProcess(application)
-          application = null
-        }
-        if (closing) break
-        application = spawn(executablePath, ['-app', bundlePath], {
-          cwd: path.dirname(bundlePath),
-          stdio: 'inherit',
-        })
-        application.once('error', (error) => { console.error(error.message) })
-      }
-    } finally {
-      restarting = false
-    }
-  }
+  application = spawn(executablePath, ['-app', bundlePath, '-reload'], {
+    cwd: path.dirname(bundlePath),
+    stdio: 'inherit',
+  })
+  application.once('error', (error) => { console.error(error.message) })
 
   const watcher = await viteBuild({ configFile, build: { watch: {} } })
   watcher.on('event', (event) => {
-    if (event.code === 'END') void restart().catch((error) => { console.error(error.message) })
     if (event.code === 'ERROR') console.error(event.error)
   })
 

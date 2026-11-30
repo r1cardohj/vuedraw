@@ -17,6 +17,7 @@ type application struct {
 	resize          goja.Callable
 	renderer        *renderer
 	invalidate      func()
+	reloadChannel   <-chan string
 }
 
 func newApplication(bundlePath string) (*application, error) {

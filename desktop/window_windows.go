@@ -26,6 +26,7 @@ const (
 	wmIMEStartComposition      = 0x010d
 	wmIMEEndComposition        = 0x010e
 	wmIMESetContext            = 0x0281
+	wmAppReload                = 0x8000
 	gcsResultStr               = 0x0800
 	gcsCompStr                 = 0x0008
 	iscShowUICompositionWindow = 0x80000000
@@ -56,6 +57,7 @@ var (
 	dispatchMessageW         func(*nativeMessage) uintptr
 	destroyWindow            func(uintptr) int32
 	postQuitMessage          func(int32)
+	postMessageW             func(uintptr, uintptr, uintptr, uintptr) int32
 	invalidateRect           func(uintptr, uintptr, int32) int32
 	beginPaint               func(uintptr, *nativePaint) uintptr
 	endPaint                 func(uintptr, *nativePaint) int32
@@ -132,10 +134,11 @@ type nativeWindowClass struct {
 }
 
 type nativeWindow struct {
-	app         *application
-	hwnd        uintptr
-	gpu         *gpuContext
-	composition string
+	app           *application
+	hwnd          uintptr
+	gpu           *gpuContext
+	composition   string
+	reloadPending chan string
 }
 
 var _ platformWindow = (*nativeWindow)(nil)
@@ -143,6 +146,9 @@ var _ platformWindow = (*nativeWindow)(nil)
 func runNativeWindow(app *application) error {
 	host := &nativeWindow{app: app}
 	app.invalidate = host.invalidate
+	if watchBundlePath != "" {
+		go watchBundle(watchBundlePath, host)
+	}
 	return host.run()
 }
 
@@ -176,6 +182,7 @@ func registerNativeFunctions() error {
 		{"user32", &dispatchMessageW, "DispatchMessageW"},
 		{"user32", &destroyWindow, "DestroyWindow"},
 		{"user32", &postQuitMessage, "PostQuitMessage"},
+		{"user32", &postMessageW, "PostMessageW"},
 		{"user32", &invalidateRect, "InvalidateRect"},
 		{"user32", &beginPaint, "BeginPaint"},
 		{"user32", &endPaint, "EndPaint"},
@@ -240,6 +247,15 @@ func (host *nativeWindow) run() error {
 
 	var message nativeMessage
 	for {
+		if host.app.reloadChannel != nil {
+			select {
+			case source := <-host.app.reloadChannel:
+				if err := host.app.reloadFromSource(source); err != nil {
+					log.Printf("reload: %v", err)
+				}
+			default:
+			}
+		}
 		result := getMessageW(&message, 0, 0, 0)
 		if result == -1 {
 			return fmt.Errorf("GetMessageW: %w", syscall.GetLastError())
@@ -359,6 +375,17 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		return 1
 	case wmClose:
 		destroyWindow(hwnd)
+		return 0
+	case wmAppReload:
+		if host.reloadPending != nil {
+			select {
+			case source := <-host.reloadPending:
+				if err := host.app.reloadFromSource(source); err != nil {
+					log.Printf("reload: %v", err)
+				}
+			default:
+			}
+		}
 		return 0
 	case wmDestroy:
 		if host.gpu != nil {

@@ -22,10 +22,13 @@ func loadApplication(configuredPath, executablePath string) (*application, error
 	return newApplication(resolveBundlePath(configuredPath, executablePath))
 }
 
+var watchBundlePath string
+
 func main() {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	configuredPath := flag.String("app", "", "path to an external application bundle")
+	watch := flag.Bool("reload", false, "reload the application when the bundle changes")
 	flag.Parse()
 	executablePath, err := os.Executable()
 	if err != nil {
@@ -34,6 +37,9 @@ func main() {
 	app, err := loadApplication(*configuredPath, executablePath)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if *watch && *configuredPath != "" {
+		watchBundlePath = *configuredPath
 	}
 	if err := runNativeWindow(app); err != nil {
 		log.Fatal(err)
