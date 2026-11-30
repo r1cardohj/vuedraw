@@ -1,54 +1,62 @@
 # VueDraw
 
-使用 Vue SFC、自定义 Vue 渲染器，以及 goja + 自研纯 Go 后端运行桌面应用。
+VueDraw is an experimental desktop UI framework built with Vue SFC, a custom Vue renderer, goja, and a lightweight native backend written in Go.
 
-当前阶段只支持 Windows 桌面，不包含浏览器后端。
+> [!WARNING]
+> VueDraw is an experiment, not a production-ready framework. No API stability, backward compatibility, platform support, rendering consistency, or performance guarantees are provided. Public interfaces, behavior, and architecture may change or be removed at any time.
 
-## 环境
+## Current status
 
-- Node.js 22+
-- Go 1.26+
+- Windows prototype using Win32, purego, WGL, and OpenGL 3.3.
+- Linux and macOS currently contain only compilable platform stubs, not working window implementations.
+- No browser backend, HMR, accessibility, or complex text input.
+- APIs and rendering behavior are expected to change frequently.
 
-## 运行
+## Requirements
+
+- Node.js 22 or newer for SFC builds
+- Go 1.26 or newer
+- An OpenGL 3.3 compatible Windows environment
+
+## Run
 
 ```bash
 npm install
 npm run dev
 ```
 
-## 构建
+## Build
 
 ```bash
 npm run build
 ```
 
-生成 `desktop/desktop.exe`，默认使用 `-trimpath -ldflags="-s -w"`。
+The command produces `desktop/desktop.exe` using `-trimpath -ldflags="-s -w"`.
 
-## 当前实现
+## Current capabilities
 
-- Vue SFC、Composition API 和自定义 `@vue/runtime-core` 渲染器
-- `View`、`Text`、`Button`
-- 简单 class 样式、行内样式和基础 Flex
-- goja 响应式更新与 Native Bridge
-- 自研 OpenGL shader 矩形、圆角和 GPU 文本纹理
-- Win32 窗口、点击、resize，purego 动态注册系统函数
-- 系统消息驱动的按需重绘，无持续渲染循环
-- 零 CGo、无第三方图形引擎
-- 独立平台接口与 GPU 后端边界
+- Vue SFC and Composition API through a custom `@vue/runtime-core` renderer
+- `View`, `Text`, and `Button` components
+- Basic class styles, inline style objects, and a small Flex subset
+- Reactive updates through goja and a native bridge
+- Custom OpenGL shaders for rectangles and rounded rectangles
+- CPU-rasterized glyph images rendered as cached GPU textures
+- Win32 window events, clicking, resizing, and on-demand redraws
+- Zero CGo and no third-party windowing or graphics engine
 
-## 当前实测
+## Measurements
 
-| 指标 | 结果 |
+The current Counter example produced the following results on one Windows development machine. These are observations, not performance guarantees.
+
+| Metric | Observed result |
 |---|---:|
-| Release 构建 | 约 2.4 秒 |
-| 桌面 exe | 约 12 MB |
-| 启动后工作集 | 约 73.5 MB（GPU）/ 26.7 MB（CPU 对照） |
-| 私有内存 | 约 50.0 MB（GPU）/ 28.1 MB（CPU 对照） |
-| 静止 3 秒 CPU 增量 | 0 秒 |
+| Full `npm run build` | Approximately 7.8 seconds |
+| Desktop executable | Approximately 12 MB |
+| Working set in GPU mode | Approximately 73.5 MB |
+| Private memory in GPU mode | Approximately 50 MB |
+| CPU increase while idle for 3 seconds | None observed |
 
-以上为当前 Windows 开发机上的 Counter 实测，不代表所有平台的保证值。
-
-## 检查
+## Checks
 
 ```bash
 npm run typecheck
@@ -56,23 +64,23 @@ go -C desktop test ./...
 go -C desktop vet ./...
 ```
 
-运行桌面窗口后：
+With the desktop window running on Windows:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/desktop-smoke.ps1
 ```
 
-## 目录
+## Repository layout
 
 ```text
-packages/core/               Vue 自定义渲染器、布局、样式、事件
-packages/renderer-interface/ Host、布局与绘制命令接口
-packages/renderer-desktop/   goja RenderHost 适配器
-packages/components/         View、Text、Button
-apps/counter/                共享 Vue SFC 示例
-desktop/                     goja 与自研 Windows 后端
-build/                       Vite SFC 样式编译适配
-scripts/                     桌面冒烟检查
+packages/core/               Vue renderer, layout, styles, and events
+packages/renderer-interface/ Host, layout, and render-command interfaces
+packages/renderer-desktop/   goja RenderHost adapter
+packages/components/         View, Text, and Button
+apps/counter/                Shared Vue SFC example
+desktop/                     goja and the custom Windows backend
+build/                       Vite SFC style compilation
+scripts/                     Desktop smoke checks
 ```
 
-当前限制：Windows 使用 OpenGL 3.3；Linux/macOS 目前只有可编译的平台桩，尚无实际窗口实现；无浏览器、HMR、复杂文本输入和无障碍。后续平台与 GPU 后端扩展不改变 Vue/Core 和 Native Bridge。
+See `docs/desktop.md` for the current native architecture. All documentation is descriptive of the current experiment and does not constitute a compatibility promise.
