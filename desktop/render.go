@@ -1,0 +1,220 @@
+package main
+
+import (
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"math"
+	"strconv"
+
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/math/fixed"
+)
+
+//go:embed assets/Inter_400Regular.ttf
+var regularFont []byte
+
+//go:embed assets/Inter_600SemiBold.ttf
+var semiBoldFont []byte
+
+type size struct {
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+type renderFrame struct {
+	Viewport size            `json:"viewport"`
+	Commands []renderCommand `json:"commands"`
+}
+
+type renderCommand struct {
+	Kind       string  `json:"kind"`
+	X          float64 `json:"x"`
+	Y          float64 `json:"y"`
+	Width      float64 `json:"width"`
+	Height     float64 `json:"height"`
+	Color      string  `json:"color"`
+	Radius     float64 `json:"radius"`
+	Text       string  `json:"text"`
+	FontSize   float64 `json:"fontSize"`
+	FontWeight any     `json:"fontWeight"`
+}
+
+type frameBuffer struct {
+	Width  int
+	Height int
+	Pixels []byte
+}
+
+type renderer struct {
+	viewport      size
+	frame         renderFrame
+	regular       *opentype.Font
+	semiBold      *opentype.Font
+	regularFaces  map[int]font.Face
+	semiBoldFaces map[int]font.Face
+}
+
+func newRenderer() (*renderer, error) {
+	regular, err := opentype.Parse(regularFont)
+	if err != nil {
+		return nil, fmt.Errorf("parse regular font: %w", err)
+	}
+	semiBold, err := opentype.Parse(semiBoldFont)
+	if err != nil {
+		return nil, fmt.Errorf("parse semibold font: %w", err)
+	}
+	return &renderer{
+		viewport:      size{Width: 800, Height: 600},
+		regular:       regular,
+		semiBold:      semiBold,
+		regularFaces:  make(map[int]font.Face),
+		semiBoldFaces: make(map[int]font.Face),
+	}, nil
+}
+
+func fontWeightValue(value any) float64 {
+	switch value := value.(type) {
+	case float64:
+		return value
+	case string:
+		parsed, _ := strconv.ParseFloat(value, 64)
+		return parsed
+	default:
+		return 400
+	}
+}
+
+func (r *renderer) face(fontSize float64, weight any) font.Face {
+	key := int(math.Round(fontSize * 64))
+	semiBold := fontWeightValue(weight) >= 600
+	faces := r.regularFaces
+	source := r.regular
+	if semiBold {
+		faces = r.semiBoldFaces
+		source = r.semiBold
+	}
+	if face, ok := faces[key]; ok {
+		return face
+	}
+	face, err := opentype.NewFace(source, &opentype.FaceOptions{
+		Size:    fontSize,
+		DPI:     72,
+		Hinting: font.HintingFull,
+	})
+	if err != nil {
+		panic(err)
+	}
+	faces[key] = face
+	return face
+}
+
+func (r *renderer) measureText(content string, fontSize float64, weight any) string {
+	face := r.face(fontSize, weight)
+	width := float64(font.MeasureString(face, content)) / 64
+	metrics := face.Metrics()
+	height := float64(metrics.Ascent+metrics.Descent) / 64
+	if height < fontSize*1.2 {
+		height = fontSize * 1.2
+	}
+	encoded, _ := json.Marshal(size{Width: width, Height: height})
+	return string(encoded)
+}
+
+func (r *renderer) rasterize() frameBuffer {
+	width := max(1, int(math.Ceil(r.viewport.Width)))
+	height := max(1, int(math.Ceil(r.viewport.Height)))
+	target := image.NewRGBA(image.Rect(0, 0, width, height))
+	draw.Draw(target, target.Bounds(), image.NewUniform(color.NRGBA{R: 243, G: 244, B: 246, A: 255}), image.Point{}, draw.Src)
+
+	for _, command := range r.frame.Commands {
+		switch command.Kind {
+		case "rect":
+			drawRect(target, command)
+		case "text":
+			r.drawText(target, command)
+		}
+	}
+
+	pixels := make([]byte, len(target.Pix))
+	for index := 0; index < len(target.Pix); index += 4 {
+		pixels[index] = target.Pix[index+2]
+		pixels[index+1] = target.Pix[index+1]
+		pixels[index+2] = target.Pix[index]
+		pixels[index+3] = 255
+	}
+	return frameBuffer{Width: width, Height: height, Pixels: pixels}
+}
+
+func drawRect(target *image.RGBA, command renderCommand) {
+	bounds := image.Rect(
+		int(command.X),
+		int(command.Y),
+		int(math.Ceil(command.X+command.Width)),
+		int(math.Ceil(command.Y+command.Height)),
+	).Intersect(target.Bounds())
+	if bounds.Empty() {
+		return
+	}
+	clr := parseColor(command.Color)
+	if command.Radius <= 0 {
+		draw.Draw(target, bounds, image.NewUniform(clr), image.Point{}, draw.Src)
+		return
+	}
+
+	radius := math.Min(command.Radius, math.Min(command.Width, command.Height)/2)
+	centerX := command.X + command.Width/2
+	centerY := command.Y + command.Height/2
+	halfWidth := command.Width/2 - radius
+	halfHeight := command.Height/2 - radius
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			qx := math.Abs(float64(x)+0.5-centerX) - halfWidth
+			qy := math.Abs(float64(y)+0.5-centerY) - halfHeight
+			distance := math.Hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - radius
+			alpha := max(0, min(1, 0.5-distance))
+			if alpha > 0 {
+				blendPixel(target, x, y, clr, alpha)
+			}
+		}
+	}
+}
+
+func blendPixel(target *image.RGBA, x, y int, source color.NRGBA, alpha float64) {
+	source.A = uint8(float64(source.A) * alpha)
+	draw.Draw(target, image.Rect(x, y, x+1, y+1), image.NewUniform(source), image.Point{}, draw.Over)
+}
+
+func (r *renderer) drawText(target *image.RGBA, command renderCommand) {
+	drawer := font.Drawer{
+		Dst:  target,
+		Src:  image.NewUniform(parseColor(command.Color)),
+		Face: r.face(command.FontSize, command.FontWeight),
+		Dot: fixed.Point26_6{
+			X: fixed.Int26_6(math.Round(command.X * 64)),
+			Y: fixed.Int26_6(math.Round(command.Y * 64)),
+		},
+	}
+	drawer.DrawString(command.Text)
+}
+
+func parseColor(value string) color.NRGBA {
+	if len(value) > 0 && value[0] == '#' {
+		value = value[1:]
+	}
+	if len(value) == 3 {
+		value = string([]byte{value[0], value[0], value[1], value[1], value[2], value[2]})
+	}
+	if len(value) != 6 {
+		return color.NRGBA{A: 255}
+	}
+	number, err := strconv.ParseUint(value, 16, 32)
+	if err != nil {
+		return color.NRGBA{A: 255}
+	}
+	return color.NRGBA{R: uint8(number >> 16), G: uint8(number >> 8), B: uint8(number), A: 255}
+}

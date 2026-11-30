@@ -1,63 +1,57 @@
-# 桌面架构
+# 自研 Go 桌面后端
 
-桌面端复用浏览器端的 `App.vue`、Vue 自定义渲染器、布局、样式和事件系统。Vite 只在构建时生成单个 JavaScript bundle，运行时不依赖 Node。
+当前后端优先满足零 CGo、单机交叉编译、低资源占用和 GPU 绘制，不包含浏览器支持。
 
 ```text
 App.vue
-  → Vite Desktop / plugin-vue
+  → Vite / plugin-vue
   → counter.js
-  → QuickJS
+  → goja
   → renderer-desktop
   → Native Bridge
-  → renderer-wgpu
-  → wgpu / glyphon
-  → winit 窗口
+  → RenderCommand
+  → 自研 GPU Renderer
+  → WGL / OpenGL
+  → Win32 窗口
 ```
 
 ## 模块边界
 
-- `packages/renderer-desktop/`：在 QuickJS 中实现 `RenderHost`，序列化视口和绘制命令，并接收原生点击与 resize 通知。
-- `crates/desktop-host/`：创建 winit 窗口和 wgpu Surface，运行 QuickJS，处理原生输入并调度重绘。
-- `crates/renderer-wgpu/`：平台无关的 GPU 绘制、文本测量、字体和字形图集，不依赖 winit 或 QuickJS。
+- `packages/renderer-desktop/`：实现 `RenderHost`，传递视口、文本测量和绘制命令。
+- `desktop/bridge.go`：goja 运行时与 Native Bridge。
+- `desktop/render.go`：共享命令、字体测量和字体资源。
+- `desktop/gpu_windows.go`：OpenGL shader、GPU 纹理和文本字形缓存。
+- `desktop/window_windows.go`：Win32 窗口、消息循环、输入与 GPU 呈现。
+- `desktop/platform.go`：平台窗口接口。
 
 ## Native Bridge
 
-当前桥接函数为：
+原生函数：
 
 - `getViewport() -> string`
 - `measureText(text, fontSize, fontWeight) -> string`
 - `render(frameJson) -> void`
 - `log(level, message) -> void`
 
-Rust 回调 JavaScript 的入口为：
+Go 回调 JavaScript：
 
 - `__vuedrawDesktop.dispatchClick(x, y)`
 - `__vuedrawDesktop.resize()`
 
-JSON 是初期调试协议。后续出现性能需求时，可以替换为二进制命令缓冲区而不影响组件和布局层。
-
-## 构建和运行
-
-```bash
-npm install
-npm run build:desktop
-cargo run -p vuedraw-desktop-host --release
-```
-
-也可以直接运行：
-
-```bash
-npm run dev:desktop
-```
-
-该命令仍会重新构建 JS 并以 Release 模式启动 Rust。桌面端暂时没有 HMR，修改 SFC 后需要重新构建并重启。
-
-`counter.js` 和 Inter 字体在编译时嵌入可执行文件，程序运行时不读取外部 JS，也不启动 Node。
-
 ## GPU 绘制
 
-当前矩形和圆角由 WGSL shader 绘制，文本由 glyphon 负责 shaping、布局、字形光栅化和纹理图集。渲染器只依赖 wgpu 的设备、队列和纹理视图，不拥有原生窗口，因此后续可由浏览器 WASM Host 复用。
+矩形和圆角通过 OpenGL 3.3 shader 绘制。文本由 `x/image/font` 在 CPU 上生成字形位图，再以 R8 纹理交给 GPU 绘制；纹理按文本、字号和字重缓存。
 
-当前仍是整帧重绘，尚未实现脏区域、图层缓存和设备丢失后的完整恢复。浏览器继续使用 CanvasKit，共享 wgpu 渲染器的 WASM 适配留待后续实现。
+系统库通过 purego 注册和调用，不需要 CGo。当前 Windows 实测 GPU 模式工作集约 73.5 MB，私有内存约 50 MB；空闲消息循环不产生持续 CPU 增量。
 
-当前默认使用 OpenGL 后端，以兼容开发机的旧 Intel 驱动。可通过 `WGPU_BACKEND=dx12`、`vulkan` 或 `gl` 覆盖；其他目标平台的默认后端策略会在平台验证后调整。
+## 多平台策略
+
+当前 `CGO_ENABLED=0` 可以编译 Windows、Linux 和 macOS 目标，但 Linux/macOS 仍是平台桩，不代表已有可运行窗口。
+
+后续实现计划：
+
+- Linux：X11/Wayland + EGL 或 Vulkan。
+- macOS：Cocoa + Metal。
+- 所有平台复用 RenderCommand、字体和 GPU 资源模型。
+
+macOS 签名、公证及各平台实际兼容性仍需对应系统验证。

@@ -7,12 +7,12 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "npm run dev -w @vuedraw/counter",
-    "build": "npm run build -w @vuedraw/counter",
-    "build:desktop": "vite build --config apps/counter/vite.desktop.config.ts",
-    "dev:desktop": "npm run build:desktop && cargo run -p vuedraw-desktop-host --release",
-    "typecheck": "vue-tsc --noEmit -p apps/counter/tsconfig.json",
-    "test:smoke": "node scripts/smoke-cdp.mjs"
+    "dev": "npm run dev:desktop",
+    "build": "npm run build:desktop",
+    "build:sfc": "vite build --config desktop/vite.config.ts",
+    "build:desktop": "npm run build:sfc && go -C desktop build -trimpath -ldflags=\"-s -w\" .",
+    "dev:desktop": "npm run build:sfc && go -C desktop run .",
+    "typecheck": "vue-tsc --noEmit -p apps/counter/tsconfig.json"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

@@ -38,7 +38,7 @@ function Save-ClientScreenshot([IntPtr]$handle, [string]$path) {
   return @{ Rect = $rect; Origin = $origin }
 }
 
-$process = Get-Process vuedraw-desktop-host | Select-Object -First 1
+$process = Get-Process desktop | Select-Object -First 1
 $handle = $process.MainWindowHandle
 if ($handle -eq 0) { throw 'VueDraw desktop window not found' }
 Start-Sleep -Milliseconds 500

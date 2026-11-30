@@ -1,6 +1,13 @@
 # VueDraw
 
-使用 Vue SFC 和自定义渲染器驱动 CanvasKit 的最小实现。
+使用 Vue SFC、自定义 Vue 渲染器，以及 goja + 自研纯 Go 后端运行桌面应用。
+
+当前阶段只支持 Windows 桌面，不包含浏览器后端。
+
+## 环境
+
+- Node.js 22+
+- Go 1.26+
 
 ## 运行
 
@@ -9,75 +16,63 @@ npm install
 npm run dev
 ```
 
-打开终端输出的本地地址。Counter 示例支持点击 `+1` 更新计数。
-
-桌面端使用同一个 `App.vue`，通过 QuickJS、wgpu 和 winit 运行：
+## 构建
 
 ```bash
-npm run dev:desktop
-```
-
-也可以分别构建 JavaScript 和启动原生窗口：
-
-```bash
-npm run build:desktop
-cargo run -p vuedraw-desktop-host --release
-```
-
-```bash
-npm run typecheck
 npm run build
-cargo check --workspace
-cargo test --workspace
 ```
+
+生成 `desktop/desktop.exe`，默认使用 `-trimpath -ldflags="-s -w"`。
 
 ## 当前实现
 
-- `@vue/runtime-core` 自定义渲染器与 Host 节点树
-- Vue SFC 的 `<template>`、`<script setup>` 和组件 HMR
-- `View`、`Text`、`Button` 全局组件
-- 简单 class 样式和行内样式对象
-- 基础 row/column Flex、gap、对齐、尺寸和 padding
-- CanvasKit 浏览器绘制后端
-- wgpu 桌面 GPU 绘制与 glyphon 文本渲染
-- QuickJS 桌面运行时，无需 Node
-- winit 原生窗口、指针命中测试与 click 事件分发
-- 窗口尺寸变化后重新布局和绘制
+- Vue SFC、Composition API 和自定义 `@vue/runtime-core` 渲染器
+- `View`、`Text`、`Button`
+- 简单 class 样式、行内样式和基础 Flex
+- goja 响应式更新与 Native Bridge
+- 自研 OpenGL shader 矩形、圆角和 GPU 文本纹理
+- Win32 窗口、点击、resize，purego 动态注册系统函数
+- 系统消息驱动的按需重绘，无持续渲染循环
+- 零 CGo、无第三方图形引擎
+- 独立平台接口与 GPU 后端边界
 
-## SFC 样式
+## 当前实测
 
-`build/vite-plugin-vuedraw.ts` 将 SFC 的简单 class 规则编译为内部样式注册，不注入 CSSOM。目前仅支持 `Style` 接口声明的属性；复杂选择器、scoped 样式和未知属性会在构建时警告。
+| 指标 | 结果 |
+|---|---:|
+| Release 构建 | 约 2.4 秒 |
+| 桌面 exe | 约 12 MB |
+| 启动后工作集 | 约 73.5 MB（GPU）/ 26.7 MB（CPU 对照） |
+| 私有内存 | 约 50.0 MB（GPU）/ 28.1 MB（CPU 对照） |
+| 静止 3 秒 CPU 增量 | 0 秒 |
 
-## 浏览器冒烟检查
+以上为当前 Windows 开发机上的 Counter 实测，不代表所有平台的保证值。
 
-先启动开发服务器，以及监听 9222 端口的 Chrome，再运行：
+## 检查
 
 ```bash
-npm run test:smoke
+npm run typecheck
+go -C desktop test ./...
+go -C desktop vet ./...
 ```
 
-可通过 `APP_URL` 和 `CDP_URL` 覆盖默认地址。脚本会点击 Counter、检查画面变化，并在系统临时目录保存点击前后的截图。
-
-Windows 桌面窗口运行后，可执行以下脚本验证点击和 resize：
+运行桌面窗口后：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/desktop-smoke.ps1
 ```
 
-桌面架构和桥接协议见 `docs/desktop.md`。
-
 ## 目录
 
 ```text
-packages/core/                  Vue 自定义渲染器、布局、样式、事件
-packages/renderer-interface/    Host、布局与绘制命令接口
-packages/renderer-canvaskit/    CanvasKit 浏览器后端
-packages/renderer-desktop/      QuickJS RenderHost 适配器
-packages/components/            View、Text、Button
-crates/renderer-wgpu/           可复用 wgpu GPU 渲染器
-crates/desktop-host/            QuickJS + winit 桌面窗口
-apps/counter/                   共享 Vue SFC 示例
-build/                          Vite 样式编译适配
+packages/core/               Vue 自定义渲染器、布局、样式、事件
+packages/renderer-interface/ Host、布局与绘制命令接口
+packages/renderer-desktop/   goja RenderHost 适配器
+packages/components/         View、Text、Button
+apps/counter/                共享 Vue SFC 示例
+desktop/                     goja 与自研 Windows 后端
+build/                       Vite SFC 样式编译适配
+scripts/                     桌面冒烟检查
 ```
 
-当前后端会整帧重绘；脏区域更新、完整 Flex、复杂样式和输入组件留待后续阶段。桌面端暂无 HMR，浏览器 wgpu WASM 适配尚未接入。
+当前限制：Windows 使用 OpenGL 3.3；Linux/macOS 目前只有可编译的平台桩，尚无实际窗口实现；无浏览器、HMR、复杂文本输入和无障碍。后续平台与 GPU 后端扩展不改变 Vue/Core 和 Native Bridge。

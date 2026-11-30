@@ -3,4 +3,6 @@ dist/
 .vite/
 *.log
 target/
-crates/desktop-host/assets/counter.js
+desktop/assets/counter.js
+desktop/desktop
+desktop/desktop.exe
