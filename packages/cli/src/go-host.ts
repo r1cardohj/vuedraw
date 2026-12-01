@@ -15,7 +15,7 @@ function runGo(cwd: string, args: string[]): Promise<void> {
 
 export async function buildGoHost(appDirectory: string, executablePath: string, release: boolean): Promise<void> {
   if (!existsSync(path.join(appDirectory, 'go.mod'))) {
-    throw new Error('Host mode "go" requires a go.mod in the application root (see the scaffolded main.go and commands.go)')
+    throw new Error('Building requires a go.mod in the application root (see the scaffolded main.go and commands.go)')
   }
   await runGo(appDirectory, ['mod', 'tidy'])
   const args = ['build']

@@ -16,8 +16,7 @@ function normalizePackageName(value: string): string {
 function templateFiles(packageName: string, version: string): Record<string, string> {
   return {
     '.gitignore': 'node_modules/\ndist/\n',
-    'vuedraw.config.json': '{\n  "host": "prebuilt"\n}\n',
-    'README.md': `# ${packageName}\n\n\`\`\`bash\nnpm install\nnpm run dev\n\`\`\`\n\n## Native commands\n\nThe application is a Go module: \`main.go\` opens the window and \`commands.go\` registers an \`app.echo\` example command. The default \`"host": "prebuilt"\` mode runs a prebuilt host and does not compile Go code or require Go. Set \`"host": "go"\` in \`vuedraw.config.json\` to build the application module with your commands (requires Go 1.26 or newer). Restart \`npm run dev\` after changing Go code.\n`,
+    'README.md': `# ${packageName}\n\nRequires Node.js 22+ and Go 1.26+.\n\n\`\`\`bash\nnpm install\nnpm run dev\n\`\`\`\n\n## Native commands\n\nThe application is a Go module: \`main.go\` opens the window and \`commands.go\` registers an \`app.echo\` example command. \`npm run dev\` and \`npm run build\` compile this module with your commands. Restart \`npm run dev\` after changing Go code.\n`,
     'package.json': `${JSON.stringify({
       name: packageName,
       version: '0.0.0',

@@ -15,8 +15,8 @@ VueDraw is an experimental desktop UI framework built with Vue SFC, a custom Vue
 ## Requirements
 
 - Node.js 22 or newer for SFC builds
+- Go 1.26 or newer
 - An OpenGL 3.3 compatible Windows environment
-- Go 1.26 or newer only for `"host": "go"` applications or native host development
 
 ## Create an application
 
@@ -51,9 +51,15 @@ npm run dev:todo
 npm run build
 ```
 
-With an installed platform host package, the command produces `counter.exe` and an adjacent `app.js` in `apps/counter/dist/desktop`; distribute both files together. No Go installation is required.
+The command builds the application's Go module and produces `counter.exe` plus an adjacent `app.js` in `apps/counter/dist/desktop`; distribute both files together.
 
-Use `npm run build -- --single` to append the application bundle to the host and produce one standalone executable. Development builds keep `app.js` external for inspection and pass it to the host internally. The host's optional `-app` flag can override the default bundle path.
+Use `vuedraw build --single` to append the application bundle to the executable and produce one standalone file. Development builds keep `app.js` external for inspection and pass it to the application internally. The optional `-app` flag can override the default bundle path.
+
+To run a bundle with the generic host instead of an application module:
+
+```bash
+go run github.com/r1cardohj/vuedraw/cmd/vuedraw-host@latest -app app.js
+```
 
 ## Current capabilities
 
@@ -107,7 +113,7 @@ const todos = await response.json()
 
 Relative file paths use an application-specific config directory by default. `cwd` and `absolute` bases, Base64 files, directory operations, request headers, bodies, and timeouts are also supported.
 
-Generated applications are Go modules: `main.go` calls `vuedraw.NewApp`/`App.Run` from `github.com/r1cardohj/vuedraw`, and `commands.go` registers an `app.echo` example through `native.Register`. The default `"host": "prebuilt"` mode in `vuedraw.config.json` runs the prebuilt host and ignores the Go code, so no Go installation is required. Set `"host": "go"` to build the application module itself, compiling your commands into the executable (Go 1.26 or newer). Custom commands use the same Promise-based `invoke` API. Restart `npm run dev` after changing Go code.
+Applications are Go modules: `main.go` calls `vuedraw.NewApp`/`App.Run` from `github.com/r1cardohj/vuedraw`, and `commands.go` registers an `app.echo` example through `native.Register`. `npm run dev` and `npm run build` compile this module, so your commands are always part of the executable. Custom commands use the same Promise-based `invoke` API. Restart `npm run dev` after changing Go code.
 
 ## Repository layout
 
@@ -117,13 +123,12 @@ packages/renderer-interface/ Host, layout, and render-command interfaces
 packages/native/             Promise-based native APIs
 packages/renderer-desktop/   goja RenderHost adapter
 packages/cli/                Scaffolding, Vite config, and application commands
-packages/host-win32-x64/     Windows x64 prebuilt host package
 packages/components/         View, Text, Button, and Input
 apps/counter/                Counter Vue SFC example
 apps/todo/                   Todo input and list example
 vuedraw.go, bundle.go        Public Go library: NewApp/Run and bundle loading
 internal/host/               goja and the custom Windows backend
-cmd/vuedraw-host/            Prebuilt host entry point
+cmd/vuedraw-host/            Generic host entry point
 native/                      Public Go command registry
 scripts/                     Desktop smoke checks
 ```

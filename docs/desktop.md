@@ -17,7 +17,7 @@ App.vue
 
 ## 模块边界
 
-- `packages/cli/`：提供应用级 `dev` 和 `build` 命令，调用 Vite 与预编译 Host 或应用 Go 模块构建。
+- `packages/cli/`：提供应用级 `dev` 和 `build` 命令，调用 Vite 并构建应用 Go 模块。
 - `packages/renderer-desktop/`：实现 `RenderHost`，传递视口、文本测量和绘制命令。
 - `vuedraw.go` / `bundle.go`：公开 Go 库，`NewApp`/`App.Run` 两段式 API 与 bundle 加载（外部文件、go:embed、exe 追加）。
 - `internal/host/bridge.go`：goja 运行时与 Native Bridge。
@@ -25,7 +25,7 @@ App.vue
 - `internal/host/gpu_windows.go`：OpenGL shader、GPU 纹理和文本字形缓存。
 - `internal/host/window_windows.go`：Win32 窗口、消息循环、输入与 GPU 呈现。
 - `internal/host/platform.go`：平台窗口接口。
-- `cmd/vuedraw-host/`：预编译 Host 入口，支持 `-app` / `-reload`。
+- `cmd/vuedraw-host/`：通用 Host 入口，支持 `-app` / `-reload`，可 `go run` 直跑 bundle。
 
 ## Native Bridge
 
@@ -50,7 +50,7 @@ App.vue
 
 ## 自定义 Go commands
 
-公开模块 `github.com/r1cardohj/vuedraw/native` 提供 command registry。应用本身是一个 Go 主模块：`main.go` 调用 `vuedraw.NewApp`/`App.Run`，`commands.go` 在 `init` 中通过 `native.Register` 注册 JSON 输入输出的 handler。`vuedraw.config.json` 中 `"host": "go"` 时，CLI 在应用目录执行 `go mod tidy && go build`，依赖、go.sum 和第三方库全部走 Go 原生机制；`"host": "prebuilt"`（默认）使用预编译 Host，不编译 Go 代码。修改 Go 代码后需要重新构建或重启 dev，Vue HMR 不需要重新编译 Go。
+公开模块 `github.com/r1cardohj/vuedraw/native` 提供 command registry。应用本身是一个 Go 主模块：`main.go` 调用 `vuedraw.NewApp`/`App.Run`，`commands.go` 在 `init` 中通过 `native.Register` 注册 JSON 输入输出的 handler。CLI 在应用目录执行 `go mod tidy && go build`，依赖、go.sum 和第三方库全部走 Go 原生机制，不发行预编译宿主二进制。修改 Go 代码后需要重新构建或重启 dev，Vue HMR 不需要重新编译 Go。
 Go 回调 JavaScript：
 
 - `__vuedrawDesktop.dispatchPointer(type, x, y)`

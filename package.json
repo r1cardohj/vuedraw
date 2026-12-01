@@ -11,10 +11,9 @@
     "dev:todo": "npm run dev --workspace @vuedraw/todo",
     "build": "npm run build --workspace @vuedraw/counter",
     "build:todo": "npm run build --workspace @vuedraw/todo",
-    "build:host": "npm run build --workspace @vuedraw/host-win32-x64",
     "test": "npm run test:unit && npm run test:go",
     "test:unit": "vitest run",
-    "test:go": "go test ./...",
+    "test:go": "go test ./... && go -C apps/counter vet ./... && go -C apps/todo vet ./...",
     "typecheck": "vue-tsc --noEmit -p apps/counter/tsconfig.json && vue-tsc --noEmit -p apps/todo/tsconfig.json"
   },
   "devDependencies": {

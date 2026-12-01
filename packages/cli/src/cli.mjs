@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url'
 import { build as viteBuild } from 'vite'
 import { vuedrawHmr } from './vite-plugin.ts'
 import { acquireDevelopmentLock } from './development-lock.ts'
-import { hostPackageName, resolvePrebuiltHost } from './host.ts'
 import { createNewApplication, initApplication } from './scaffold.ts'
 import { appendApplicationBundle } from './single.ts'
 import { buildGoHost } from './go-host.ts'
@@ -32,21 +31,13 @@ async function startDevelopment(appDirectory, appName, configFile, bundlePath, o
   process.once('exit', lock.release)
 
   let executablePath
-  if (options.goHost) {
-    const executableName = process.platform === 'win32' ? `${appName}-dev.exe` : `${appName}-dev`
-    executablePath = path.join(developmentDirectory, executableName)
-    await buildGoHost(appDirectory, executablePath, false)
-  } else if (options.hostPath) {
+  if (options.hostPath) {
     executablePath = path.resolve(options.hostPath)
     if (!existsSync(executablePath)) throw new Error(`Host executable does not exist: ${executablePath}`)
   } else {
-    executablePath = resolvePrebuiltHost()
-    if (!executablePath) {
-      const packageName = hostPackageName()
-      throw new Error(packageName
-        ? `Prebuilt host is missing. Install ${packageName}, use --host <path>, or set "host": "go" in vuedraw.config.json.`
-        : `No VueDraw host is available for ${process.platform}-${process.arch}. Use --host <path> or set "host": "go" in vuedraw.config.json.`)
-    }
+    const executableName = process.platform === 'win32' ? `${appName}-dev.exe` : `${appName}-dev`
+    executablePath = path.join(developmentDirectory, executableName)
+    await buildGoHost(appDirectory, executablePath, false)
   }
 
   let application = null
@@ -130,16 +121,6 @@ async function main() {
   const outputDirectory = path.join(appDirectory, 'dist', 'desktop')
   const bundlePath = path.join(outputDirectory, 'app.js')
   const configFile = path.join(appDirectory, 'vite.desktop.config.ts')
-  const nativeConfigFile = path.join(appDirectory, 'vuedraw.config.json')
-  const nativeConfig = existsSync(nativeConfigFile)
-    ? JSON.parse(await readFile(nativeConfigFile, 'utf-8'))
-    : {}
-  const hostMode = nativeConfig.host ?? (nativeConfig.native === true ? 'go' : 'prebuilt')
-  if (hostMode !== 'go' && hostMode !== 'prebuilt') throw new Error(`Unknown host mode: ${hostMode}`)
-  options.goHost = hostMode === 'go'
-  if (options.goHost && !existsSync(path.join(appDirectory, 'go.mod'))) {
-    throw new Error('Host mode "go" requires a go.mod in the application root. The native/ sub-module layout is no longer supported; use the scaffolded go.mod, main.go, and commands.go layout.')
-  }
   if (command === 'dev') {
     await startDevelopment(appDirectory, appName, configFile, bundlePath, options)
     return
@@ -148,31 +129,22 @@ async function main() {
   await viteBuild({ configFile })
   const executableName = process.platform === 'win32' ? `${appName}.exe` : appName
   const executablePath = path.join(outputDirectory, executableName)
-  let prebuiltHost = options.hostPath
-    ? path.resolve(options.hostPath)
-    : resolvePrebuiltHost()
-  if (options.goHost) {
+  let hostPath = options.hostPath ? path.resolve(options.hostPath) : null
+  if (!hostPath) {
     const hostName = process.platform === 'win32' ? `${appName}-host.exe` : `${appName}-host`
-    prebuiltHost = path.join(appDirectory, 'node_modules', '.vuedraw', hostName)
-    await mkdir(path.dirname(prebuiltHost), { recursive: true })
-    await buildGoHost(appDirectory, prebuiltHost, true)
+    hostPath = path.join(appDirectory, 'node_modules', '.vuedraw', hostName)
+    await mkdir(path.dirname(hostPath), { recursive: true })
+    await buildGoHost(appDirectory, hostPath, true)
   }
-  if (prebuiltHost) {
-    if (!existsSync(prebuiltHost)) throw new Error(`Host executable does not exist: ${prebuiltHost}`)
-    if (options.single) {
-      await appendApplicationBundle(prebuiltHost, bundlePath, executablePath)
-      await rm(bundlePath)
-    } else {
-      await copyFile(prebuiltHost, executablePath)
-      console.log(`Application bundle: ${bundlePath}`)
-    }
-    console.log(`Desktop application: ${executablePath}`)
-    return
+  if (!existsSync(hostPath)) throw new Error(`Host executable does not exist: ${hostPath}`)
+  if (options.single) {
+    await appendApplicationBundle(hostPath, bundlePath, executablePath)
+    await rm(bundlePath)
+  } else {
+    await copyFile(hostPath, executablePath)
+    console.log(`Application bundle: ${bundlePath}`)
   }
-  const packageName = hostPackageName()
-  throw new Error(packageName
-    ? `Prebuilt host is missing. Install ${packageName}, use --host <path>, or set "host": "go" in vuedraw.config.json.`
-    : `No VueDraw host is available for ${process.platform}-${process.arch}. Use --host <path> or set "host": "go" in vuedraw.config.json.`)
+  console.log(`Desktop application: ${executablePath}`)
 }
 
 main().catch((error) => {
