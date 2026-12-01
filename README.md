@@ -58,18 +58,6 @@ Development builds keep `app.js` external for inspection and pass it to the host
 - Win32 pointer events, keyboard input, focus, resizing, and on-demand redraws
 - Zero CGo and no third-party windowing or graphics engine
 
-## Measurements
-
-The current Counter example produced the following results on one Windows development machine. These are observations, not performance guarantees.
-
-| Metric | Observed result |
-|---|---:|
-| Full `npm run build` | Approximately 7.8 seconds |
-| Desktop executable | Approximately 12 MB |
-| Working set in GPU mode | Approximately 73.5 MB |
-| Private memory in GPU mode | Approximately 50 MB |
-| CPU increase while idle for 3 seconds | None observed |
-
 ## Checks
 
 ```bash
@@ -78,7 +66,7 @@ npm run typecheck
 go -C desktop vet ./...
 ```
 
-`npm test` runs the Vitest suites for layout, events, and reactive rendering, followed by the Go tests for text measurement, color parsing, font caching, and CPU rasterization.
+`npm test` runs all Vitest suites, followed by the Go test suite.
 
 With the Counter desktop window running on Windows:
 
@@ -103,7 +91,7 @@ packages/components/         View, Text, Button, and Input
 apps/counter/                Counter Vue SFC example
 apps/todo/                   Todo input and list example
 desktop/                     goja and the custom Windows backend
-build/                       Vite SFC style compilation
+build/                       Vite SFC styles and development HMR
 scripts/                     Desktop smoke checks
 ```
 
