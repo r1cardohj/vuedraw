@@ -8,5 +8,8 @@
   },
   "dependencies": {
     "vite": "^7.0.0"
+  },
+  "optionalDependencies": {
+    "@vuedraw/host-win32-x64": "0.0.0"
   }
 }

@@ -1,0 +1,11 @@
+{
+  "name": "@vuedraw/host-win32-x64",
+  "version": "0.0.0",
+  "private": true,
+  "os": ["win32"],
+  "cpu": ["x64"],
+  "files": ["bin"],
+  "scripts": {
+    "build": "go -C ../../desktop build -o ../packages/host-win32-x64/bin/vuedraw-host.exe ."
+  }
+}

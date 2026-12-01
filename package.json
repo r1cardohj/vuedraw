@@ -11,6 +11,7 @@
     "dev:todo": "npm run dev --workspace @vuedraw/todo",
     "build": "npm run build --workspace @vuedraw/counter",
     "build:todo": "npm run build --workspace @vuedraw/todo",
+    "build:host": "npm run build --workspace @vuedraw/host-win32-x64",
     "test": "npm run test:unit && npm run test:go",
     "test:unit": "vitest run",
     "test:go": "go -C desktop test ./...",

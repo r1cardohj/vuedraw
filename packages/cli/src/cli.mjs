@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 
 import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build as viteBuild } from 'vite'
 import { vuedrawHmr } from '../../../build/vite-plugin-vuedraw.ts'
 import { acquireDevelopmentLock } from './development-lock.ts'
+import { hostPackageName, resolvePrebuiltHost } from './host.ts'
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
 const desktopDirectory = path.join(repositoryRoot, 'desktop')
@@ -34,14 +36,30 @@ function stopProcess(child) {
   })
 }
 
-async function startDevelopment(appDirectory, appName, configFile, bundlePath) {
+async function startDevelopment(appDirectory, appName, configFile, bundlePath, options) {
   const developmentDirectory = path.join(appDirectory, 'node_modules', '.vuedraw')
   await mkdir(developmentDirectory, { recursive: true })
   const lock = await acquireDevelopmentLock(path.join(developmentDirectory, 'dev.lock'), appName)
   process.once('exit', lock.release)
-  const executableName = process.platform === 'win32' ? `${appName}-dev.exe` : `${appName}-dev`
-  const executablePath = path.join(developmentDirectory, executableName)
-  await run('go', ['build', '-o', executablePath, '.'], desktopDirectory)
+
+  let executablePath
+  if (options.hostPath) {
+    executablePath = path.resolve(options.hostPath)
+    if (!existsSync(executablePath)) throw new Error(`Host executable does not exist: ${executablePath}`)
+  } else {
+    executablePath = options.hostSource ? null : resolvePrebuiltHost()
+    if (!executablePath) {
+      if (!existsSync(path.join(desktopDirectory, 'go.mod'))) {
+        const packageName = hostPackageName()
+        throw new Error(packageName
+          ? `Prebuilt host is missing. Install ${packageName} or use --host <path>.`
+          : `No VueDraw host is available for ${process.platform}-${process.arch}.`)
+      }
+      const executableName = process.platform === 'win32' ? `${appName}-dev.exe` : `${appName}-dev`
+      executablePath = path.join(developmentDirectory, executableName)
+      await run('go', ['build', '-o', executablePath, '.'], desktopDirectory)
+    }
+  }
 
   let application = null
   let closing = false
@@ -86,8 +104,15 @@ async function startDevelopment(appDirectory, appName, configFile, bundlePath) {
 async function main() {
   const command = process.argv[2]
   if (command !== 'dev' && command !== 'build') {
-    throw new Error('Usage: vuedraw <dev|build>')
+    throw new Error('Usage: vuedraw <dev|build> [--host-source] [--host <path>]')
   }
+  const args = process.argv.slice(3)
+  const hostFlag = args.indexOf('--host')
+  const options = {
+    hostSource: args.includes('--host-source'),
+    hostPath: hostFlag >= 0 ? args[hostFlag + 1] : null,
+  }
+  if (hostFlag >= 0 && !options.hostPath) throw new Error('--host requires a path')
 
   const appDirectory = process.cwd()
   const packageJson = JSON.parse(await readFile(path.join(appDirectory, 'package.json'), 'utf8'))
@@ -98,7 +123,7 @@ async function main() {
   const bundlePath = path.join(outputDirectory, 'app.js')
   const configFile = path.join(appDirectory, 'vite.desktop.config.ts')
   if (command === 'dev') {
-    await startDevelopment(appDirectory, appName, configFile, bundlePath)
+    await startDevelopment(appDirectory, appName, configFile, bundlePath, options)
     return
   }
 
