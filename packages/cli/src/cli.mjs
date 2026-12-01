@@ -87,7 +87,13 @@ async function startDevelopment(appDirectory, appName, configFile, bundlePath, o
       cwd: path.dirname(bundlePath),
       stdio: 'inherit',
     })
-    application.once('error', (error) => { console.error(error.message) })
+    application.once('error', (error) => {
+      console.error(error.message)
+      if (!closing) void shutdown()
+    })
+    application.once('exit', () => {
+      if (!closing) void shutdown()
+    })
   })
 
   async function shutdown() {
