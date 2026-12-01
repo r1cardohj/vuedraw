@@ -18,6 +18,7 @@ type application struct {
 	renderer        *renderer
 	invalidate      func()
 	reloadChannel   <-chan string
+	native          *nativeBridgeState
 }
 
 func newApplication(bundlePath string) (*application, error) {
@@ -33,7 +34,7 @@ func newApplicationFromSource(bundleName, bundle string) (*application, error) {
 	if err != nil {
 		return nil, err
 	}
-	app := &application{renderer: renderer, invalidate: func() {}}
+	app := &application{renderer: renderer, invalidate: func() {}, native: newNativeBridgeState()}
 	if err := app.initializeJavaScript(bundleName, bundle); err != nil {
 		return nil, err
 	}
@@ -72,6 +73,11 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	}
 	if err := native.Set("log", func(level string, message string) {
 		log.Printf("[js:%s] %s", level, message)
+	}); err != nil {
+		return err
+	}
+	if err := native.Set("invoke", func(call goja.FunctionCall) goja.Value {
+		return app.invokeNative(call.Argument(0).String(), call.Argument(1).String())
 	}); err != nil {
 		return err
 	}

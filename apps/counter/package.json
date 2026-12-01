@@ -10,6 +10,7 @@
   "dependencies": {
     "@vuedraw/components": "0.1.1",
     "@vuedraw/core": "0.1.1",
+    "@vuedraw/native": "0.1.1",
     "@vuedraw/renderer-desktop": "0.1.1",
     "vue": "^3.5.0"
   },

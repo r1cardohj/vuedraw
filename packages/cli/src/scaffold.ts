@@ -30,6 +30,7 @@ function templateFiles(packageName: string, version: string): Record<string, str
       dependencies: {
         '@vuedraw/components': version,
         '@vuedraw/core': version,
+        '@vuedraw/native': version,
         '@vuedraw/renderer-desktop': version,
         vue: '^3.5.0',
       },

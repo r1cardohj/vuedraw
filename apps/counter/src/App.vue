@@ -1,6 +1,7 @@
 <template>
   <View class="container">
     <Text class="title">Counter Demo</Text>
+    <Text class="platform">{{ platform }}</Text>
     <CounterValue :count="count" />
     <Button class="increment" @click="count += 1">+1</Button>
   </View>
@@ -8,9 +9,14 @@
 
 <script setup lang="ts">
 import { ref } from '@vuedraw/core'
+import { getOperatingSystemInfo } from '@vuedraw/native'
 import CounterValue from './CounterValue.vue'
 
 const count = ref(0)
+const platform = ref('Loading platform...')
+getOperatingSystemInfo().then((info) => {
+  platform.value = `${info.platform}/${info.architecture}`
+})
 </script>
 
 <style>
@@ -29,6 +35,11 @@ const count = ref(0)
   color: #111827;
   font-size: 28px;
   font-weight: 600;
+}
+
+.platform {
+  color: #6b7280;
+  font-size: 14px;
 }
 
 .count {

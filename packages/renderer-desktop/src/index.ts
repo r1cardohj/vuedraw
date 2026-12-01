@@ -13,6 +13,7 @@ interface NativeBridge {
   measureText(text: string, fontSize: number, fontWeight: number): string
   render(frame: string): void
   log(level: string, message: string): void
+  invoke(method: string, payload: string): Promise<string>
 }
 
 declare global {

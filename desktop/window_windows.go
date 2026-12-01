@@ -27,6 +27,7 @@ const (
 	wmIMEEndComposition        = 0x010e
 	wmIMESetContext            = 0x0281
 	wmAppReload                = 0x8000
+	wmAppNativeResult          = 0x8001
 	gcsResultStr               = 0x0800
 	gcsCompStr                 = 0x0008
 	iscShowUICompositionWindow = 0x80000000
@@ -146,6 +147,11 @@ var _ platformWindow = (*nativeWindow)(nil)
 func runNativeWindow(app *application) error {
 	host := &nativeWindow{app: app}
 	app.invalidate = host.invalidate
+	app.native.notify = func() {
+		if host.hwnd != 0 {
+			postMessageW(host.hwnd, wmAppNativeResult, 0, 0)
+		}
+	}
 	if watchBundlePath != "" {
 		go watchBundle(watchBundlePath, host)
 	}
@@ -242,6 +248,7 @@ func (host *nativeWindow) run() error {
 		return fmt.Errorf("CreateWindowExW: %w", syscall.GetLastError())
 	}
 	host.hwnd = hwnd
+	host.app.native.notify()
 	showWindow(hwnd, swShow)
 	updateWindow(hwnd)
 
@@ -375,6 +382,11 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		return 1
 	case wmClose:
 		destroyWindow(hwnd)
+		return 0
+	case wmAppNativeResult:
+		if err := host.app.processNativeResults(); err != nil {
+			log.Printf("process native result: %v", err)
+		}
 		return 0
 	case wmAppReload:
 		if host.reloadPending != nil {

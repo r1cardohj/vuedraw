@@ -1,0 +1,10 @@
+{
+  "name": "@vuedraw/native",
+  "version": "0.1.1",
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": ["src"],
+  "type": "module",
+  "exports": "./src/index.ts"
+}

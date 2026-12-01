@@ -61,6 +61,7 @@ Use `npm run build -- --single` to append the application bundle to a prebuilt h
 - `View`, `Text`, `Button`, and controlled single-line `Input` components
 - Basic class styles, inline style objects, and a small Flex subset
 - Reactive updates through goja and a native bridge
+- Promise-based native invocation with UI-thread result delivery
 - Development-only component HMR through Vue's HMR runtime
 - Custom OpenGL shaders for rectangles and rounded rectangles
 - CPU-rasterized glyph images rendered as cached GPU textures
@@ -96,6 +97,7 @@ powershell -ExecutionPolicy Bypass -File scripts/todo-smoke.ps1
 ```text
 packages/core/               Vue renderer, layout, styles, and events
 packages/renderer-interface/ Host, layout, and render-command interfaces
+packages/native/             Promise-based native APIs
 packages/renderer-desktop/   goja RenderHost adapter
 packages/cli/                Scaffolding, Vite config, and application commands
 packages/host-win32-x64/     Windows x64 prebuilt host package

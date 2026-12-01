@@ -33,7 +33,9 @@ App.vue
 - `measureText(text, fontSize, fontWeight) -> string`
 - `render(frameJson) -> void`
 - `log(level, message) -> void`
+- `invoke(method, payload) -> Promise<string>`
 
+`invoke` 在 goroutine 中执行原生方法，结果通过 Win32 消息回到 UI 线程后再 resolve/reject Promise，不在后台线程直接访问 goja。当前内置 `os.getInfo`，用于返回平台和架构。
 Go 回调 JavaScript：
 
 - `__vuedrawDesktop.dispatchPointer(type, x, y)`

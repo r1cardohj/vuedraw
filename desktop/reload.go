@@ -62,6 +62,7 @@ func (app *application) reloadFromSource(source string) error {
 		return err
 	}
 	fresh.invalidate = app.invalidate
+	fresh.native = app.native
 	app.renderer.frame = fresh.renderer.frame
 	app.js = fresh.js
 	app.dispatchPointer = fresh.dispatchPointer

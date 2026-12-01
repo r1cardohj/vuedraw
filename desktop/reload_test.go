@@ -37,6 +37,7 @@ globalThis.__vuedrawDesktop = {
 		t.Fatalf("newApplicationFromSource: %v", err)
 	}
 	initialRuntime := app.js
+	initialNative := app.native
 
 	err = app.reloadFromSource("//# vuedraw-hmr {\"fullReload\":false}\nglobalThis.evaluations += 1;")
 	if err != nil {
@@ -60,6 +61,9 @@ globalThis.__vuedrawDesktop = {
 	}
 	if app.js == initialRuntime {
 		t.Fatal("full reload retained the JavaScript runtime")
+	}
+	if app.native != initialNative {
+		t.Fatal("full reload replaced the native bridge state")
 	}
 	if got := app.js.Get("evaluations").ToInteger(); got != 10 {
 		t.Fatalf("evaluations = %d, want 10", got)
