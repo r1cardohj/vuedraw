@@ -130,6 +130,25 @@ async function main() {
   await viteBuild({ configFile })
   const executableName = process.platform === 'win32' ? `${appName}.exe` : appName
   const executablePath = path.join(outputDirectory, executableName)
+  const prebuiltHost = options.hostSource
+    ? null
+    : options.hostPath
+      ? path.resolve(options.hostPath)
+      : resolvePrebuiltHost()
+  if (prebuiltHost) {
+    if (!existsSync(prebuiltHost)) throw new Error(`Host executable does not exist: ${prebuiltHost}`)
+    await copyFile(prebuiltHost, executablePath)
+    console.log(`Desktop application: ${executablePath}`)
+    console.log(`Application bundle: ${bundlePath}`)
+    return
+  }
+  if (!existsSync(path.join(desktopDirectory, 'go.mod'))) {
+    const packageName = hostPackageName()
+    throw new Error(packageName
+      ? `Prebuilt host is missing. Install ${packageName} or use --host <path>.`
+      : `No VueDraw host is available for ${process.platform}-${process.arch}.`)
+  }
+
   const linkerFlags = process.platform === 'win32' ? '-s -w -H=windowsgui' : '-s -w'
   const generatedDirectory = path.join(desktopDirectory, 'generated')
   const embeddedSourcePath = path.join(desktopDirectory, 'bundle_embed.go')

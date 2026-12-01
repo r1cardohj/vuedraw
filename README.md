@@ -15,8 +15,8 @@ VueDraw is an experimental desktop UI framework built with Vue SFC, a custom Vue
 ## Requirements
 
 - Node.js 22 or newer for SFC builds
-- Go 1.26 or newer
 - An OpenGL 3.3 compatible Windows environment
+- Go 1.26 or newer only for native host development or `--host-source` builds
 
 ## Run
 
@@ -40,9 +40,9 @@ npm run dev:todo
 npm run build
 ```
 
-The command produces a single `apps/counter/dist/desktop/counter.exe`. The application bundle and fonts are embedded in the executable, so no adjacent JavaScript file is required.
+With an installed platform host package, the command produces `counter.exe` and an adjacent `app.js` in `apps/counter/dist/desktop`; distribute both files together. No Go installation is required.
 
-Development builds keep `app.js` external for inspection and pass it to the host internally. The `vuedraw` CLI manages Vite, Go, bundle paths, and embedding. The host's optional `-app` flag can override the embedded bundle for advanced use.
+Use `npm run build -- --host-source` to build the native host from source and embed the application bundle into a single executable. Development builds keep `app.js` external for inspection and pass it to the host internally. The host's optional `-app` flag can override the default bundle path.
 
 ## Current capabilities
 
