@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
-import { parse } from '@vue/compiler-sfc'
+import { readdir } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parse, type SFCBlock, type SFCDescriptor } from '@vue/compiler-sfc'
 import postcss from 'postcss'
-import type { Plugin } from 'vite'
+import { build as viteBuild, type Plugin } from 'vite'
 
 const supportedProperties = new Set([
   'width',
@@ -81,6 +84,162 @@ function compileVirtualStyle(id: string): string {
     `registerStyles(${JSON.stringify(registrationId)}, ${JSON.stringify(styles)});`,
     'export default {};',
   ].join('\n')
+}
+
+const developmentHeaderPrefix = '//# vuedraw-hmr '
+const hmrRuntimeId = 'virtual:vuedraw-hmr'
+const resolvedHmrRuntimeId = '\0vuedraw-hmr'
+const vendorGlobal = '__vuedrawDevVendor'
+const vendorName = 'VuedrawDevVendor'
+
+const developmentExternals = ['vue', '@vue/runtime-core', '@vue/reactivity', '@vuedraw/core']
+const developmentGlobals: Record<string, string> = {
+  vue: `globalThis.${vendorGlobal}.runtimeCore`,
+  '@vue/runtime-core': `globalThis.${vendorGlobal}.runtimeCore`,
+  '@vue/reactivity': `globalThis.${vendorGlobal}.reactivity`,
+  '@vuedraw/core': `globalThis.${vendorGlobal}.core`,
+}
+
+function normalizeModuleId(id: string): string {
+  return id.replace(/\\/g, '/').split('?')[0] ?? id
+}
+
+function equalBlock(left: SFCBlock | null, right: SFCBlock | null): boolean {
+  if (!left || !right) return left === right
+  return left.content === right.content
+    && Object.keys(left.attrs).length === Object.keys(right.attrs).length
+    && Object.entries(left.attrs).every(([key, value]) => right.attrs[key] === value)
+}
+
+function isOnlyTemplateChanged(previous: SFCDescriptor, next: SFCDescriptor): boolean {
+  return equalBlock(previous.script, next.script)
+    && equalBlock(previous.scriptSetup, next.scriptSetup)
+    && previous.styles.length === next.styles.length
+    && previous.styles.every((block, index) => equalBlock(block, next.styles[index] ?? null))
+    && previous.customBlocks.length === next.customBlocks.length
+    && previous.customBlocks.every((block, index) => equalBlock(block, next.customBlocks[index] ?? null))
+}
+
+async function buildDevelopmentVendor(): Promise<string> {
+  const result = await viteBuild({
+    configFile: false,
+    mode: 'development',
+    logLevel: 'silent',
+    define: {
+      'process.env.NODE_ENV': JSON.stringify('development'),
+      __VUE_OPTIONS_API__: 'true',
+      __VUE_PROD_DEVTOOLS__: 'true',
+      __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
+    },
+    resolve: {
+      alias: {
+        vue: '@vue/runtime-core',
+      },
+      dedupe: ['@vue/runtime-core', '@vue/reactivity'],
+    },
+    build: {
+      target: 'es2020',
+      write: false,
+      emptyOutDir: false,
+      minify: false,
+      lib: {
+        entry: fileURLToPath(new URL('./dev-vendor.ts', import.meta.url)),
+        name: vendorName,
+        formats: ['iife'],
+      },
+    },
+  })
+  const output = Array.isArray(result) ? result[0] : result
+  if (!output || !('output' in output)) throw new Error('Development vendor build returned no output')
+  const chunk = output.output.find((item) => item.type === 'chunk' && item.isEntry)
+  if (!chunk || chunk.type !== 'chunk') throw new Error('Development vendor entry is missing')
+  return chunk.code
+}
+
+export function vuedrawHmr(): Plugin {
+  const coreSourceDirectory = fileURLToPath(new URL('../packages/core/src/', import.meta.url))
+  let initialBuild = true
+  let entryFile = ''
+  let vendorSource = ''
+  let fullReload = false
+  const changedComponents = new Set<string>()
+  const descriptors = new Map<string, SFCDescriptor>()
+  const pendingDescriptors = new Map<string, SFCDescriptor>()
+
+  return {
+    name: 'vuedraw-hmr',
+    enforce: 'post',
+    config() {
+      return {
+        define: {
+          __VUE_PROD_DEVTOOLS__: 'true',
+        },
+        build: {
+          minify: false,
+          rollupOptions: {
+            external: developmentExternals,
+            output: {
+              globals: developmentGlobals,
+            },
+          },
+        },
+      }
+    },
+    configResolved(config) {
+      entryFile = normalizeModuleId(path.resolve(config.root, 'src/main.ts'))
+    },
+    watchChange(id) {
+      if (initialBuild) return
+      const file = normalizeModuleId(id)
+      if (!file.endsWith('.vue')) fullReload = true
+      else changedComponents.add(file)
+    },
+    async buildStart() {
+      pendingDescriptors.clear()
+      vendorSource = await buildDevelopmentVendor()
+      const files = await readdir(coreSourceDirectory, { recursive: true })
+      for (const file of files) {
+        if (file.endsWith('.ts')) this.addWatchFile(path.join(coreSourceDirectory, file))
+      }
+    },
+    resolveId(id) {
+      return id === hmrRuntimeId ? resolvedHmrRuntimeId : null
+    },
+    load(id) {
+      if (id !== resolvedHmrRuntimeId) return null
+      return `import { installHmrRuntime } from '@vuedraw/core';\ninstallHmrRuntime();`
+    },
+    transform(code, id) {
+      const file = normalizeModuleId(id)
+      if (!id.includes('?') && file === entryFile) {
+        return { code: `import ${JSON.stringify(hmrRuntimeId)};\n${code}`, map: null }
+      }
+      if (id.includes('?') || !file.endsWith('.vue')) return null
+
+      const descriptor = parse(readFileSync(file, 'utf-8'), { filename: file }).descriptor
+      const previous = descriptors.get(file)
+      const changed = changedComponents.has(file)
+      const rerenderOnly = changed && previous !== undefined && isOnlyTemplateChanged(previous, descriptor)
+      pendingDescriptors.set(file, descriptor)
+      const hmrId = JSON.stringify(file)
+      return {
+        code: `${code}\n_sfc_main.__hmrId = ${hmrId};\nglobalThis.__vuedrawHmr.register(${hmrId}, _sfc_main, ${changed}, ${rerenderOnly});`,
+        map: null,
+      }
+    },
+    generateBundle(_options, bundle) {
+      for (const output of Object.values(bundle)) {
+        if (output.type !== 'chunk' || !output.isEntry) continue
+        const manifest = JSON.stringify({ fullReload })
+        const vendor = `globalThis.${vendorGlobal} ??= (() => {\n${vendorSource}\nreturn ${vendorName};\n})();`
+        output.code = `${developmentHeaderPrefix}${manifest}\n${vendor}\n${output.code}`
+      }
+      for (const [file, descriptor] of pendingDescriptors) descriptors.set(file, descriptor)
+      initialBuild = false
+      fullReload = false
+      changedComponents.clear()
+    },
+  }
 }
 
 export function vuedrawStyles(): Plugin {

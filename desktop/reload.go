@@ -3,13 +3,15 @@
 package main
 
 import (
+	"encoding/json"
 	"log"
 	"os"
+	"strings"
 	"time"
 )
 
 // watchBundle polls the bundle file and requests an in-process reload when it changes.
-// The application is re-created on the UI thread; the window and GPU state survive.
+// Reloads run on the UI thread; the window and GPU state survive.
 func watchBundle(path string, host *nativeWindow) {
 	var lastMod time.Time
 	for {
@@ -31,7 +33,30 @@ func watchBundle(path string, host *nativeWindow) {
 	}
 }
 
+func hotReloadRequested(source string) bool {
+	line, _, _ := strings.Cut(source, "\n")
+	const prefix = "//# vuedraw-hmr "
+	if !strings.HasPrefix(line, prefix) {
+		return false
+	}
+	var manifest struct {
+		FullReload bool `json:"fullReload"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(line, prefix)), &manifest); err != nil {
+		return false
+	}
+	return !manifest.FullReload
+}
+
 func (app *application) reloadFromSource(source string) error {
+	if hotReloadRequested(source) {
+		if _, err := app.js.RunScript("app.js", source); err != nil {
+			return err
+		}
+		app.invalidate()
+		return nil
+	}
+
 	fresh, err := newApplicationFromSource("app.js", source)
 	if err != nil {
 		return err

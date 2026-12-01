@@ -5,6 +5,7 @@ import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build as viteBuild } from 'vite'
+import { vuedrawHmr } from '../../../build/vite-plugin-vuedraw.ts'
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
 const desktopDirectory = path.join(repositoryRoot, 'desktop')
@@ -42,15 +43,29 @@ async function startDevelopment(appDirectory, appName, configFile, bundlePath) {
   let application = null
   let closing = false
 
-  application = spawn(executablePath, ['-app', bundlePath, '-reload'], {
-    cwd: path.dirname(bundlePath),
-    stdio: 'inherit',
+  const watcher = await viteBuild({
+    configFile,
+    mode: 'development',
+    define: {
+      'process.env.NODE_ENV': JSON.stringify('development'),
+    },
+    plugins: [vuedrawHmr()],
+    build: { watch: {} },
   })
-  application.once('error', (error) => { console.error(error.message) })
-
-  const watcher = await viteBuild({ configFile, build: { watch: {} } })
   watcher.on('event', (event) => {
-    if (event.code === 'ERROR') console.error(event.error)
+    if (event.code === 'ERROR') {
+      console.error(event.error)
+      return
+    }
+    if (event.code !== 'BUNDLE_END') return
+    void event.result?.close()
+    if (application?.pid && application.exitCode === null && application.signalCode === null) return
+
+    application = spawn(executablePath, ['-app', bundlePath, '-reload'], {
+      cwd: path.dirname(bundlePath),
+      stdio: 'inherit',
+    })
+    application.once('error', (error) => { console.error(error.message) })
   })
 
   async function shutdown() {

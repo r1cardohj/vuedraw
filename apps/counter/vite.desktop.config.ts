@@ -6,11 +6,11 @@ import { vuedrawStyles } from '../../build/vite-plugin-vuedraw'
 const appPath = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const packagePath = (path: string) => fileURLToPath(new URL(`../../packages/${path}`, import.meta.url))
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   root: appPath('./'),
   plugins: [vuedrawStyles(), vue()],
   define: {
-    'process.env.NODE_ENV': JSON.stringify('production'),
+    'process.env.NODE_ENV': JSON.stringify(mode === 'production' ? 'production' : 'development'),
   },
   resolve: {
     alias: {
@@ -33,4 +33,4 @@ export default defineConfig({
       fileName: () => 'app.js',
     },
   },
-})
+}))

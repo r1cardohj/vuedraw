@@ -155,6 +155,13 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   }
 
   const unmount = vueApp.unmount.bind(vueApp)
+  const context = vueApp._context as typeof vueApp._context & { reload?: () => void }
+  context.reload = () => {
+    unmount()
+    focused = null
+    mount(root)
+    render()
+  }
   app.unmount = () => {
     unmount()
     mounted = false

@@ -9,7 +9,7 @@ VueDraw is an experimental desktop UI framework built with Vue SFC, a custom Vue
 
 - Windows prototype using Win32, purego, WGL, and OpenGL 3.3.
 - Linux and macOS currently contain only compilable platform stubs, not working window implementations.
-- No browser backend, HMR, or accessibility.
+- No browser backend or accessibility.
 - APIs and rendering behavior are expected to change frequently.
 
 ## Requirements
@@ -25,7 +25,7 @@ npm install
 npm run dev
 ```
 
-The root command starts the Counter example. Development mode rebuilds and restarts the application after successful source changes while preserving the current application after build errors.
+The root command starts the Counter example. Development mode rerenders SFC template changes in place and reloads the affected component after script or style changes, including the root component. Non-SFC changes fall back to a full application reload. Build errors preserve the current application.
 
 Each application also owns its development command:
 
@@ -50,6 +50,7 @@ Development builds keep `app.js` external for inspection and pass it to the host
 - `View`, `Text`, `Button`, and controlled single-line `Input` components
 - Basic class styles, inline style objects, and a small Flex subset
 - Reactive updates through goja and a native bridge
+- Development-only component HMR through Vue's HMR runtime
 - Custom OpenGL shaders for rectangles and rounded rectangles
 - CPU-rasterized glyph images rendered as cached GPU textures
 - System font fallback for CJK and other glyphs missing from the embedded fonts

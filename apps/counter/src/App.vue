@@ -1,13 +1,14 @@
 <template>
   <View class="container">
     <Text class="title">Counter Demo</Text>
-    <Text class="count">{{ count }}</Text>
+    <CounterValue :count="count" />
     <Button class="increment" @click="count += 1">+1</Button>
   </View>
 </template>
 
 <script setup lang="ts">
 import { ref } from '@vuedraw/core'
+import CounterValue from './CounterValue.vue'
 
 const count = ref(0)
 </script>
