@@ -14,7 +14,7 @@
     "build:host": "npm run build --workspace @vuedraw/host-win32-x64",
     "test": "npm run test:unit && npm run test:go",
     "test:unit": "vitest run",
-    "test:go": "go -C desktop test ./...",
+    "test:go": "go -C desktop test ./... && go -C native test ./...",
     "typecheck": "vue-tsc --noEmit -p apps/counter/tsconfig.json && vue-tsc --noEmit -p apps/todo/tsconfig.json"
   },
   "devDependencies": {

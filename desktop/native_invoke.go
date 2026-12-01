@@ -1,11 +1,12 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
-	"fmt"
 	"runtime"
 
 	"github.com/dop251/goja"
+	vuedrawnative "github.com/r1cardohj/vuedraw/native"
 )
 
 type pendingNativeInvoke struct {
@@ -73,19 +74,34 @@ func (app *application) processNativeResults() error {
 	}
 }
 
-func (app *application) executeNativeMethod(method, payload string) (string, error) {
-	switch method {
-	case "fs.readFile", "fs.writeFile", "fs.readDirectory", "fs.mkdir", "fs.remove", "fs.exists":
-		return executeNativeFileMethod(method, payload)
-	case "http.fetch":
-		return executeNativeFetch(payload)
-	case "os.getInfo":
+func nativeStringCommand(handler func(string) (string, error)) vuedrawnative.Handler {
+	return func(ctx context.Context, payload json.RawMessage) (json.RawMessage, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		result, err := handler(string(payload))
+		return json.RawMessage(result), err
+	}
+}
+
+func (app *application) registerNativeCommands() {
+	app.commands.MustRegister("os.getInfo", nativeStringCommand(func(string) (string, error) {
 		encoded, err := json.Marshal(map[string]string{
 			"platform":     runtime.GOOS,
 			"architecture": runtime.GOARCH,
 		})
 		return string(encoded), err
-	default:
-		return "", fmt.Errorf("unknown native method %q", method)
+	}))
+	for _, method := range []string{"fs.readFile", "fs.writeFile", "fs.readDirectory", "fs.mkdir", "fs.remove", "fs.exists"} {
+		method := method
+		app.commands.MustRegister(method, nativeStringCommand(func(payload string) (string, error) {
+			return executeNativeFileMethod(method, payload)
+		}))
 	}
+	app.commands.MustRegister("http.fetch", nativeStringCommand(executeNativeFetch))
+}
+
+func (app *application) executeNativeMethod(method, payload string) (string, error) {
+	result, err := app.commands.Invoke(context.Background(), method, json.RawMessage(payload))
+	return string(result), err
 }

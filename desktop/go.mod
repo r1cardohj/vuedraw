@@ -2,6 +2,10 @@ module vuedraw/desktop
 
 go 1.26.0
 
+require github.com/r1cardohj/vuedraw/native v0.0.0
+
+replace github.com/r1cardohj/vuedraw/native => ../native
+
 require (
 	github.com/dop251/goja v0.0.0-20261127213540-516d13cfa287
 	golang.org/x/image v0.45.0

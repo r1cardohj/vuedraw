@@ -1,0 +1,61 @@
+package native
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sync"
+)
+
+type Handler func(context.Context, json.RawMessage) (json.RawMessage, error)
+
+type Registry struct {
+	mu       sync.RWMutex
+	commands map[string]Handler
+}
+
+func NewRegistry() *Registry {
+	return &Registry{commands: make(map[string]Handler)}
+}
+
+func (r *Registry) Register(name string, handler Handler) error {
+	if name == "" {
+		return fmt.Errorf("native command name is required")
+	}
+	if handler == nil {
+		return fmt.Errorf("native command %q has no handler", name)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.commands[name]; exists {
+		return fmt.Errorf("native command %q is already registered", name)
+	}
+	r.commands[name] = handler
+	return nil
+}
+
+func (r *Registry) MustRegister(name string, handler Handler) {
+	if err := r.Register(name, handler); err != nil {
+		panic(err)
+	}
+}
+
+func (r *Registry) Invoke(ctx context.Context, name string, payload json.RawMessage) (json.RawMessage, error) {
+	r.mu.RLock()
+	handler := r.commands[name]
+	r.mu.RUnlock()
+	if handler == nil {
+		return nil, fmt.Errorf("unknown native method %q", name)
+	}
+	result, err := handler(ctx, payload)
+	if result == nil && err == nil {
+		return json.RawMessage("null"), nil
+	}
+	return result, err
+}
+
+var Default = NewRegistry()
+
+func Register(name string, handler Handler) {
+	Default.MustRegister(name, handler)
+}

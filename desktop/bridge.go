@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/dop251/goja"
+	vuedrawnative "github.com/r1cardohj/vuedraw/native"
 )
 
 type application struct {
@@ -19,6 +20,7 @@ type application struct {
 	invalidate      func()
 	reloadChannel   <-chan string
 	native          *nativeBridgeState
+	commands        *vuedrawnative.Registry
 }
 
 func newApplication(bundlePath string) (*application, error) {
@@ -34,7 +36,8 @@ func newApplicationFromSource(bundleName, bundle string) (*application, error) {
 	if err != nil {
 		return nil, err
 	}
-	app := &application{renderer: renderer, invalidate: func() {}, native: newNativeBridgeState()}
+	app := &application{renderer: renderer, invalidate: func() {}, native: newNativeBridgeState(), commands: vuedrawnative.NewRegistry()}
+	app.registerNativeCommands()
 	if err := app.initializeJavaScript(bundleName, bundle); err != nil {
 		return nil, err
 	}
