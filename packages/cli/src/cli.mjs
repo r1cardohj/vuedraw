@@ -9,6 +9,7 @@ import { build as viteBuild } from 'vite'
 import { vuedrawHmr } from './vite-plugin.ts'
 import { acquireDevelopmentLock } from './development-lock.ts'
 import { hostPackageName, resolvePrebuiltHost } from './host.ts'
+import { createNewApplication, initApplication } from './scaffold.ts'
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
 const desktopDirectory = path.join(repositoryRoot, 'desktop')
@@ -103,10 +104,24 @@ async function startDevelopment(appDirectory, appName, configFile, bundlePath, o
 
 async function main() {
   const command = process.argv[2]
-  if (command !== 'dev' && command !== 'build') {
-    throw new Error('Usage: vuedraw <dev|build> [--host-source] [--host <path>]')
-  }
   const args = process.argv.slice(3)
+  if (command === 'new' || command === 'init') {
+    if ((command === 'new' && args.length !== 1) || (command === 'init' && args.length > 1)) {
+      throw new Error(command === 'new' ? 'Usage: vuedraw new <name>' : 'Usage: vuedraw init [dir]')
+    }
+    const cliPackage = JSON.parse(await readFile(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'))
+    const result = command === 'new'
+      ? await createNewApplication(process.cwd(), args[0], cliPackage.version)
+      : await initApplication(process.cwd(), args[0], cliPackage.version)
+    console.log(`Created ${result.packageName} in ${result.directory}`)
+    const relative = path.relative(process.cwd(), result.directory)
+    if (relative) console.log(`\nNext steps:\n  cd ${relative}\n  npm install\n  npm run dev`)
+    else console.log('\nNext steps:\n  npm install\n  npm run dev')
+    return
+  }
+  if (command !== 'dev' && command !== 'build') {
+    throw new Error('Usage: vuedraw <new|init|dev|build> [options]')
+  }
   const hostFlag = args.indexOf('--host')
   const options = {
     hostSource: args.includes('--host-source'),

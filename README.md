@@ -18,6 +18,17 @@ VueDraw is an experimental desktop UI framework built with Vue SFC, a custom Vue
 - An OpenGL 3.3 compatible Windows environment
 - Go 1.26 or newer only for native host development or `--host-source` builds
 
+## Create an application
+
+```bash
+vuedraw new my-app
+cd my-app
+npm install
+npm run dev
+```
+
+Use `vuedraw init [dir]` to scaffold into the current or specified directory without overwriting existing files.
+
 ## Run
 
 ```bash
@@ -86,12 +97,12 @@ powershell -ExecutionPolicy Bypass -File scripts/todo-smoke.ps1
 packages/core/               Vue renderer, layout, styles, and events
 packages/renderer-interface/ Host, layout, and render-command interfaces
 packages/renderer-desktop/   goja RenderHost adapter
-packages/cli/                Application development and build commands
+packages/cli/                Scaffolding, Vite config, and application commands
+packages/host-win32-x64/     Windows x64 prebuilt host package
 packages/components/         View, Text, Button, and Input
 apps/counter/                Counter Vue SFC example
 apps/todo/                   Todo input and list example
 desktop/                     goja and the custom Windows backend
-build/                       Vite SFC styles and development HMR
 scripts/                     Desktop smoke checks
 ```
 
