@@ -16,8 +16,17 @@ func resolveBundlePath(configuredPath, executablePath string) string {
 }
 
 func loadApplication(configuredPath, executablePath string) (*application, error) {
-	if configuredPath == "" && embeddedBundle != "" {
-		return newApplicationFromSource("app.js", embeddedBundle)
+	if configuredPath == "" {
+		if embeddedBundle != "" {
+			return newApplicationFromSource("app.js", embeddedBundle)
+		}
+		appended, err := readAppendedBundle(executablePath)
+		if err != nil {
+			return nil, err
+		}
+		if appended != "" {
+			return newApplicationFromSource("app.js", appended)
+		}
 	}
 	return newApplication(resolveBundlePath(configuredPath, executablePath))
 }

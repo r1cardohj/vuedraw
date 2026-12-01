@@ -53,7 +53,7 @@ npm run build
 
 With an installed platform host package, the command produces `counter.exe` and an adjacent `app.js` in `apps/counter/dist/desktop`; distribute both files together. No Go installation is required.
 
-Use `npm run build -- --host-source` to build the native host from source and embed the application bundle into a single executable. Development builds keep `app.js` external for inspection and pass it to the host internally. The host's optional `-app` flag can override the default bundle path.
+Use `npm run build -- --single` to append the application bundle to a prebuilt host and produce one standalone executable without Go. Use `--host-source` instead to build the native host from source and embed the bundle during compilation. Development builds keep `app.js` external for inspection and pass it to the host internally. The host's optional `-app` flag can override the default bundle path.
 
 ## Current capabilities
 

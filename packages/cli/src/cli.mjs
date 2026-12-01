@@ -10,6 +10,7 @@ import { vuedrawHmr } from './vite-plugin.ts'
 import { acquireDevelopmentLock } from './development-lock.ts'
 import { hostPackageName, resolvePrebuiltHost } from './host.ts'
 import { createNewApplication, initApplication } from './scaffold.ts'
+import { appendApplicationBundle } from './single.ts'
 
 const repositoryRoot = fileURLToPath(new URL(/* @vite-ignore */ '../../../', import.meta.url))
 const desktopDirectory = path.join(repositoryRoot, 'desktop')
@@ -132,6 +133,7 @@ async function main() {
   const options = {
     hostSource: args.includes('--host-source'),
     hostPath: hostFlag >= 0 ? args[hostFlag + 1] : null,
+    single: args.includes('--single'),
   }
   if (hostFlag >= 0 && !options.hostPath) throw new Error('--host requires a path')
 
@@ -158,9 +160,14 @@ async function main() {
       : resolvePrebuiltHost()
   if (prebuiltHost) {
     if (!existsSync(prebuiltHost)) throw new Error(`Host executable does not exist: ${prebuiltHost}`)
-    await copyFile(prebuiltHost, executablePath)
+    if (options.single) {
+      await appendApplicationBundle(prebuiltHost, bundlePath, executablePath)
+      await rm(bundlePath)
+    } else {
+      await copyFile(prebuiltHost, executablePath)
+      console.log(`Application bundle: ${bundlePath}`)
+    }
     console.log(`Desktop application: ${executablePath}`)
-    console.log(`Application bundle: ${bundlePath}`)
     return
   }
   if (!existsSync(path.join(desktopDirectory, 'go.mod'))) {
