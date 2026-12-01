@@ -21,13 +21,13 @@ VueDraw is an experimental desktop UI framework built with Vue SFC, a custom Vue
 ## Create an application
 
 ```bash
-vuedraw new my-app
+npx @vuedraw/cli new my-app
 cd my-app
 npm install
 npm run dev
 ```
 
-Use `vuedraw init [dir]` to scaffold into the current or specified directory without overwriting existing files.
+Use `npx @vuedraw/cli init [dir]` to scaffold into the current or specified directory without overwriting existing files.
 
 ## Run
 
