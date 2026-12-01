@@ -8,9 +8,9 @@ import { build } from 'vite'
 import { expect, it } from 'vitest'
 import type { RollupWatcher, RollupWatcherEvent } from 'rollup'
 import type { RenderFrame } from '@vuedraw/renderer-interface'
-import { vuedrawHmr, vuedrawStyles } from '../vite-plugin-vuedraw'
+import { vuedrawHmr, vuedrawStyles } from '../src/vite-plugin'
 
-const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url))
+const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
 const packagePath = (name: string) => path.join(repositoryRoot, 'packages', name)
 
 interface DesktopDispatcher {

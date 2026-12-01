@@ -6,7 +6,7 @@ import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build as viteBuild } from 'vite'
-import { vuedrawHmr } from '../../../build/vite-plugin-vuedraw.ts'
+import { vuedrawHmr } from './vite-plugin.ts'
 import { acquireDevelopmentLock } from './development-lock.ts'
 import { hostPackageName, resolvePrebuiltHost } from './host.ts'
 

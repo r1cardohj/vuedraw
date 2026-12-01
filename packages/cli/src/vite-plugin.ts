@@ -160,7 +160,7 @@ async function buildDevelopmentVendor(): Promise<string> {
 }
 
 export function vuedrawHmr(): Plugin {
-  const coreSourceDirectory = fileURLToPath(new URL('../packages/core/src/', import.meta.url))
+  const coreSourceDirectory = fileURLToPath(new URL('../../core/src/', import.meta.url))
   let initialBuild = true
   let entryFile = ''
   let vendorSource = ''
@@ -200,9 +200,13 @@ export function vuedrawHmr(): Plugin {
     async buildStart() {
       pendingDescriptors.clear()
       vendorSource = await buildDevelopmentVendor()
-      const files = await readdir(coreSourceDirectory, { recursive: true })
-      for (const file of files) {
-        if (file.endsWith('.ts')) this.addWatchFile(path.join(coreSourceDirectory, file))
+      try {
+        const files = await readdir(coreSourceDirectory, { recursive: true })
+        for (const file of files) {
+          if (file.endsWith('.ts')) this.addWatchFile(path.join(coreSourceDirectory, file))
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       }
     },
     resolveId(id) {
