@@ -55,7 +55,7 @@ describe('development HMR', () => {
       },
     })
     const initialChild = makeChild('before')
-    globalThis.__vuedrawHmr?.register(id, initialChild, false)
+    globalThis.__vuedrawHmr?.register(id, initialChild, 'none')
     const root = defineComponent({ render: () => h('view', h(initialChild)) })
 
     bootstrapApp(() => createApp(root, host))
@@ -63,7 +63,7 @@ describe('development HMR', () => {
     await flushRender()
     expect(renderedText(host.frames.at(-1))).toEqual(['before:2'])
 
-    globalThis.__vuedrawHmr?.register(id, makeChild('after'), true, true)
+    globalThis.__vuedrawHmr?.register(id, makeChild('after'), 'rerender')
     await flushRender()
 
     expect(renderedText(host.frames.at(-1))).toEqual(['after:2'])
@@ -87,7 +87,7 @@ describe('development HMR', () => {
       },
     })
     const initialRoot = makeRoot('before')
-    globalThis.__vuedrawHmr?.register(id, initialRoot, false)
+    globalThis.__vuedrawHmr?.register(id, initialRoot, 'none')
     bootstrapApp(() => createApp(initialRoot, host))
 
     let button = host.frames.at(-1)?.commands.find((command) => command.kind === 'text' && command.text === '+1')
@@ -96,7 +96,7 @@ describe('development HMR', () => {
     await flushRender()
     expect(renderedText(host.frames.at(-1))).toEqual(['before:1', '+1'])
 
-    globalThis.__vuedrawHmr?.register(id, makeRoot('after'), true, true)
+    globalThis.__vuedrawHmr?.register(id, makeRoot('after'), 'rerender')
     await flushRender()
     expect(renderedText(host.frames.at(-1))).toEqual(['after:1', '+1'])
 
@@ -104,6 +104,31 @@ describe('development HMR', () => {
     host.click((button?.x ?? 0) + 1, (button?.y ?? 0) + 1)
     await flushRender()
     expect(renderedText(host.frames.at(-1))).toEqual(['after:2', '+1'])
+  })
+
+  it('keeps the component untouched for a style-only update', async () => {
+    installHmrRuntime()
+    const host = new TestHost()
+    let setups = 0
+    const id = `test-style-${Math.random()}`
+    const makeChild = (label: string) => defineComponent({
+      setup() {
+        setups += 1
+      },
+      render() {
+        return h('text', label)
+      },
+    })
+    const initialChild = makeChild('before')
+    globalThis.__vuedrawHmr?.register(id, initialChild, 'none')
+    const root = defineComponent({ render: () => h('view', h(initialChild)) })
+    bootstrapApp(() => createApp(root, host))
+
+    globalThis.__vuedrawHmr?.register(id, makeChild('after'), 'style')
+    await flushRender()
+
+    expect(renderedText(host.frames.at(-1))).toEqual(['before'])
+    expect(setups).toBe(1)
   })
 
   it('remounts the root component in the same host after a script change', async () => {
@@ -122,10 +147,10 @@ describe('development HMR', () => {
       },
     })
     const initialRoot = makeRoot('before')
-    globalThis.__vuedrawHmr?.register(id, initialRoot, false)
+    globalThis.__vuedrawHmr?.register(id, initialRoot, 'none')
     bootstrapApp(() => createApp(initialRoot, host))
 
-    globalThis.__vuedrawHmr?.register(id, makeRoot('after'), true)
+    globalThis.__vuedrawHmr?.register(id, makeRoot('after'), 'reload')
     await flushRender()
 
     expect(renderedText(host.frames.at(-1))).toEqual(['after:0'])
@@ -146,11 +171,11 @@ describe('development HMR', () => {
       },
     })
     const initialChild = makeChild('before')
-    globalThis.__vuedrawHmr?.register(id, initialChild, false)
+    globalThis.__vuedrawHmr?.register(id, initialChild, 'none')
     const root = defineComponent({ render: () => h('view', h(initialChild)) })
     bootstrapApp(() => createApp(root, host))
 
-    globalThis.__vuedrawHmr?.register(id, makeChild('after'), true)
+    globalThis.__vuedrawHmr?.register(id, makeChild('after'), 'reload')
     await flushRender()
 
     expect(renderedText(host.frames.at(-1))).toEqual(['after'])

@@ -33,7 +33,7 @@ it('preserves SFC state and events across watch rebuilds', async () => {
   const childPath = path.join(sourceDirectory, 'CounterValue.vue')
   await mkdir(sourceDirectory, { recursive: true })
 
-  let childSource = `<template>\n  <Text>{{ count }}</Text>\n</template>\n\n<script setup lang="ts">\ndefineProps<{ count: number }>()\n</script>\n`
+  let childSource = `<template>\n  <Text class="count">{{ count }}</Text>\n</template>\n\n<script setup lang="ts">\ndefineProps<{ count: number }>()\nglobalThis.__childSetups = (globalThis.__childSetups ?? 0) + 1\n</script>\n\n<style>\n.count { color: #2563eb; }\n</style>\n`
   let appSource = `<template>\n  <View>\n    <Text>Root</Text>\n    <CounterValue :count="count" />\n    <Button @click="count += 1">+1</Button>\n  </View>\n</template>\n\n<script setup lang="ts">\nimport { ref } from '@vuedraw/core'\nimport CounterValue from './CounterValue.vue'\n\nconst count = ref(0)\n</script>\n`
 
   await writeFile(path.join(sourceDirectory, 'CounterValue.vue'), childSource)
@@ -120,7 +120,7 @@ bootstrapApp(() => {
         render: (frame: string) => { frames.push(JSON.parse(frame) as RenderFrame) },
         log: () => {},
       },
-    }) as vm.Context & { __vuedrawDesktop: DesktopDispatcher }
+    }) as vm.Context & { __vuedrawDesktop: DesktopDispatcher; __childSetups: number }
     const evaluate = (source: string) => vm.runInContext(source, context)
     const click = async () => {
       const button = frames.at(-1)?.commands.find((command) => command.kind === 'text' && command.text === '+1')
@@ -134,6 +134,7 @@ bootstrapApp(() => {
     evaluate(await readFile(bundlePath, 'utf-8'))
     await click()
     expect(renderedText(frames.at(-1))).toContain('1')
+    expect(context.__childSetups).toBe(1)
 
     childSource = childSource.replace('{{ count }}', 'Child: {{ count }}')
     evaluate(await rebuild(childPath, childSource))
@@ -150,10 +151,28 @@ bootstrapApp(() => {
     await click()
     expect(renderedText(frames.at(-1))).toContain('Child: 3')
 
+    childSource = childSource.replace('#2563eb', '#dc2626')
+    evaluate(await rebuild(childPath, childSource))
+    await flushRender()
+    expect(renderedText(frames.at(-1))).toContain('Child: 3')
+    expect(frames.at(-1)?.commands.find((command) => command.kind === 'text' && command.text === 'Child: 3')?.color).toBe('#dc2626')
+    expect(context.__childSetups).toBe(1)
+    await click()
+    expect(renderedText(frames.at(-1))).toContain('Child: 4')
+
+    childSource = childSource.replace('\n<style>\n.count { color: #dc2626; }\n</style>\n', '')
+    evaluate(await rebuild(childPath, childSource))
+    await flushRender()
+    expect(frames.at(-1)?.commands.find((command) => command.kind === 'text' && command.text === 'Child: 4')?.color).toBe('#111827')
+    expect(context.__childSetups).toBe(1)
+    await click()
+    expect(renderedText(frames.at(-1))).toContain('Child: 5')
+
     appSource = appSource.replace('const count = ref(0)', 'const count = ref(0)\nconst scriptRevision = 1')
     evaluate(await rebuild(appPath, appSource))
     await flushRender()
     expect(renderedText(frames.at(-1))).toContain('Child: 0')
+    expect(context.__childSetups).toBe(2)
     await click()
     expect(renderedText(frames.at(-1))).toContain('Child: 1')
 

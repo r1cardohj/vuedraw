@@ -81,6 +81,7 @@ function compileVirtualStyle(id: string): string {
 
   return [
     `import { registerStyles } from '@vuedraw/core';`,
+    `globalThis.__vuedrawHmr?.registerStyle(${JSON.stringify(registrationId)});`,
     `registerStyles(${JSON.stringify(registrationId)}, ${JSON.stringify(styles)});`,
     'export default {};',
   ].join('\n')
@@ -111,13 +112,15 @@ function equalBlock(left: SFCBlock | null, right: SFCBlock | null): boolean {
     && Object.entries(left.attrs).every(([key, value]) => right.attrs[key] === value)
 }
 
-function isOnlyTemplateChanged(previous: SFCDescriptor, next: SFCDescriptor): boolean {
+function canRerender(previous: SFCDescriptor, next: SFCDescriptor): boolean {
   return equalBlock(previous.script, next.script)
     && equalBlock(previous.scriptSetup, next.scriptSetup)
-    && previous.styles.length === next.styles.length
-    && previous.styles.every((block, index) => equalBlock(block, next.styles[index] ?? null))
     && previous.customBlocks.length === next.customBlocks.length
     && previous.customBlocks.every((block, index) => equalBlock(block, next.customBlocks[index] ?? null))
+}
+
+function isStyleOnlyChange(previous: SFCDescriptor, next: SFCDescriptor): boolean {
+  return canRerender(previous, next) && equalBlock(previous.template, next.template)
 }
 
 async function buildDevelopmentVendor(): Promise<string> {
@@ -219,11 +222,17 @@ export function vuedrawHmr(): Plugin {
       const descriptor = parse(readFileSync(file, 'utf-8'), { filename: file }).descriptor
       const previous = descriptors.get(file)
       const changed = changedComponents.has(file)
-      const rerenderOnly = changed && previous !== undefined && isOnlyTemplateChanged(previous, descriptor)
+      const update = !changed
+        ? 'none'
+        : previous === undefined
+          ? 'reload'
+          : isStyleOnlyChange(previous, descriptor)
+            ? 'style'
+            : canRerender(previous, descriptor) ? 'rerender' : 'reload'
       pendingDescriptors.set(file, descriptor)
       const hmrId = JSON.stringify(file)
       return {
-        code: `${code}\n_sfc_main.__hmrId = ${hmrId};\nglobalThis.__vuedrawHmr.register(${hmrId}, _sfc_main, ${changed}, ${rerenderOnly});`,
+        code: `${code}\n_sfc_main.__hmrId = ${hmrId};\nglobalThis.__vuedrawHmr.register(${hmrId}, _sfc_main, ${JSON.stringify(update)});`,
         map: null,
       }
     },

@@ -43,6 +43,11 @@ export function registerStyles(id: string, styles: Record<string, Style>): () =>
   return () => registrations.delete(id)
 }
 
+export function removeStyles(id: string): void {
+  if (!registrations.delete(id)) return
+  listeners.forEach((listener) => listener())
+}
+
 export function onStylesChange(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)

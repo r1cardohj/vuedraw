@@ -25,7 +25,7 @@ npm install
 npm run dev
 ```
 
-The root command starts the Counter example. Development mode rerenders SFC template changes in place and reloads the affected component after script or style changes, including the root component. Non-SFC changes fall back to a full application reload. Build errors preserve the current application.
+The root command starts the Counter example. Development mode applies style-only updates without replacing components, rerenders SFC template changes in place, and reloads the affected component after script changes, including the root component. Non-SFC changes fall back to a full application reload. Build errors preserve the current application.
 
 Each application also owns its development command:
 
