@@ -16,7 +16,7 @@ VueDraw is an experimental desktop UI framework built with Vue SFC, a custom Vue
 
 - Node.js 22 or newer for SFC builds
 - An OpenGL 3.3 compatible Windows environment
-- Go 1.26 or newer only for native host development or `--host-source` builds
+- Go 1.26 or newer only for `"host": "go"` applications or native host development
 
 ## Create an application
 
@@ -53,7 +53,7 @@ npm run build
 
 With an installed platform host package, the command produces `counter.exe` and an adjacent `app.js` in `apps/counter/dist/desktop`; distribute both files together. No Go installation is required.
 
-Use `npm run build -- --single` to append the application bundle to a prebuilt host and produce one standalone executable without Go. Use `--host-source` instead to build the native host from source and embed the bundle during compilation. Development builds keep `app.js` external for inspection and pass it to the host internally. The host's optional `-app` flag can override the default bundle path.
+Use `npm run build -- --single` to append the application bundle to the host and produce one standalone executable. Development builds keep `app.js` external for inspection and pass it to the host internally. The host's optional `-app` flag can override the default bundle path.
 
 ## Current capabilities
 
@@ -76,7 +76,7 @@ Use `npm run build -- --single` to append the application bundle to a prebuilt h
 ```bash
 npm test
 npm run typecheck
-go -C desktop vet ./...
+go vet ./...
 ```
 
 `npm test` runs all Vitest suites, followed by the Go test suite.
@@ -107,7 +107,7 @@ const todos = await response.json()
 
 Relative file paths use an application-specific config directory by default. `cwd` and `absolute` bases, Base64 files, directory operations, request headers, bodies, and timeouts are also supported.
 
-Generated applications include a disabled `native/commands.go` example. Keep `native` disabled in `vuedraw.config.json` to use the prebuilt host without Go, or set it to `true` to compile custom Go commands into the host. Custom commands require Go 1.26 or newer and use the same Promise-based `invoke` API.
+Generated applications are Go modules: `main.go` calls `vuedraw.NewApp`/`App.Run` from `github.com/r1cardohj/vuedraw`, and `commands.go` registers an `app.echo` example through `native.Register`. The default `"host": "prebuilt"` mode in `vuedraw.config.json` runs the prebuilt host and ignores the Go code, so no Go installation is required. Set `"host": "go"` to build the application module itself, compiling your commands into the executable (Go 1.26 or newer). Custom commands use the same Promise-based `invoke` API. Restart `npm run dev` after changing Go code.
 
 ## Repository layout
 
@@ -121,7 +121,9 @@ packages/host-win32-x64/     Windows x64 prebuilt host package
 packages/components/         View, Text, Button, and Input
 apps/counter/                Counter Vue SFC example
 apps/todo/                   Todo input and list example
-desktop/                     goja and the custom Windows backend
+vuedraw.go, bundle.go        Public Go library: NewApp/Run and bundle loading
+internal/host/               goja and the custom Windows backend
+cmd/vuedraw-host/            Prebuilt host entry point
 native/                      Public Go command registry
 scripts/                     Desktop smoke checks
 ```

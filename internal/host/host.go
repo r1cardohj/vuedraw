@@ -1,0 +1,27 @@
+package host
+
+import vuedrawnative "github.com/r1cardohj/vuedraw/native"
+
+type Config struct {
+	Title     string
+	Width     int
+	Height    int
+	Commands  *vuedrawnative.Registry
+	WatchPath string
+}
+
+type App struct {
+	app *application
+}
+
+func NewApp(bundleName, source string, config Config) (*App, error) {
+	app, err := newApplicationConfigured(bundleName, source, config)
+	if err != nil {
+		return nil, err
+	}
+	return &App{app: app}, nil
+}
+
+func (a *App) Run() error {
+	return runNativeWindow(a.app)
+}

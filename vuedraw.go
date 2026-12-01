@@ -1,0 +1,71 @@
+// Package vuedraw runs Vue application bundles in a native window rendered
+// with OpenGL. Only Windows is currently supported; other platforms return
+// an error from App.Run.
+package vuedraw
+
+import (
+	"os"
+	"runtime"
+
+	"github.com/r1cardohj/vuedraw/internal/host"
+	"github.com/r1cardohj/vuedraw/native"
+)
+
+// Options configures the application window and bundle loading.
+type Options struct {
+	// Title is the initial window title. Defaults to "VueDraw".
+	Title string
+	// Width and Height are the initial window size in pixels.
+	// Non-positive values default to 800x600.
+	Width  int
+	Height int
+	// Bundle selects the application JavaScript source.
+	// The zero value prefers a bundle appended to the executable,
+	// then an app.js file next to the executable.
+	Bundle Bundle
+	// Commands supplies application native commands.
+	// Nil uses native.Default, which init-registered commands populate.
+	Commands *native.Registry
+	// Watch reloads the application when the external bundle file changes.
+	// It requires a file-based Bundle and returns an error otherwise.
+	Watch bool
+}
+
+// App is a loaded application ready to open its window.
+type App struct {
+	host *host.App
+}
+
+// NewApp loads the bundle and initializes the JavaScript runtime.
+// It returns an error if the bundle cannot be read or fails to evaluate.
+func NewApp(options Options) (*App, error) {
+	executablePath, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	name, source, watchPath, err := resolveBundle(options.Bundle, options.Watch, executablePath)
+	if err != nil {
+		return nil, err
+	}
+	loaded, err := host.NewApp(name, source, host.Config{
+		Title:     options.Title,
+		Width:     options.Width,
+		Height:    options.Height,
+		Commands:  options.Commands,
+		WatchPath: watchPath,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &App{host: loaded}, nil
+}
+
+// Run opens the window and blocks until it closes.
+// It pins the calling goroutine to its OS thread; call it from main or a
+// dedicated goroutine. It returns an error on unsupported platforms or when
+// window creation fails.
+func (a *App) Run() error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	return a.host.Run()
+}

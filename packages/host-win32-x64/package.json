@@ -8,6 +8,6 @@
   "cpu": ["x64"],
   "files": ["bin"],
   "scripts": {
-    "build": "go -C ../../desktop build -o ../packages/host-win32-x64/bin/vuedraw-host.exe ."
+    "build": "go -C ../../cmd/vuedraw-host build -o ../../packages/host-win32-x64/bin/vuedraw-host.exe ."
   }
 }

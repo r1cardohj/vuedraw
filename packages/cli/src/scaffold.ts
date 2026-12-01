@@ -16,8 +16,8 @@ function normalizePackageName(value: string): string {
 function templateFiles(packageName: string, version: string): Record<string, string> {
   return {
     '.gitignore': 'node_modules/\ndist/\n',
-    'vuedraw.config.json': '{\n  "native": false\n}\n',
-    'README.md': `# ${packageName}\n\n\`\`\`bash\nnpm install\nnpm run dev\n\`\`\`\n\n## Native commands\n\n\`native/commands.go\` contains an \`app.echo\` example. Custom commands are disabled by default and do not require Go. Set \`"native": true\` in \`vuedraw.config.json\` to build them into a custom host, then install Go 1.26 or newer.\n`,
+    'vuedraw.config.json': '{\n  "host": "prebuilt"\n}\n',
+    'README.md': `# ${packageName}\n\n\`\`\`bash\nnpm install\nnpm run dev\n\`\`\`\n\n## Native commands\n\nThe application is a Go module: \`main.go\` opens the window and \`commands.go\` registers an \`app.echo\` example command. The default \`"host": "prebuilt"\` mode runs a prebuilt host and does not compile Go code or require Go. Set \`"host": "go"\` in \`vuedraw.config.json\` to build the application module with your commands (requires Go 1.26 or newer). Restart \`npm run dev\` after changing Go code.\n`,
     'package.json': `${JSON.stringify({
       name: packageName,
       version: '0.0.0',
@@ -94,35 +94,9 @@ export default defineConfig(({ mode }) => ({
   },
 }))
 `,
-    'native/go.mod': `module ${packageName}/native
-
-go 1.26.0
-
-require github.com/r1cardohj/vuedraw/native v0.0.0
-`,
-    'native/commands.go': `package app
-
-import (
-  "context"
-  "encoding/json"
-
-  "github.com/r1cardohj/vuedraw/native"
-)
-
-type echoRequest struct {
-  Message string \`json:"message"\`
-}
-
-func init() {
-  native.Register("app.echo", func(ctx context.Context, payload json.RawMessage) (json.RawMessage, error) {
-    var request echoRequest
-    if err := json.Unmarshal(payload, &request); err != nil {
-      return nil, err
-    }
-    return json.Marshal(map[string]string{"message": request.Message})
-  })
-}
-`,
+    'go.mod': `module ${packageName}\n\ngo 1.26.0\n`,
+    'main.go': `package main\n\nimport (\n  "flag"\n  "log"\n\n  "github.com/r1cardohj/vuedraw"\n)\n\nfunc main() {\n  bundlePath := flag.String("app", "", "path to an external application bundle")\n  watch := flag.Bool("reload", false, "reload the application when the bundle changes")\n  flag.Parse()\n  options := vuedraw.Options{Title: ${JSON.stringify(packageName)}}\n  if *bundlePath != "" {\n    options.Bundle = vuedraw.BundleFile(*bundlePath)\n    options.Watch = *watch\n  }\n  app, err := vuedraw.NewApp(options)\n  if err != nil {\n    log.Fatal(err)\n  }\n  if err := app.Run(); err != nil {\n    log.Fatal(err)\n  }\n}\n`,
+    'commands.go': `package main\n\nimport (\n  "context"\n  "encoding/json"\n\n  "github.com/r1cardohj/vuedraw/native"\n)\n\ntype echoRequest struct {\n  Message string \`json:"message"\`\n}\n\nfunc init() {\n  native.Register("app.echo", func(ctx context.Context, payload json.RawMessage) (json.RawMessage, error) {\n    var request echoRequest\n    if err := json.Unmarshal(payload, &request); err != nil {\n      return nil, err\n    }\n    return json.Marshal(map[string]string{"message": request.Message})\n  })\n}\n`,
     'src/components.d.ts': `import type { Button, Input, Text, View } from '@vuedraw/components'
 
 declare module 'vue' {

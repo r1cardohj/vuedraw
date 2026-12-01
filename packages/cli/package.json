@@ -13,7 +13,7 @@
     "./config": "./dist/config.js"
   },
   "scripts": {
-    "build": "vite build --config build.config.ts && node scripts/copy-go.mjs",
+    "build": "vite build --config build.config.ts",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
