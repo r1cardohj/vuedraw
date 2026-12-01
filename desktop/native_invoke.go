@@ -99,6 +99,9 @@ func (app *application) registerNativeCommands() {
 		}))
 	}
 	app.commands.MustRegister("http.fetch", nativeStringCommand(executeNativeFetch))
+	if err := app.commands.Merge(vuedrawnative.Default); err != nil {
+		panic(err)
+	}
 }
 
 func (app *application) executeNativeMethod(method, payload string) (string, error) {

@@ -45,6 +45,10 @@ App.vue
 - `http.fetch`：HTTP 方法、headers、文本 body、超时及响应文本/Base64。
 
 文件路径支持 `appData`、`cwd`、`absolute` 三种基准，前两种拒绝绝对路径和越界路径。
+
+## 自定义 Go commands
+
+公开模块 `github.com/r1cardohj/vuedraw/native` 提供 command registry。应用可在 `native/commands.go` 中通过 `native.Register` 注册 JSON 输入输出的 handler。生成的示例命令默认关闭；将 `vuedraw.config.json` 中的 `native` 设为 `true` 后，CLI 会在临时构建目录中加载应用模块并编译自定义 Host，不修改应用 go.mod。修改 Go 代码后需要重新构建或重启 dev，Vue HMR 不需要重新编译 Go。
 Go 回调 JavaScript：
 
 - `__vuedrawDesktop.dispatchPointer(type, x, y)`

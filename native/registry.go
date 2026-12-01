@@ -40,6 +40,21 @@ func (r *Registry) MustRegister(name string, handler Handler) {
 	}
 }
 
+func (r *Registry) Merge(other *Registry) error {
+	other.mu.RLock()
+	commands := make(map[string]Handler, len(other.commands))
+	for name, handler := range other.commands {
+		commands[name] = handler
+	}
+	other.mu.RUnlock()
+	for name, handler := range commands {
+		if err := r.Register(name, handler); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (r *Registry) Invoke(ctx context.Context, name string, payload json.RawMessage) (json.RawMessage, error) {
 	r.mu.RLock()
 	handler := r.commands[name]

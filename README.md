@@ -107,6 +107,8 @@ const todos = await response.json()
 
 Relative file paths use an application-specific config directory by default. `cwd` and `absolute` bases, Base64 files, directory operations, request headers, bodies, and timeouts are also supported.
 
+Generated applications include a disabled `native/commands.go` example. Keep `native` disabled in `vuedraw.config.json` to use the prebuilt host without Go, or set it to `true` to compile custom Go commands into the host. Custom commands require Go 1.26 or newer and use the same Promise-based `invoke` API.
+
 ## Repository layout
 
 ```text
@@ -120,6 +122,7 @@ packages/components/         View, Text, Button, and Input
 apps/counter/                Counter Vue SFC example
 apps/todo/                   Todo input and list example
 desktop/                     goja and the custom Windows backend
+native/                      Public Go command registry
 scripts/                     Desktop smoke checks
 ```
 

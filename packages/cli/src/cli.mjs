@@ -11,6 +11,7 @@ import { acquireDevelopmentLock } from './development-lock.ts'
 import { hostPackageName, resolvePrebuiltHost } from './host.ts'
 import { createNewApplication, initApplication } from './scaffold.ts'
 import { appendApplicationBundle } from './single.ts'
+import { buildCustomHost } from './custom-host.ts'
 
 const repositoryRoot = fileURLToPath(new URL(/* @vite-ignore */ '../../../', import.meta.url))
 const desktopDirectory = path.join(repositoryRoot, 'desktop')
@@ -45,7 +46,11 @@ async function startDevelopment(appDirectory, appName, configFile, bundlePath, o
   process.once('exit', lock.release)
 
   let executablePath
-  if (options.hostPath) {
+  if (options.native) {
+    const executableName = process.platform === 'win32' ? `${appName}-dev.exe` : `${appName}-dev`
+    executablePath = path.join(developmentDirectory, executableName)
+    await buildCustomHost(appDirectory, executablePath)
+  } else if (options.hostPath) {
     executablePath = path.resolve(options.hostPath)
     if (!existsSync(executablePath)) throw new Error(`Host executable does not exist: ${executablePath}`)
   } else {
@@ -145,6 +150,11 @@ async function main() {
   const outputDirectory = path.join(appDirectory, 'dist', 'desktop')
   const bundlePath = path.join(outputDirectory, 'app.js')
   const configFile = path.join(appDirectory, 'vite.desktop.config.ts')
+  const nativeConfigFile = path.join(appDirectory, 'vuedraw.config.json')
+  const nativeConfig = existsSync(nativeConfigFile)
+    ? JSON.parse(await readFile(nativeConfigFile, 'utf-8'))
+    : {}
+  options.native = nativeConfig.native === true
   if (command === 'dev') {
     await startDevelopment(appDirectory, appName, configFile, bundlePath, options)
     return
@@ -153,11 +163,16 @@ async function main() {
   await viteBuild({ configFile })
   const executableName = process.platform === 'win32' ? `${appName}.exe` : appName
   const executablePath = path.join(outputDirectory, executableName)
-  const prebuiltHost = options.hostSource
+  let prebuiltHost = options.hostSource
     ? null
     : options.hostPath
       ? path.resolve(options.hostPath)
       : resolvePrebuiltHost()
+  if (options.native) {
+    const executableName = process.platform === 'win32' ? `${appName}-native.exe` : `${appName}-native`
+    prebuiltHost = path.join(appDirectory, 'node_modules', '.vuedraw', executableName)
+    await buildCustomHost(appDirectory, prebuiltHost)
+  }
   if (prebuiltHost) {
     if (!existsSync(prebuiltHost)) throw new Error(`Host executable does not exist: ${prebuiltHost}`)
     if (options.single) {

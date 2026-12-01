@@ -16,7 +16,8 @@ function normalizePackageName(value: string): string {
 function templateFiles(packageName: string, version: string): Record<string, string> {
   return {
     '.gitignore': 'node_modules/\ndist/\n',
-    'README.md': `# ${packageName}\n\n\`\`\`bash\nnpm install\nnpm run dev\n\`\`\`\n`,
+    'vuedraw.config.json': '{\n  "native": false\n}\n',
+    'README.md': `# ${packageName}\n\n\`\`\`bash\nnpm install\nnpm run dev\n\`\`\`\n\n## Native commands\n\n\`native/commands.go\` contains an \`app.echo\` example. Custom commands are disabled by default and do not require Go. Set \`"native": true\` in \`vuedraw.config.json\` to build them into a custom host, then install Go 1.26 or newer.\n`,
     'package.json': `${JSON.stringify({
       name: packageName,
       version: '0.0.0',
@@ -92,6 +93,35 @@ export default defineConfig(({ mode }) => ({
     },
   },
 }))
+`,
+    'native/go.mod': `module ${packageName}/native
+
+go 1.26.0
+
+require github.com/r1cardohj/vuedraw/native v0.0.0
+`,
+    'native/commands.go': `package app
+
+import (
+  "context"
+  "encoding/json"
+
+  "github.com/r1cardohj/vuedraw/native"
+)
+
+type echoRequest struct {
+  Message string \`json:"message"\`
+}
+
+func init() {
+  native.Register("app.echo", func(ctx context.Context, payload json.RawMessage) (json.RawMessage, error) {
+    var request echoRequest
+    if err := json.Unmarshal(payload, &request); err != nil {
+      return nil, err
+    }
+    return json.Marshal(map[string]string{"message": request.Message})
+  })
+}
 `,
     'src/components.d.ts': `import type { Button, Input, Text, View } from '@vuedraw/components'
 
