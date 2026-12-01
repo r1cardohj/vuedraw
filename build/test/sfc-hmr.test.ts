@@ -1,0 +1,173 @@
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
+import vue from '@vitejs/plugin-vue'
+import { build } from 'vite'
+import { expect, it } from 'vitest'
+import type { RollupWatcher, RollupWatcherEvent } from 'rollup'
+import type { RenderFrame } from '@vuedraw/renderer-interface'
+import { vuedrawHmr, vuedrawStyles } from '../vite-plugin-vuedraw'
+
+const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url))
+const packagePath = (name: string) => path.join(repositoryRoot, 'packages', name)
+
+interface DesktopDispatcher {
+  dispatchPointer(type: string, x: number, y: number): void
+}
+
+function renderedText(frame: RenderFrame | undefined): string[] {
+  return frame?.commands.flatMap((command) => command.kind === 'text' ? [command.text] : []) ?? []
+}
+
+async function flushRender(): Promise<void> {
+  await new Promise<void>((resolve) => { setTimeout(resolve, 0) })
+}
+
+it('preserves SFC state and events across watch rebuilds', async () => {
+  const fixture = await mkdtemp(path.join(tmpdir(), 'vuedraw-sfc-hmr-'))
+  const sourceDirectory = path.join(fixture, 'src')
+  const bundlePath = path.join(fixture, 'dist', 'app.js')
+  const appPath = path.join(sourceDirectory, 'App.vue')
+  const childPath = path.join(sourceDirectory, 'CounterValue.vue')
+  await mkdir(sourceDirectory, { recursive: true })
+
+  let childSource = `<template>\n  <Text>{{ count }}</Text>\n</template>\n\n<script setup lang="ts">\ndefineProps<{ count: number }>()\n</script>\n`
+  let appSource = `<template>\n  <View>\n    <Text>Root</Text>\n    <CounterValue :count="count" />\n    <Button @click="count += 1">+1</Button>\n  </View>\n</template>\n\n<script setup lang="ts">\nimport { ref } from '@vuedraw/core'\nimport CounterValue from './CounterValue.vue'\n\nconst count = ref(0)\n</script>\n`
+
+  await writeFile(path.join(sourceDirectory, 'CounterValue.vue'), childSource)
+  await writeFile(appPath, appSource)
+  await writeFile(path.join(sourceDirectory, 'main.ts'), `
+import { VuedrawComponents } from '@vuedraw/components'
+import { bootstrapApp, createApp } from '@vuedraw/core'
+import { createDesktopHost } from '@vuedraw/renderer-desktop'
+import App from './App.vue'
+
+bootstrapApp(() => {
+  const app = createApp(App, createDesktopHost())
+  app.use(VuedrawComponents)
+  return app
+})
+`)
+
+  let watcher: RollupWatcher | undefined
+  try {
+    watcher = await build({
+      configFile: false,
+      root: fixture,
+      logLevel: 'silent',
+      mode: 'development',
+      define: {
+        'process.env.NODE_ENV': JSON.stringify('development'),
+      },
+      plugins: [vuedrawStyles(), vue(), vuedrawHmr()],
+      resolve: {
+        alias: {
+          vue: '@vue/runtime-core',
+          '@vuedraw/core': packagePath('core/src/index.ts'),
+          '@vuedraw/components': packagePath('components/src/index.ts'),
+          '@vuedraw/renderer-desktop': packagePath('renderer-desktop/src/index.ts'),
+          '@vuedraw/renderer-interface': packagePath('renderer-interface/src/index.ts'),
+        },
+        dedupe: ['@vue/runtime-core', '@vue/reactivity'],
+      },
+      build: {
+        target: 'es2020',
+        outDir: path.dirname(bundlePath),
+        emptyOutDir: true,
+        lib: {
+          entry: path.join(sourceDirectory, 'main.ts'),
+          name: 'VueDrawHmrTest',
+          formats: ['iife'],
+          fileName: () => 'app.js',
+        },
+        watch: {},
+      },
+    }) as RollupWatcher
+
+    const nextBuild = () => new Promise<void>((resolve, reject) => {
+      const onEvent = (event: RollupWatcherEvent) => {
+        if (event.code === 'BUNDLE_END') {
+          watcher?.off('event', onEvent)
+          if (event.result) void event.result.close().then(resolve, reject)
+          else resolve()
+        } else if (event.code === 'ERROR') {
+          watcher?.off('event', onEvent)
+          reject(event.error)
+        }
+      }
+      watcher?.on('event', onEvent)
+    })
+    const rebuild = async (file: string, source: string): Promise<string> => {
+      const pending = nextBuild()
+      await writeFile(file, source)
+      await pending
+      const bundle = await readFile(bundlePath, 'utf-8')
+      expect(bundle.startsWith('//# vuedraw-hmr {"fullReload":false}')).toBe(true)
+      return bundle
+    }
+
+    await nextBuild()
+    const frames: RenderFrame[] = []
+    const context = vm.createContext({
+      __vuedrawNative: {
+        getViewport: () => JSON.stringify({ width: 800, height: 600 }),
+        measureText: (text: string, fontSize: number) => JSON.stringify({
+          width: text.length * fontSize / 2,
+          height: fontSize * 1.2,
+        }),
+        render: (frame: string) => { frames.push(JSON.parse(frame) as RenderFrame) },
+        log: () => {},
+      },
+    }) as vm.Context & { __vuedrawDesktop: DesktopDispatcher }
+    const evaluate = (source: string) => vm.runInContext(source, context)
+    const click = async () => {
+      const button = frames.at(-1)?.commands.find((command) => command.kind === 'text' && command.text === '+1')
+      expect(button).toBeDefined()
+      for (const type of ['pointerdown', 'pointerup', 'click']) {
+        context.__vuedrawDesktop.dispatchPointer(type, (button?.x ?? 0) + 1, (button?.y ?? 0) + 1)
+      }
+      await flushRender()
+    }
+
+    evaluate(await readFile(bundlePath, 'utf-8'))
+    await click()
+    expect(renderedText(frames.at(-1))).toContain('1')
+
+    childSource = childSource.replace('{{ count }}', 'Child: {{ count }}')
+    evaluate(await rebuild(childPath, childSource))
+    await flushRender()
+    expect(renderedText(frames.at(-1))).toContain('Child: 1')
+    await click()
+    expect(renderedText(frames.at(-1))).toContain('Child: 2')
+
+    appSource = appSource.replace('Root</Text>', 'Root hot</Text>')
+    evaluate(await rebuild(appPath, appSource))
+    await flushRender()
+    expect(renderedText(frames.at(-1))).toContain('Root hot')
+    expect(renderedText(frames.at(-1))).toContain('Child: 2')
+    await click()
+    expect(renderedText(frames.at(-1))).toContain('Child: 3')
+
+    appSource = appSource.replace('const count = ref(0)', 'const count = ref(0)\nconst scriptRevision = 1')
+    evaluate(await rebuild(appPath, appSource))
+    await flushRender()
+    expect(renderedText(frames.at(-1))).toContain('Child: 0')
+    await click()
+    expect(renderedText(frames.at(-1))).toContain('Child: 1')
+
+    const failedBuild = nextBuild()
+    await writeFile(appPath, appSource.replace('</View>', ''))
+    await expect(failedBuild).rejects.toThrow()
+
+    evaluate(await rebuild(appPath, appSource))
+    await flushRender()
+    expect(renderedText(frames.at(-1))).toContain('Child: 1')
+    await click()
+    expect(renderedText(frames.at(-1))).toContain('Child: 2')
+  } finally {
+    if (watcher) await watcher.close()
+    await rm(fixture, { recursive: true, force: true })
+  }
+}, 45_000)

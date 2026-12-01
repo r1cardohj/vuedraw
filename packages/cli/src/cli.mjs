@@ -6,6 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build as viteBuild } from 'vite'
 import { vuedrawHmr } from '../../../build/vite-plugin-vuedraw.ts'
+import { acquireDevelopmentLock } from './development-lock.ts'
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
 const desktopDirectory = path.join(repositoryRoot, 'desktop')
@@ -36,6 +37,8 @@ function stopProcess(child) {
 async function startDevelopment(appDirectory, appName, configFile, bundlePath) {
   const developmentDirectory = path.join(appDirectory, 'node_modules', '.vuedraw')
   await mkdir(developmentDirectory, { recursive: true })
+  const lock = await acquireDevelopmentLock(path.join(developmentDirectory, 'dev.lock'), appName)
+  process.once('exit', lock.release)
   const executableName = process.platform === 'win32' ? `${appName}-dev.exe` : `${appName}-dev`
   const executablePath = path.join(developmentDirectory, executableName)
   await run('go', ['build', '-o', executablePath, '.'], desktopDirectory)
@@ -73,6 +76,7 @@ async function startDevelopment(appDirectory, appName, configFile, bundlePath) {
     closing = true
     await watcher.close()
     if (application) await stopProcess(application)
+    lock.release()
     process.exit(0)
   }
   process.once('SIGINT', () => { void shutdown() })
