@@ -62,6 +62,7 @@ Use `npm run build -- --single` to append the application bundle to a prebuilt h
 - Basic class styles, inline style objects, and a small Flex subset
 - Reactive updates through goja and a native bridge
 - Promise-based native invocation with UI-thread result delivery
+- Async file and HTTP APIs through `@vuedraw/native`
 - Development-only component HMR through Vue's HMR runtime
 - Custom OpenGL shaders for rectangles and rounded rectangles
 - CPU-rasterized glyph images rendered as cached GPU textures
@@ -91,6 +92,20 @@ With the Todo desktop window running:
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/todo-smoke.ps1
 ```
+
+## Native APIs
+
+```ts
+import { fetch, readFile, writeFile } from '@vuedraw/native'
+
+await writeFile('settings.json', '{"theme":"dark"}')
+const settings = await readFile('settings.json')
+
+const response = await fetch('https://api.example.com/todos')
+const todos = await response.json()
+```
+
+Relative file paths use an application-specific config directory by default. `cwd` and `absolute` bases, Base64 files, directory operations, request headers, bodies, and timeouts are also supported.
 
 ## Repository layout
 

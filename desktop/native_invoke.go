@@ -73,8 +73,12 @@ func (app *application) processNativeResults() error {
 	}
 }
 
-func (app *application) executeNativeMethod(method, _ string) (string, error) {
+func (app *application) executeNativeMethod(method, payload string) (string, error) {
 	switch method {
+	case "fs.readFile", "fs.writeFile", "fs.readDirectory", "fs.mkdir", "fs.remove", "fs.exists":
+		return executeNativeFileMethod(method, payload)
+	case "http.fetch":
+		return executeNativeFetch(payload)
 	case "os.getInfo":
 		encoded, err := json.Marshal(map[string]string{
 			"platform":     runtime.GOOS,

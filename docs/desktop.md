@@ -35,7 +35,16 @@ App.vue
 - `log(level, message) -> void`
 - `invoke(method, payload) -> Promise<string>`
 
-`invoke` 在 goroutine 中执行原生方法，结果通过 Win32 消息回到 UI 线程后再 resolve/reject Promise，不在后台线程直接访问 goja。当前内置 `os.getInfo`，用于返回平台和架构。
+`invoke` 在 goroutine 中执行原生方法，结果通过 Win32 消息回到 UI 线程后再 resolve/reject Promise，不在后台线程直接访问 goja。
+
+当前方法：
+
+- `os.getInfo`：平台和架构。
+- `fs.readFile` / `fs.writeFile`：UTF-8 或 Base64 文件读写。
+- `fs.readDirectory` / `fs.mkdir` / `fs.remove` / `fs.exists`：目录和生命周期操作。
+- `http.fetch`：HTTP 方法、headers、文本 body、超时及响应文本/Base64。
+
+文件路径支持 `appData`、`cwd`、`absolute` 三种基准，前两种拒绝绝对路径和越界路径。
 Go 回调 JavaScript：
 
 - `__vuedrawDesktop.dispatchPointer(type, x, y)`
