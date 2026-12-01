@@ -11,7 +11,7 @@ import { acquireDevelopmentLock } from './development-lock.ts'
 import { hostPackageName, resolvePrebuiltHost } from './host.ts'
 import { createNewApplication, initApplication } from './scaffold.ts'
 
-const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
+const repositoryRoot = fileURLToPath(new URL(/* @vite-ignore */ '../../../', import.meta.url))
 const desktopDirectory = path.join(repositoryRoot, 'desktop')
 
 function run(command, args, cwd) {
@@ -109,7 +109,7 @@ async function main() {
     if ((command === 'new' && args.length !== 1) || (command === 'init' && args.length > 1)) {
       throw new Error(command === 'new' ? 'Usage: vuedraw new <name>' : 'Usage: vuedraw init [dir]')
     }
-    const cliPackage = JSON.parse(await readFile(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'))
+    const cliPackage = JSON.parse(await readFile(fileURLToPath(new URL(/* @vite-ignore */ '../package.json', import.meta.url)), 'utf8'))
     const result = command === 'new'
       ? await createNewApplication(process.cwd(), args[0], cliPackage.version)
       : await initApplication(process.cwd(), args[0], cliPackage.version)

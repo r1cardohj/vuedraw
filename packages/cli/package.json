@@ -1,16 +1,20 @@
 {
   "name": "@vuedraw/cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publishConfig": {
     "access": "public"
   },
-  "files": ["src"],
+  "files": ["dist"],
   "type": "module",
   "bin": {
-    "vuedraw": "./src/cli.mjs"
+    "vuedraw": "dist/cli.js"
   },
   "exports": {
-    "./config": "./src/config.ts"
+    "./config": "./dist/config.js"
+  },
+  "scripts": {
+    "build": "vite build --config build.config.ts",
+    "prepublishOnly": "npm run build"
   },
   "dependencies": {
     "@vue/compiler-sfc": "^3.5.0",
@@ -18,6 +22,6 @@
     "vite": "^7.0.0"
   },
   "optionalDependencies": {
-    "@vuedraw/host-win32-x64": "0.1.0"
+    "@vuedraw/host-win32-x64": "0.1.1"
   }
 }

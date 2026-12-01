@@ -146,7 +146,7 @@ async function buildDevelopmentVendor(): Promise<string> {
       emptyOutDir: false,
       minify: false,
       lib: {
-        entry: fileURLToPath(new URL('./dev-vendor.ts', import.meta.url)),
+        entry: fileURLToPath(new URL(/* @vite-ignore */ './dev-vendor.js', import.meta.url)),
         name: vendorName,
         formats: ['iife'],
       },
@@ -160,7 +160,7 @@ async function buildDevelopmentVendor(): Promise<string> {
 }
 
 export function vuedrawHmr(): Plugin {
-  const coreSourceDirectory = fileURLToPath(new URL('../../core/src/', import.meta.url))
+  const coreSourceDirectory = fileURLToPath(new URL(/* @vite-ignore */ '../../core/src/', import.meta.url))
   let initialBuild = true
   let entryFile = ''
   let vendorSource = ''

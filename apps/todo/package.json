@@ -8,12 +8,12 @@
     "build": "vuedraw build"
   },
   "dependencies": {
-    "@vuedraw/components": "0.1.0",
-    "@vuedraw/core": "0.1.0",
-    "@vuedraw/renderer-desktop": "0.1.0",
+    "@vuedraw/components": "0.1.1",
+    "@vuedraw/core": "0.1.1",
+    "@vuedraw/renderer-desktop": "0.1.1",
     "vue": "^3.5.0"
   },
   "devDependencies": {
-    "@vuedraw/cli": "0.1.0"
+    "@vuedraw/cli": "0.1.1"
   }
 }
