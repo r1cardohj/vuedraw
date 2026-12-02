@@ -29,6 +29,22 @@ npm run dev
 
 Use `npx @vuedraw/cli init [dir]` to scaffold into the current or specified directory without overwriting existing files.
 
+## Window configuration
+
+Declare the initial native window in `vuedraw.config.json` at the application root:
+
+```json
+{
+  "window": {
+    "title": "Todo",
+    "width": 800,
+    "height": 600
+  }
+}
+```
+
+The CLI validates this file and embeds its settings in `app.js`; development builds, external bundles, and `--single` executables use the same configuration. Width and height must be positive integers. Values explicitly set through `vuedraw.Options` in `main.go` take precedence. Component layout remains in Vue and CSS.
+
 ## Run
 
 ```bash

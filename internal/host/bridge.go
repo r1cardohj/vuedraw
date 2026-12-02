@@ -10,6 +10,12 @@ import (
 	vuedrawnative "github.com/r1cardohj/vuedraw/native"
 )
 
+type windowConfiguration struct {
+	Title  *string `json:"title"`
+	Width  *int    `json:"width"`
+	Height *int    `json:"height"`
+}
+
 type application struct {
 	js              *goja.Runtime
 	dispatchPointer goja.Callable
@@ -49,10 +55,45 @@ func newApplicationConfigured(bundleName, bundle string, config Config) (*applic
 	return app, nil
 }
 
+func (app *application) configureWindow(source string) error {
+	var config windowConfiguration
+	if err := json.Unmarshal([]byte(source), &config); err != nil {
+		return fmt.Errorf("parse window configuration: %w", err)
+	}
+	if config.Width != nil {
+		if *config.Width <= 0 {
+			return fmt.Errorf("window width must be positive")
+		}
+		if app.config.Width == 0 {
+			app.config.Width = *config.Width
+		}
+	}
+	if config.Height != nil {
+		if *config.Height <= 0 {
+			return fmt.Errorf("window height must be positive")
+		}
+		if app.config.Height == 0 {
+			app.config.Height = *config.Height
+		}
+	}
+	if config.Title != nil && app.config.Title == "" {
+		app.config.Title = *config.Title
+	}
+	return nil
+}
+
 func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	runtime := goja.New()
 	app.js = runtime
 	native := runtime.NewObject()
+	if err := native.Set("configureWindow", func(call goja.FunctionCall) goja.Value {
+		if err := app.configureWindow(call.Argument(0).String()); err != nil {
+			panic(runtime.ToValue(err.Error()))
+		}
+		return goja.Undefined()
+	}); err != nil {
+		return err
+	}
 	if err := native.Set("getViewport", func() string {
 		encoded, _ := json.Marshal(app.renderer.viewport)
 		return string(encoded)

@@ -1,0 +1,51 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { build } from 'vite'
+import { afterEach, expect, it } from 'vitest'
+import { vuedrawWindowConfig } from '../src/window-config'
+
+const directories: string[] = []
+
+afterEach(async () => {
+  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
+})
+
+async function buildBundle(config?: string): Promise<string> {
+  const directory = await mkdtemp(path.join(tmpdir(), 'vuedraw-window-config-'))
+  directories.push(directory)
+  const entry = path.join(directory, 'main.ts')
+  await writeFile(entry, 'globalThis.applicationStarted = true')
+  if (config !== undefined) await writeFile(path.join(directory, 'vuedraw.config.json'), config)
+  await build({
+    configFile: false,
+    root: directory,
+    logLevel: 'silent',
+    plugins: [vuedrawWindowConfig()],
+    build: {
+      minify: false,
+      lib: { entry, name: 'ConfigTest', formats: ['iife'], fileName: () => 'app.js' },
+    },
+  })
+  return readFile(path.join(directory, 'dist/app.js'), 'utf-8')
+}
+
+it('injects window configuration before application startup', async () => {
+  const bundle = await buildBundle(JSON.stringify({
+    window: { title: 'Todo', width: 960, height: 640 },
+  }))
+  expect(bundle).toContain('globalThis.__vuedrawNative.configureWindow(')
+  expect(bundle).toContain('Todo')
+  expect(bundle.indexOf('configureWindow(')).toBeLessThan(bundle.indexOf('applicationStarted'))
+})
+
+it('leaves bundles unchanged when no configuration file exists', async () => {
+  expect(await buildBundle()).not.toContain('configureWindow(')
+})
+
+it('rejects invalid window dimensions', async () => {
+  await expect(buildBundle('{"window":{"width":0}}'))
+    .rejects.toThrow('window.width must be a positive integer')
+  await expect(buildBundle('{"window":{"height":1.5}}'))
+    .rejects.toThrow('window.height must be a positive integer')
+})

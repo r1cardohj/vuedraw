@@ -1,13 +1,13 @@
 import { fileURLToPath, URL } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
-import { vuedrawStyles } from '@vuedraw/cli/config'
+import { vuedrawStyles, vuedrawWindowConfig } from '@vuedraw/cli/config'
 
 const appPath = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
 export default defineConfig(({ mode }) => ({
   root: appPath('./'),
-  plugins: [vuedrawStyles(), vue()],
+  plugins: [vuedrawWindowConfig(), vuedrawStyles(), vue()],
   define: {
     'process.env.NODE_ENV': JSON.stringify(mode === 'production' ? 'production' : 'development'),
   },

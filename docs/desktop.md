@@ -17,7 +17,7 @@ App.vue
 
 ## 模块边界
 
-- `packages/cli/`：提供应用级 `dev` 和 `build` 命令，调用 Vite 并构建应用 Go 模块。
+- `packages/cli/`：提供应用级 `dev` 和 `build` 命令，调用 Vite 并构建应用 Go 模块；读取 `vuedraw.config.json`，将初始窗口配置注入 bundle。
 - `packages/renderer-desktop/`：实现 `RenderHost`，传递视口、文本测量和绘制命令。
 - `vuedraw.go` / `bundle.go`：公开 Go 库，`NewApp`/`App.Run` 两段式 API 与 bundle 加载（外部文件、go:embed、exe 追加）。
 - `internal/host/bridge.go`：goja 运行时与 Native Bridge。
@@ -31,6 +31,7 @@ App.vue
 
 原生函数：
 
+- `configureWindow(configJson) -> void`：在创建窗口前应用 bundle 中的初始标题和尺寸，显式 Go `Options` 优先。
 - `getViewport() -> string`
 - `measureText(text, fontSize, fontWeight) -> string`
 - `render(frameJson) -> void`
@@ -49,6 +50,8 @@ App.vue
 文件路径支持 `appData`、`cwd`、`absolute` 三种基准，前两种拒绝绝对路径和越界路径。
 
 ## 自定义 Go commands
+
+应用根目录的 `vuedraw.config.json` 声明初始窗口标题和尺寸。CLI 校验后将其写入 bundle，普通构建与单 exe 构建共享同一配置；`main.go` 中非零的 `vuedraw.Options` 字段优先。窗口内部的尺寸和布局仍由 Vue/CSS 控制。
 
 公开模块 `github.com/r1cardohj/vuedraw/native` 提供 command registry。应用本身是一个 Go 主模块：`main.go` 调用 `vuedraw.NewApp`/`App.Run`，`commands.go` 在 `init` 中通过 `native.Register` 注册 JSON 输入输出的 handler。CLI 在应用目录执行 `go mod tidy && go build`，依赖、go.sum 和第三方库全部走 Go 原生机制，不发行预编译宿主二进制。修改 Go 代码后需要重新构建或重启 dev，Vue HMR 不需要重新编译 Go。
 Go 回调 JavaScript：

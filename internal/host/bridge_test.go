@@ -94,6 +94,35 @@ globalThis.__vuedrawDesktop = {
 	}
 }
 
+func TestConfigureWindow(t *testing.T) {
+	app := &application{}
+	if err := app.configureWindow(`{"title":"Todo","width":960,"height":640}`); err != nil {
+		t.Fatal(err)
+	}
+	if app.config.Title != "Todo" || app.config.Width != 960 || app.config.Height != 640 {
+		t.Fatalf("unexpected window config: %+v", app.config)
+	}
+}
+
+func TestConfigureWindowPreservesGoOptions(t *testing.T) {
+	app := &application{config: Config{Title: "Go title", Width: 700}}
+	if err := app.configureWindow(`{"title":"JSON title","width":960,"height":640}`); err != nil {
+		t.Fatal(err)
+	}
+	if app.config.Title != "Go title" || app.config.Width != 700 || app.config.Height != 640 {
+		t.Fatalf("unexpected window config: %+v", app.config)
+	}
+}
+
+func TestConfigureWindowRejectsInvalidConfiguration(t *testing.T) {
+	for _, source := range []string{`{`, `{"width":0}`, `{"height":-1}`} {
+		app := &application{}
+		if err := app.configureWindow(source); err == nil {
+			t.Fatalf("configureWindow(%q) succeeded, want an error", source)
+		}
+	}
+}
+
 func TestApplicationRejectsUnavailableBundle(t *testing.T) {
 	_, err := newApplication(filepath.Join(t.TempDir(), "missing.js"))
 	if err == nil || !strings.Contains(err.Error(), "read application bundle") {

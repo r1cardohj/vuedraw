@@ -13,10 +13,11 @@ import (
 
 // Options configures the application window and bundle loading.
 type Options struct {
-	// Title is the initial window title. Defaults to "VueDraw".
+	// Title is the initial window title. Defaults to the application bundle's
+	// configured title, then "VueDraw".
 	Title string
-	// Width and Height are the initial window size in pixels.
-	// Non-positive values default to 800x600.
+	// Width and Height are the initial window size in pixels. Non-positive
+	// values use the application bundle's configuration, then default to 800x600.
 	Width  int
 	Height int
 	// Bundle selects the application JavaScript source.

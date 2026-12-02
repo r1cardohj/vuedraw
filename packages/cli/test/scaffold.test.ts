@@ -30,6 +30,7 @@ describe('application scaffolding', () => {
       'package.json',
       'tsconfig.json',
       'vite.desktop.config.ts',
+      'vuedraw.config.json',
       'go.mod',
       'main.go',
       'commands.go',
@@ -45,7 +46,10 @@ describe('application scaffolding', () => {
     expect(packageJson.dependencies['@vuedraw/core']).toBe('0.0.0')
     const config = await readFile(path.join(result.directory, 'vite.desktop.config.ts'), 'utf-8')
     expect(config).toContain("from '@vuedraw/cli/config'")
+    expect(config).toContain('vuedrawWindowConfig()')
     expect(config).not.toContain('../../build')
+    const windowConfig = JSON.parse(await readFile(path.join(result.directory, 'vuedraw.config.json'), 'utf-8'))
+    expect(windowConfig.window).toEqual({ title: 'sample-app', width: 800, height: 600 })
   })
 
   it('rejects nonempty new targets without changing them', async () => {
