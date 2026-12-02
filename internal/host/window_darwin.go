@@ -1,0 +1,637 @@
+//go:build darwin
+
+package host
+
+import (
+	"fmt"
+	"log"
+	"runtime"
+	"sync"
+	"time"
+	"unicode/utf16"
+
+	"github.com/dop251/goja"
+	"github.com/ebitengine/purego/objc"
+)
+
+const (
+	nsWindowStyleTitled            = 1 << 0
+	nsWindowStyleClosable          = 1 << 1
+	nsWindowStyleMiniaturizable    = 1 << 2
+	nsWindowStyleResizable         = 1 << 3
+	nsBackingStoreBuffered         = 2
+	nsApplicationActivationRegular = 0
+)
+
+func init() {
+	// AppKit requires the process's original main thread, not just a locked OS thread.
+	runtime.LockOSThread()
+}
+
+var cocoaHosts sync.Map
+var cocoaClasses sync.Once
+var cocoaClassesErr error
+
+type nativeWindow struct {
+	app           *application
+	nsApplication objc.ID
+	window        objc.ID
+	view          objc.ID
+	layer         objc.ID
+	delegate      objc.ID
+	gpu           *gpuContext
+	composition   string
+	markedRange   nsRange
+	selectedRange nsRange
+	reloadPending chan string
+	started       time.Time
+	timers        map[int]objc.ID
+	scale         float64
+	closed        bool
+}
+
+func cocoaHost(self objc.ID) *nativeWindow {
+	value, ok := cocoaHosts.Load(self)
+	if !ok {
+		return nil
+	}
+	return value.(*nativeWindow)
+}
+
+func registerCocoaClasses() error {
+	cocoaClasses.Do(func() {
+		_, err := objc.RegisterClass(
+			"VueDrawView",
+			objc.GetClass("NSView"),
+			[]*objc.Protocol{objc.GetProtocol("NSTextInputClient")},
+			nil,
+			[]objc.MethodDef{
+				{Cmd: selector("drawRect:"), Fn: cocoaDrawRect},
+				{Cmd: selector("acceptsFirstResponder"), Fn: cocoaAcceptsFirstResponder},
+				{Cmd: selector("mouseDown:"), Fn: cocoaMouseDown},
+				{Cmd: selector("mouseUp:"), Fn: cocoaMouseUp},
+				{Cmd: selector("mouseMoved:"), Fn: cocoaMouseMoved},
+				{Cmd: selector("mouseDragged:"), Fn: cocoaMouseMoved},
+				{Cmd: selector("scrollWheel:"), Fn: cocoaScrollWheel},
+				{Cmd: selector("keyDown:"), Fn: cocoaKeyDown},
+				{Cmd: selector("insertText:replacementRange:"), Fn: cocoaInsertText},
+				{Cmd: selector("setMarkedText:selectedRange:replacementRange:"), Fn: cocoaSetMarkedText},
+				{Cmd: selector("unmarkText"), Fn: cocoaUnmarkText},
+				{Cmd: selector("hasMarkedText"), Fn: cocoaHasMarkedText},
+				{Cmd: selector("markedRange"), Fn: cocoaMarkedRange},
+				{Cmd: selector("selectedRange"), Fn: cocoaSelectedRange},
+				{Cmd: selector("validAttributesForMarkedText"), Fn: cocoaValidAttributes},
+				{Cmd: selector("attributedSubstringForProposedRange:actualRange:"), Fn: cocoaAttributedSubstring},
+				{Cmd: selector("characterIndexForPoint:"), Fn: cocoaCharacterIndex},
+				{Cmd: selector("firstRectForCharacterRange:actualRange:"), Fn: cocoaFirstRect},
+				{Cmd: selector("doCommandBySelector:"), Fn: cocoaDoCommand},
+			},
+		)
+		if err != nil {
+			cocoaClassesErr = err
+			return
+		}
+		_, cocoaClassesErr = objc.RegisterClass(
+			"VueDrawWindowDelegate",
+			objc.GetClass("NSObject"),
+			nil,
+			nil,
+			[]objc.MethodDef{
+				{Cmd: selector("windowDidResize:"), Fn: cocoaWindowDidResize},
+				{Cmd: selector("windowDidChangeBackingProperties:"), Fn: cocoaWindowDidChangeBacking},
+				{Cmd: selector("windowWillClose:"), Fn: cocoaWindowWillClose},
+				{Cmd: selector("applicationShouldTerminateAfterLastWindowClosed:"), Fn: cocoaTerminateAfterLastWindow},
+				{Cmd: selector("vuedrawAnimationFrame:"), Fn: cocoaAnimationFrame},
+				{Cmd: selector("vuedrawNativeResults"), Fn: cocoaNativeResults},
+				{Cmd: selector("vuedrawReload"), Fn: cocoaReload},
+			},
+		)
+	})
+	return cocoaClassesErr
+}
+
+func cocoaInitialWindowSize(config Config) (float64, float64) {
+	width := config.Width
+	if width <= 0 {
+		width = 800
+	}
+	height := config.Height
+	if height <= 0 {
+		height = 600
+	}
+	return float64(max(width, config.MinWidth)), float64(max(height, config.MinHeight))
+}
+
+func cocoaWindowStyle(config Config) uint {
+	style := uint(nsWindowStyleTitled | nsWindowStyleClosable | nsWindowStyleMiniaturizable)
+	if config.Resizable == nil || *config.Resizable {
+		style |= nsWindowStyleResizable
+	}
+	return style
+}
+
+func runNativeWindow(app *application) error {
+	if err := loadCocoaFramework(); err != nil {
+		return fmt.Errorf("load Cocoa framework: %w", err)
+	}
+	if err := registerCocoaClasses(); err != nil {
+		return err
+	}
+	pool := newAutoreleasePool()
+	defer pool.Send(selector("drain"))
+
+	host := &nativeWindow{
+		app:           app,
+		started:       time.Now(),
+		timers:        make(map[int]objc.ID),
+		reloadPending: make(chan string, 1),
+		scale:         1,
+	}
+	host.nsApplication = objc.ID(objc.GetClass("NSApplication")).Send(selector("sharedApplication"))
+	host.delegate = objc.ID(objc.GetClass("VueDrawWindowDelegate")).Send(selector("new"))
+	cocoaHosts.Store(host.delegate, host)
+	app.invalidate = host.invalidate
+	app.scheduleFrame = host.scheduleFrame
+	app.cancelFrame = host.cancelFrame
+	app.frameTimestamp = host.frameTimestamp
+	app.native.notify = func() {
+		host.delegate.Send(
+			selector("performSelectorOnMainThread:withObject:waitUntilDone:"),
+			selector("vuedrawNativeResults"), objc.ID(0), false,
+		)
+	}
+	app.native.notify()
+
+	title := app.config.Title
+	if title == "" {
+		title = "VueDraw"
+	}
+	width, height := cocoaInitialWindowSize(app.config)
+	contentRect := nsRect{Size: nsSize{Width: width, Height: height}}
+	host.window = objc.ID(objc.GetClass("NSWindow")).Send(selector("alloc")).Send(
+		selector("initWithContentRect:styleMask:backing:defer:"),
+		contentRect, cocoaWindowStyle(app.config), uint(nsBackingStoreBuffered), false,
+	)
+	if host.window == 0 {
+		return fmt.Errorf("create NSWindow")
+	}
+	host.window.Send(selector("setReleasedWhenClosed:"), false)
+	host.window.Send(selector("setTitle:"), nsString(title))
+	host.window.Send(selector("setAcceptsMouseMovedEvents:"), true)
+	if app.config.MinWidth > 0 || app.config.MinHeight > 0 {
+		host.window.Send(selector("setContentMinSize:"), nsSize{
+			Width: float64(max(0, app.config.MinWidth)), Height: float64(max(0, app.config.MinHeight)),
+		})
+	}
+
+	host.view = objc.ID(objc.GetClass("VueDrawView")).Send(selector("alloc")).Send(selector("initWithFrame:"), contentRect)
+	if host.view == 0 {
+		return fmt.Errorf("create VueDrawView")
+	}
+	cocoaHosts.Store(host.view, host)
+	host.layer = objc.ID(objc.GetClass("CAMetalLayer")).Send(selector("layer"))
+	if host.layer == 0 {
+		return fmt.Errorf("create CAMetalLayer")
+	}
+	host.view.Send(selector("setWantsLayer:"), true)
+	host.view.Send(selector("setLayer:"), host.layer)
+	host.window.Send(selector("setContentView:"), host.view)
+	host.view.Send(selector("release"))
+	host.window.Send(selector("setDelegate:"), host.delegate)
+	host.nsApplication.Send(selector("setDelegate:"), host.delegate)
+	objc.Send[bool](host.nsApplication, selector("setActivationPolicy:"), int(nsApplicationActivationRegular))
+	host.nsApplication.Send(selector("finishLaunching"))
+
+	host.resize(width, height)
+	host.updateBackingScale()
+	host.window.Send(selector("center"))
+	host.window.Send(selector("makeKeyAndOrderFront:"), objc.ID(0))
+	host.window.Send(selector("makeFirstResponder:"), host.view)
+	host.nsApplication.Send(selector("activateIgnoringOtherApps:"), true)
+	if app.config.WatchPath != "" {
+		go watchBundle(app.config.WatchPath, host)
+	}
+
+	host.nsApplication.Send(selector("run"))
+	host.close()
+	for id, timer := range host.timers {
+		timer.Send(selector("invalidate"))
+		delete(host.timers, id)
+	}
+	cocoaHosts.Delete(host.view)
+	cocoaHosts.Delete(host.delegate)
+	host.window.Send(selector("setDelegate:"), objc.ID(0))
+	host.nsApplication.Send(selector("setDelegate:"), objc.ID(0))
+	host.window.Send(selector("release"))
+	host.delegate.Send(selector("release"))
+	return nil
+}
+
+func (host *nativeWindow) close() {
+	if host.closed {
+		return
+	}
+	host.closed = true
+	host.app.cancelAnimationFrames()
+	host.app.nativeUI.Close()
+	if host.gpu != nil {
+		host.gpu.close()
+		host.gpu = nil
+	}
+}
+
+func (host *nativeWindow) fatal(message string, err error) {
+	log.Printf("%s: %v", message, err)
+	host.close()
+	host.nsApplication.Send(selector("terminate:"), objc.ID(0))
+}
+
+func (host *nativeWindow) resize(width, height float64) {
+	if width <= 0 || height <= 0 {
+		return
+	}
+	host.app.renderer.viewport = size{Width: width, Height: height}
+	if host.layer != 0 {
+		host.layer.Send(selector("setDrawableSize:"), nsSize{Width: width * host.scale, Height: height * host.scale})
+	}
+	if host.app.nativeEnabled {
+		if err := host.app.renderNative(); err != nil {
+			log.Printf("resize native UI: %v", err)
+		}
+	} else if host.app.resize != nil {
+		if _, err := host.app.resize(goja.Undefined()); err != nil {
+			host.fatal("resize JavaScript application", err)
+		}
+	}
+	host.invalidate()
+}
+
+func (host *nativeWindow) updateBackingScale() {
+	if host.window == 0 || host.layer == 0 {
+		return
+	}
+	scale := objc.Send[float64](host.window, selector("backingScaleFactor"))
+	if scale <= 0 {
+		scale = 1
+	}
+	host.scale = scale
+	host.layer.Send(selector("setContentsScale:"), scale)
+	viewport := host.app.renderer.viewport
+	host.layer.Send(selector("setDrawableSize:"), nsSize{Width: viewport.Width * scale, Height: viewport.Height * scale})
+	if host.gpu != nil {
+		host.gpu.scale = scale
+	}
+}
+
+func (host *nativeWindow) contentSize() nsSize {
+	if host.view == 0 {
+		return nsSize{}
+	}
+	return objc.Send[nsRect](host.view, selector("bounds")).Size
+}
+
+func (host *nativeWindow) invalidate() {
+	if host.view != 0 && !host.closed {
+		host.present()
+	}
+}
+
+func (host *nativeWindow) present() {
+	if host.closed {
+		return
+	}
+	if host.gpu == nil {
+		gpu, err := newGPUContext(host.layer, host.app.renderer, host.scale)
+		if err != nil {
+			host.fatal("initialize Metal backend", err)
+			return
+		}
+		host.gpu = gpu
+	}
+	frame := host.app.renderer.frame
+	if host.composition != "" && frame.Caret != nil {
+		frame = withComposition(host.app.renderer, host.composition, frame)
+	}
+	if err := host.gpu.render(frame); err != nil {
+		host.fatal("render Metal frame", err)
+	}
+}
+
+func (host *nativeWindow) scheduleFrame(id int) {
+	if host.closed || host.delegate == 0 {
+		return
+	}
+	number := objc.ID(objc.GetClass("NSNumber")).Send(selector("numberWithInt:"), int32(id))
+	timer := objc.ID(objc.GetClass("NSTimer")).Send(
+		selector("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:"),
+		float64(16)/1000, host.delegate, selector("vuedrawAnimationFrame:"), number, false,
+	)
+	host.timers[id] = timer
+}
+
+func (host *nativeWindow) cancelFrame(id int) {
+	if timer := host.timers[id]; timer != 0 {
+		timer.Send(selector("invalidate"))
+		delete(host.timers, id)
+	}
+}
+
+func (host *nativeWindow) frameTimestamp() float64 {
+	return float64(time.Since(host.started).Microseconds()) / 1000
+}
+
+func (host *nativeWindow) requestReload(source string) {
+	select {
+	case host.reloadPending <- source:
+	default:
+	}
+	host.delegate.Send(
+		selector("performSelectorOnMainThread:withObject:waitUntilDone:"),
+		selector("vuedrawReload"), objc.ID(0), false,
+	)
+}
+
+func (host *nativeWindow) pointer(view objc.ID, event objc.ID, eventType string) {
+	location := objc.Send[nsPoint](event, selector("locationInWindow"))
+	point := objc.Send[nsPoint](view, selector("convertPoint:fromView:"), location, objc.ID(0))
+	bounds := objc.Send[nsRect](view, selector("bounds"))
+	x := point.X
+	y := bounds.Size.Height - point.Y
+	target := 0
+	if host.app.nativeEnabled {
+		box := host.app.nativeUI.HitTest(x, y)
+		if box != nil {
+			target = box.Node.ID
+		}
+		host.app.nativeUI.Pointer(box, eventType, x, y)
+	}
+	if _, err := host.app.dispatchPointer(
+		goja.Undefined(), host.app.js.ToValue(eventType), host.app.js.ToValue(x),
+		host.app.js.ToValue(y), host.app.js.ToValue(target),
+	); err != nil {
+		host.fatal("dispatch JavaScript pointer event", err)
+	}
+}
+
+func cocoaScrollDelta(delta float64, precise bool) float64 {
+	if precise {
+		return -delta
+	}
+	return -delta * 32
+}
+
+func (host *nativeWindow) wheel(view objc.ID, event objc.ID) {
+	location := objc.Send[nsPoint](event, selector("locationInWindow"))
+	point := objc.Send[nsPoint](view, selector("convertPoint:fromView:"), location, objc.ID(0))
+	bounds := objc.Send[nsRect](view, selector("bounds"))
+	x := point.X
+	y := bounds.Size.Height - point.Y
+	delta := cocoaScrollDelta(
+		objc.Send[float64](event, selector("scrollingDeltaY")),
+		objc.Send[bool](event, selector("hasPreciseScrollingDeltas")),
+	)
+	target := 0
+	maximum := 0.0
+	current := 0.0
+	if host.app.nativeEnabled {
+		box := host.app.nativeUI.HitTest(x, y)
+		if box != nil {
+			target = box.Node.ID
+			maximum = box.MaxScrollY
+			current = box.ScrollTop
+			host.app.nativeUI.Wheel(box, delta)
+		}
+	}
+	if _, err := host.app.wheel(
+		goja.Undefined(), host.app.js.ToValue(delta), host.app.js.ToValue(x), host.app.js.ToValue(y),
+		host.app.js.ToValue(target), host.app.js.ToValue(maximum), host.app.js.ToValue(current),
+	); err != nil {
+		host.fatal("dispatch JavaScript wheel event", err)
+	}
+}
+
+func cocoaKeyName(keyCode uint16) string {
+	switch keyCode {
+	case 51:
+		return "Backspace"
+	case 48:
+		return "Tab"
+	case 36, 76:
+		return "Enter"
+	case 53:
+		return "Escape"
+	case 35:
+		return "End"
+	case 115:
+		return "Home"
+	case 123:
+		return "ArrowLeft"
+	case 126:
+		return "ArrowUp"
+	case 124:
+		return "ArrowRight"
+	case 125:
+		return "ArrowDown"
+	case 117:
+		return "Delete"
+	default:
+		return ""
+	}
+}
+
+func (host *nativeWindow) keyDown(key string) {
+	if _, err := host.app.keyDown(goja.Undefined(), host.app.js.ToValue(key)); err != nil {
+		host.fatal("dispatch JavaScript key event", err)
+	}
+}
+
+func cocoaDrawRect(self objc.ID, _ objc.SEL, _ nsRect) {
+	if host := cocoaHost(self); host != nil {
+		host.present()
+	}
+}
+
+func cocoaAcceptsFirstResponder(_ objc.ID, _ objc.SEL) bool { return true }
+
+func cocoaMouseDown(self objc.ID, _ objc.SEL, event objc.ID) {
+	if host := cocoaHost(self); host != nil {
+		self.Send(selector("window")).Send(selector("makeFirstResponder:"), self)
+		host.pointer(self, event, "pointerdown")
+	}
+}
+
+func cocoaMouseUp(self objc.ID, _ objc.SEL, event objc.ID) {
+	if host := cocoaHost(self); host != nil {
+		host.pointer(self, event, "pointerup")
+		host.pointer(self, event, "click")
+	}
+}
+
+func cocoaMouseMoved(self objc.ID, _ objc.SEL, event objc.ID) {
+	if host := cocoaHost(self); host != nil {
+		host.pointer(self, event, "pointermove")
+	}
+}
+
+func cocoaScrollWheel(self objc.ID, _ objc.SEL, event objc.ID) {
+	if host := cocoaHost(self); host != nil {
+		host.wheel(self, event)
+	}
+}
+
+func cocoaKeyDown(self objc.ID, _ objc.SEL, event objc.ID) {
+	host := cocoaHost(self)
+	if host == nil {
+		return
+	}
+	key := cocoaKeyName(objc.Send[uint16](event, selector("keyCode")))
+	if host.composition == "" && key != "" {
+		host.keyDown(key)
+		return
+	}
+	array := objc.ID(objc.GetClass("NSArray")).Send(selector("arrayWithObject:"), event)
+	self.Send(selector("interpretKeyEvents:"), array)
+}
+
+func cocoaInsertText(self objc.ID, _ objc.SEL, value objc.ID, _ nsRange) {
+	host := cocoaHost(self)
+	if host == nil {
+		return
+	}
+	host.composition = ""
+	host.markedRange = nsRange{}
+	host.selectedRange = nsRange{}
+	if err := dispatchTextInput(host.app, inputString(value)); err != nil {
+		host.fatal("dispatch JavaScript text input", err)
+	}
+	host.invalidate()
+}
+
+func cocoaSetMarkedText(self objc.ID, _ objc.SEL, value objc.ID, selected nsRange, _ nsRange) {
+	host := cocoaHost(self)
+	if host == nil {
+		return
+	}
+	host.composition = inputString(value)
+	host.markedRange = nsRange{Location: 0, Length: uint(len(utf16.Encode([]rune(host.composition))))}
+	host.selectedRange = selected
+	host.invalidate()
+}
+
+func cocoaUnmarkText(self objc.ID, _ objc.SEL) {
+	if host := cocoaHost(self); host != nil {
+		host.composition = ""
+		host.markedRange = nsRange{}
+		host.invalidate()
+	}
+}
+
+func cocoaHasMarkedText(self objc.ID, _ objc.SEL) bool {
+	host := cocoaHost(self)
+	return host != nil && host.composition != ""
+}
+
+func cocoaMarkedRange(self objc.ID, _ objc.SEL) nsRange {
+	if host := cocoaHost(self); host != nil && host.composition != "" {
+		return host.markedRange
+	}
+	return nsRange{Location: ^uint(0)}
+}
+
+func cocoaSelectedRange(self objc.ID, _ objc.SEL) nsRange {
+	if host := cocoaHost(self); host != nil {
+		return host.selectedRange
+	}
+	return nsRange{}
+}
+
+func cocoaValidAttributes(_ objc.ID, _ objc.SEL) objc.ID {
+	return objc.ID(objc.GetClass("NSArray")).Send(selector("array"))
+}
+
+func cocoaAttributedSubstring(self objc.ID, _ objc.SEL, _ nsRange, _ *nsRange) objc.ID {
+	host := cocoaHost(self)
+	if host == nil || host.composition == "" {
+		return 0
+	}
+	value := objc.ID(objc.GetClass("NSAttributedString")).Send(selector("alloc")).Send(
+		selector("initWithString:"), nsString(host.composition),
+	)
+	return value.Send(selector("autorelease"))
+}
+
+func cocoaCharacterIndex(_ objc.ID, _ objc.SEL, _ nsPoint) uint { return 0 }
+
+func cocoaFirstRect(self objc.ID, _ objc.SEL, _ nsRange, _ *nsRange) nsRect {
+	host := cocoaHost(self)
+	if host == nil || host.app.renderer.frame.Caret == nil {
+		return nsRect{}
+	}
+	caret := host.app.renderer.frame.Caret
+	bounds := objc.Send[nsRect](self, selector("bounds"))
+	rect := nsRect{
+		Origin: nsPoint{X: caret.X, Y: bounds.Size.Height - caret.Y - caret.Height},
+		Size:   nsSize{Width: 1, Height: caret.Height},
+	}
+	windowRect := objc.Send[nsRect](self, selector("convertRect:toView:"), rect, objc.ID(0))
+	return objc.Send[nsRect](self.Send(selector("window")), selector("convertRectToScreen:"), windowRect)
+}
+
+func cocoaDoCommand(_ objc.ID, _ objc.SEL, _ objc.SEL) {}
+
+func cocoaWindowDidResize(self objc.ID, _ objc.SEL, _ objc.ID) {
+	if host := cocoaHost(self); host != nil {
+		content := host.contentSize()
+		host.resize(content.Width, content.Height)
+	}
+}
+
+func cocoaWindowDidChangeBacking(self objc.ID, _ objc.SEL, _ objc.ID) {
+	if host := cocoaHost(self); host != nil {
+		host.updateBackingScale()
+		host.invalidate()
+	}
+}
+
+func cocoaWindowWillClose(self objc.ID, _ objc.SEL, _ objc.ID) {
+	if host := cocoaHost(self); host != nil {
+		host.close()
+	}
+}
+
+func cocoaTerminateAfterLastWindow(_ objc.ID, _ objc.SEL, _ objc.ID) bool { return true }
+
+func cocoaAnimationFrame(self objc.ID, _ objc.SEL, timer objc.ID) {
+	host := cocoaHost(self)
+	if host == nil {
+		return
+	}
+	number := timer.Send(selector("userInfo"))
+	id := int(objc.Send[int32](number, selector("intValue")))
+	delete(host.timers, id)
+	if err := host.app.runAnimationFrame(id); err != nil {
+		host.fatal("dispatch animation frame", err)
+	}
+}
+
+func cocoaNativeResults(self objc.ID, _ objc.SEL) {
+	if host := cocoaHost(self); host != nil && !host.closed {
+		if err := host.app.processNativeResults(); err != nil {
+			log.Printf("process native result: %v", err)
+		}
+	}
+}
+
+func cocoaReload(self objc.ID, _ objc.SEL) {
+	host := cocoaHost(self)
+	if host == nil || host.closed {
+		return
+	}
+	select {
+	case source := <-host.reloadPending:
+		if err := host.app.reloadFromSource(source); err != nil {
+			log.Printf("reload: %v", err)
+		}
+	default:
+	}
+}

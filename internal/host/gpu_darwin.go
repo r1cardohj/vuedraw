@@ -1,0 +1,445 @@
+//go:build darwin
+
+package host
+
+import (
+	"fmt"
+	"image"
+	"math"
+	"structs"
+	"unsafe"
+
+	"github.com/ebitengine/purego"
+	"github.com/ebitengine/purego/objc"
+	"golang.org/x/image/font"
+	"golang.org/x/image/math/fixed"
+)
+
+const (
+	mtlPixelFormatR8Unorm             = 10
+	mtlPixelFormatBGRA8Unorm          = 80
+	mtlPrimitiveTriangle              = 3
+	mtlLoadActionClear                = 2
+	mtlStoreActionStore               = 1
+	mtlBlendFactorSourceAlpha         = 4
+	mtlBlendFactorOneMinusSourceAlpha = 5
+	mtlResourceUsageShaderRead        = 1
+)
+
+type mtlOrigin struct {
+	_ structs.HostLayout
+	X uint
+	Y uint
+	Z uint
+}
+
+type mtlSize struct {
+	_      structs.HostLayout
+	Width  uint
+	Height uint
+	Depth  uint
+}
+
+type mtlRegion struct {
+	_      structs.HostLayout
+	Origin mtlOrigin
+	Size   mtlSize
+}
+
+type mtlScissorRect struct {
+	_      structs.HostLayout
+	X      uint
+	Y      uint
+	Width  uint
+	Height uint
+}
+
+type mtlClearColor struct {
+	_     structs.HostLayout
+	Red   float64
+	Green float64
+	Blue  float64
+	Alpha float64
+}
+
+type metalViewport struct {
+	_      structs.HostLayout
+	Width  float32
+	Height float32
+}
+
+type gpuContext struct {
+	layer        objc.ID
+	device       objc.ID
+	queue        objc.ID
+	library      objc.ID
+	pipeline     objc.ID
+	dummyTexture objc.ID
+	glyphs       *glyphCache
+	renderer     *renderer
+	textures     map[uint32]objc.ID
+	nextTexture  uint32
+	scale        float64
+}
+
+func newGPUContext(layer objc.ID, renderer *renderer, scale float64) (*gpuContext, error) {
+	metal, err := metalFramework()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := purego.Dlopen(
+		"/System/Library/Frameworks/QuartzCore.framework/QuartzCore",
+		purego.RTLD_GLOBAL|purego.RTLD_NOW,
+	); err != nil {
+		return nil, fmt.Errorf("load QuartzCore framework: %w", err)
+	}
+	var createDevice func() objc.ID
+	purego.RegisterLibFunc(&createDevice, metal, "MTLCreateSystemDefaultDevice")
+	device := createDevice()
+	if device == 0 {
+		return nil, fmt.Errorf("MTLCreateSystemDefaultDevice returned no device")
+	}
+	queue := device.Send(selector("newCommandQueue"))
+	if queue == 0 {
+		device.Send(selector("release"))
+		return nil, fmt.Errorf("create Metal command queue")
+	}
+	layer.Send(selector("setDevice:"), device)
+	layer.Send(selector("setPixelFormat:"), uint(mtlPixelFormatBGRA8Unorm))
+	layer.Send(selector("setFramebufferOnly:"), true)
+
+	var compileError objc.ID
+	library := device.Send(
+		selector("newLibraryWithSource:options:error:"), nsString(metalShaderSource), objc.ID(0), &compileError,
+	)
+	if library == 0 {
+		queue.Send(selector("release"))
+		device.Send(selector("release"))
+		return nil, fmt.Errorf("compile Metal shaders: %s", nsErrorString(compileError))
+	}
+	vertexFunction := library.Send(selector("newFunctionWithName:"), nsString("vuedrawVertex"))
+	fragmentFunction := library.Send(selector("newFunctionWithName:"), nsString("vuedrawFragment"))
+	if vertexFunction == 0 || fragmentFunction == 0 {
+		library.Send(selector("release"))
+		queue.Send(selector("release"))
+		device.Send(selector("release"))
+		return nil, fmt.Errorf("load Metal shader functions")
+	}
+	descriptor := objc.ID(objc.GetClass("MTLRenderPipelineDescriptor")).Send(selector("new"))
+	descriptor.Send(selector("setVertexFunction:"), vertexFunction)
+	descriptor.Send(selector("setFragmentFunction:"), fragmentFunction)
+	attachment := descriptor.Send(selector("colorAttachments")).Send(selector("objectAtIndexedSubscript:"), uint(0))
+	attachment.Send(selector("setPixelFormat:"), uint(mtlPixelFormatBGRA8Unorm))
+	attachment.Send(selector("setBlendingEnabled:"), true)
+	attachment.Send(selector("setSourceRGBBlendFactor:"), uint(mtlBlendFactorSourceAlpha))
+	attachment.Send(selector("setDestinationRGBBlendFactor:"), uint(mtlBlendFactorOneMinusSourceAlpha))
+	attachment.Send(selector("setSourceAlphaBlendFactor:"), uint(mtlBlendFactorSourceAlpha))
+	attachment.Send(selector("setDestinationAlphaBlendFactor:"), uint(mtlBlendFactorOneMinusSourceAlpha))
+	pipeline := device.Send(selector("newRenderPipelineStateWithDescriptor:error:"), descriptor, &compileError)
+	descriptor.Send(selector("release"))
+	vertexFunction.Send(selector("release"))
+	fragmentFunction.Send(selector("release"))
+	if pipeline == 0 {
+		library.Send(selector("release"))
+		queue.Send(selector("release"))
+		device.Send(selector("release"))
+		return nil, fmt.Errorf("create Metal render pipeline: %s", nsErrorString(compileError))
+	}
+	gpu := &gpuContext{
+		layer: layer, device: device, queue: queue, library: library, pipeline: pipeline,
+		glyphs: newGlyphCache(), renderer: renderer, textures: make(map[uint32]objc.ID),
+		nextTexture: 1, scale: scale,
+	}
+	gpu.dummyTexture = gpu.newTexture(1, 1)
+	if gpu.dummyTexture == 0 {
+		gpu.close()
+		return nil, fmt.Errorf("create Metal fallback texture")
+	}
+	white := []byte{255}
+	gpu.dummyTexture.Send(
+		selector("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"),
+		mtlRegion{Size: mtlSize{Width: 1, Height: 1, Depth: 1}}, uint(0), unsafe.Pointer(&white[0]), uint(1),
+	)
+	return gpu, nil
+}
+
+func (gpu *gpuContext) newTexture(width, height int) objc.ID {
+	descriptor := objc.ID(objc.GetClass("MTLTextureDescriptor")).Send(
+		selector("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"),
+		uint(mtlPixelFormatR8Unorm), uint(width), uint(height), false,
+	)
+	descriptor.Send(selector("setUsage:"), uint(mtlResourceUsageShaderRead))
+	return gpu.device.Send(selector("newTextureWithDescriptor:"), descriptor)
+}
+
+func (gpu *gpuContext) texture(id uint32) objc.ID {
+	if id == 0 {
+		return gpu.dummyTexture
+	}
+	if texture := gpu.textures[id]; texture != 0 {
+		return texture
+	}
+	return gpu.dummyTexture
+}
+
+func (gpu *gpuContext) render(frame renderFrame) error {
+	width := max(1, int(math.Ceil(frame.Viewport.Width)))
+	height := max(1, int(math.Ceil(frame.Viewport.Height)))
+	for _, command := range frame.Commands {
+		if command.Kind != "text" {
+			continue
+		}
+		for _, char := range command.Text {
+			gpu.ensureGlyph(command, char)
+		}
+	}
+	vertices := make([]gpuVertex, 0, len(frame.Commands)*6)
+	ranges := make([]drawRange, 0, len(frame.Commands))
+	for _, command := range frame.Commands {
+		first := int32(len(vertices))
+		switch command.Kind {
+		case "rect":
+			vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, command.Radius)...)
+			ranges = appendDrawRange(ranges, first, 0, command.Clip)
+		case "text":
+			penX := command.X
+			for _, char := range command.Text {
+				entry := gpu.glyphs.entries[gpu.glyphKeyFor(command, char)]
+				if entry == nil {
+					continue
+				}
+				gpu.glyphs.touch(entry)
+				if !entry.empty {
+					quad := renderCommand{
+						X: penX + entry.offsetX, Y: command.Y + entry.offsetY,
+						Width: float64(entry.region.w) / gpu.scale, Height: float64(entry.region.h) / gpu.scale, Color: command.Color,
+					}
+					u0 := float64(entry.region.x) / atlasSize
+					v0 := float64(entry.region.y) / atlasSize
+					u1 := float64(entry.region.x+entry.region.w) / atlasSize
+					v1 := float64(entry.region.y+entry.region.h) / atlasSize
+					vertices = append(vertices, quadVertices(quad, u0, v0, u1, v1, -1)...)
+					ranges = appendDrawRange(ranges, int32(len(vertices)-6), entry.page.texture, command.Clip)
+				}
+				penX += entry.advance
+			}
+		}
+	}
+
+	drawable := gpu.layer.Send(selector("nextDrawable"))
+	if drawable == 0 {
+		return nil
+	}
+	pass := objc.ID(objc.GetClass("MTLRenderPassDescriptor")).Send(selector("renderPassDescriptor"))
+	attachment := pass.Send(selector("colorAttachments")).Send(selector("objectAtIndexedSubscript:"), uint(0))
+	attachment.Send(selector("setTexture:"), drawable.Send(selector("texture")))
+	attachment.Send(selector("setLoadAction:"), uint(mtlLoadActionClear))
+	attachment.Send(selector("setStoreAction:"), uint(mtlStoreActionStore))
+	attachment.Send(selector("setClearColor:"), mtlClearColor{Red: 243.0 / 255, Green: 244.0 / 255, Blue: 246.0 / 255, Alpha: 1})
+	commandBuffer := gpu.queue.Send(selector("commandBuffer"))
+	if commandBuffer == 0 {
+		return fmt.Errorf("create Metal command buffer")
+	}
+	encoder := commandBuffer.Send(selector("renderCommandEncoderWithDescriptor:"), pass)
+	if encoder == 0 {
+		return fmt.Errorf("create Metal render encoder")
+	}
+	encoder.Send(selector("setRenderPipelineState:"), gpu.pipeline)
+	viewport := metalViewport{Width: float32(width), Height: float32(height)}
+	encoder.Send(
+		selector("setVertexBytes:length:atIndex:"), unsafe.Pointer(&viewport), uint(unsafe.Sizeof(viewport)), uint(1),
+	)
+	var vertexBuffer objc.ID
+	if len(vertices) > 0 {
+		vertexBuffer = gpu.device.Send(
+			selector("newBufferWithBytes:length:options:"), unsafe.Pointer(&vertices[0]),
+			uint(len(vertices)*int(unsafe.Sizeof(gpuVertex{}))), uint(0),
+		)
+		if vertexBuffer == 0 {
+			encoder.Send(selector("endEncoding"))
+			return fmt.Errorf("create Metal vertex buffer")
+		}
+		encoder.Send(selector("setVertexBuffer:offset:atIndex:"), vertexBuffer, uint(0), uint(0))
+		drawableSize := objc.Send[nsSize](gpu.layer, selector("drawableSize"))
+		for _, draw := range ranges {
+			encoder.Send(selector("setFragmentTexture:atIndex:"), gpu.texture(draw.texture), uint(0))
+			encoder.Send(selector("setScissorRect:"), metalScissor(draw.clip, drawableSize, gpu.scale))
+			encoder.Send(
+				selector("drawPrimitives:vertexStart:vertexCount:"),
+				uint(mtlPrimitiveTriangle), uint(draw.first), uint(draw.count),
+			)
+		}
+	}
+	encoder.Send(selector("endEncoding"))
+	commandBuffer.Send(selector("presentDrawable:"), drawable)
+	commandBuffer.Send(selector("commit"))
+	if vertexBuffer != 0 {
+		vertexBuffer.Send(selector("release"))
+	}
+	return nil
+}
+
+func metalScissor(clip *clipRect, drawable nsSize, scale float64) mtlScissorRect {
+	width := max(0.0, drawable.Width)
+	height := max(0.0, drawable.Height)
+	if scale <= 0 {
+		scale = 1
+	}
+	if clip == nil {
+		return mtlScissorRect{Width: uint(width), Height: uint(height)}
+	}
+	x0 := min(width, max(0.0, math.Floor(clip.X*scale)))
+	y0 := min(height, max(0.0, math.Floor(clip.Y*scale)))
+	x1 := min(width, max(x0, math.Ceil((clip.X+clip.Width)*scale)))
+	y1 := min(height, max(y0, math.Ceil((clip.Y+clip.Height)*scale)))
+	return mtlScissorRect{X: uint(x0), Y: uint(y0), Width: uint(x1 - x0), Height: uint(y1 - y0)}
+}
+
+func (gpu *gpuContext) glyphKeyFor(command renderCommand, char rune) glyphKey {
+	return glyphKey{
+		char: char,
+		size: int(math.Round(command.FontSize * 64 * gpu.scale)),
+		face: gpu.renderer.faceForRune(char, command.FontSize*gpu.scale, command.FontWeight),
+	}
+}
+
+func (gpu *gpuContext) ensureGlyph(command renderCommand, char rune) bool {
+	key := gpu.glyphKeyFor(command, char)
+	if entry, ok := gpu.glyphs.entries[key]; ok {
+		gpu.glyphs.touch(entry)
+		return false
+	}
+	face := key.face
+	advance, _ := face.GlyphAdvance(char)
+	metrics := face.Metrics()
+	ascent := metrics.Ascent.Ceil()
+	width := advance.Ceil() + 2*glyphPad
+	height := ascent + metrics.Descent.Ceil() + 2*glyphPad
+	bitmap := image.NewRGBA(image.Rect(0, 0, width, height))
+	drawer := font.Drawer{
+		Dst: bitmap, Src: image.White, Face: face,
+		Dot: fixed.Point26_6{X: glyphPad * 64, Y: fixed.Int26_6((ascent + glyphPad) * 64)},
+	}
+	drawer.DrawString(string(char))
+	alpha := make([]byte, width*height)
+	empty := true
+	for index := range alpha {
+		alpha[index] = bitmap.Pix[index*4+3]
+		if alpha[index] != 0 {
+			empty = false
+		}
+	}
+	page, region, ok := gpu.glyphs.place(width, height)
+	if !ok {
+		return false
+	}
+	if page.texture == 0 {
+		texture := gpu.newTexture(atlasSize, atlasSize)
+		if texture == 0 {
+			return false
+		}
+		page.texture = gpu.nextTexture
+		gpu.nextTexture++
+		gpu.textures[page.texture] = texture
+	}
+	gpu.textures[page.texture].Send(
+		selector("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"),
+		mtlRegion{
+			Origin: mtlOrigin{X: uint(region.x), Y: uint(region.y)},
+			Size:   mtlSize{Width: uint(region.w), Height: uint(region.h), Depth: 1},
+		},
+		uint(0), unsafe.Pointer(&alpha[0]), uint(region.w),
+	)
+	entry := &glyphEntry{
+		page: page, region: region, advance: float64(advance) / 64 / gpu.scale,
+		offsetX: -glyphPad / gpu.scale, offsetY: float64(-(ascent + glyphPad)) / gpu.scale, empty: empty,
+	}
+	gpu.glyphs.entries[key] = entry
+	gpu.glyphs.bytes += width * height
+	gpu.glyphs.touch(entry)
+	for gpu.glyphs.bytes > glyphBudget {
+		victim := gpu.glyphs.evictLRU()
+		if victim == nil {
+			break
+		}
+		if texture := gpu.textures[victim.texture]; texture != 0 {
+			texture.Send(selector("release"))
+			delete(gpu.textures, victim.texture)
+		}
+	}
+	return true
+}
+
+func (gpu *gpuContext) close() {
+	for id, texture := range gpu.textures {
+		texture.Send(selector("release"))
+		delete(gpu.textures, id)
+	}
+	for _, object := range []*objc.ID{&gpu.dummyTexture, &gpu.pipeline, &gpu.library, &gpu.queue, &gpu.device} {
+		if *object != 0 {
+			(*object).Send(selector("release"))
+			*object = 0
+		}
+	}
+}
+
+const metalShaderSource = `
+#include <metal_stdlib>
+using namespace metal;
+
+typedef struct {
+  packed_float2 position;
+  packed_float2 uv;
+  packed_float4 color;
+  packed_float4 rect;
+  float radius;
+} GPUVertex;
+
+typedef struct {
+  float width;
+  float height;
+} Viewport;
+
+struct VertexOutput {
+  float4 position [[position]];
+  float2 localPosition;
+  float2 textureUV;
+  float4 fillColor;
+  float4 rectBounds;
+  float cornerRadius;
+};
+
+vertex VertexOutput vuedrawVertex(
+  uint vertexID [[vertex_id]],
+  const device GPUVertex *vertices [[buffer(0)]],
+  constant Viewport &viewport [[buffer(1)]]
+) {
+  const device GPUVertex &value = vertices[vertexID];
+  float2 normalized = float2(value.position) / float2(viewport.width, viewport.height);
+  VertexOutput output;
+  output.position = float4(normalized.x * 2.0 - 1.0, 1.0 - normalized.y * 2.0, 0.0, 1.0);
+  output.localPosition = float2(value.position);
+  output.textureUV = float2(value.uv);
+  output.fillColor = float4(value.color);
+  output.rectBounds = float4(value.rect);
+  output.cornerRadius = value.radius;
+  return output;
+}
+
+fragment float4 vuedrawFragment(
+  VertexOutput input [[stage_in]],
+  texture2d<float> glyphTexture [[texture(0)]]
+) {
+  if (input.cornerRadius < 0.0) {
+    constexpr sampler glyphSampler(filter::linear, address::clamp_to_edge);
+    float coverage = glyphTexture.sample(glyphSampler, input.textureUV).r;
+    return float4(input.fillColor.rgb, input.fillColor.a * coverage);
+  }
+  float2 center = input.rectBounds.xy + input.rectBounds.zw * 0.5;
+  float radius = min(input.cornerRadius, min(input.rectBounds.z, input.rectBounds.w) * 0.5);
+  float2 q = abs(input.localPosition - center) - (input.rectBounds.zw * 0.5 - float2(radius));
+  float distance = length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+  float alpha = 1.0 - smoothstep(-0.5, 0.5, distance);
+  return float4(input.fillColor.rgb, input.fillColor.a * alpha);
+}
+`

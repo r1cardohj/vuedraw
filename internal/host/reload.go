@@ -1,5 +1,3 @@
-//go:build windows
-
 package host
 
 import (
@@ -10,9 +8,13 @@ import (
 	"time"
 )
 
+type bundleReloadTarget interface {
+	requestReload(string)
+}
+
 // watchBundle polls the bundle file and requests an in-process reload when it changes.
 // Reloads run on the UI thread; the window and GPU state survive.
-func watchBundle(path string, host *nativeWindow) {
+func watchBundle(path string, host bundleReloadTarget) {
 	var lastMod time.Time
 	for {
 		info, err := os.Stat(path)
@@ -86,16 +88,4 @@ func (app *application) reloadFromSource(source string) error {
 	app.layout = fresh.layout
 	app.invalidate()
 	return nil
-}
-
-// requestReload posts a message to wake the UI thread's message loop.
-func (host *nativeWindow) requestReload(source string) {
-	if host.reloadPending == nil {
-		host.reloadPending = make(chan string, 1)
-	}
-	select {
-	case host.reloadPending <- source:
-	default:
-	}
-	postMessageW(host.hwnd, wmAppReload, 0, 0)
 }

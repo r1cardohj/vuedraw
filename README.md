@@ -7,8 +7,9 @@ VueDraw is an experimental desktop UI framework built with Vue SFC, a custom Vue
 
 ## Current status
 
-- Windows prototype using Win32, purego, WGL, and OpenGL 3.3.
-- Linux and macOS currently contain only compilable platform stubs, not working window implementations.
+- Windows backend using Win32, purego, WGL, and OpenGL 3.3.
+- macOS backend using Cocoa and Metal through purego, with Retina rendering and IME composition.
+- Linux currently contains only a compilable platform stub, not a working window implementation.
 - No browser backend or accessibility.
 - APIs and rendering behavior are expected to change frequently.
 
@@ -16,7 +17,7 @@ VueDraw is an experimental desktop UI framework built with Vue SFC, a custom Vue
 
 - Node.js 22 or newer for SFC builds
 - Go 1.26 or newer
-- An OpenGL 3.3 compatible Windows environment
+- Windows with OpenGL 3.3 support, or macOS with a Metal-capable GPU
 
 ## Create an application
 
@@ -70,9 +71,9 @@ npm run dev:todo
 npm run build
 ```
 
-The command builds the application's Go module and produces one standalone `counter.exe` in `apps/counter/dist/desktop`. The default build uses `go:embed` to compile `app.js` into the executable; no adjacent bundle is required.
+The command builds the application's Go module and produces one standalone `counter.exe` (Windows) or `counter` (macOS) in `apps/counter/dist/desktop`. The default build uses `go:embed` to compile `app.js` into the executable; no adjacent bundle is required.
 
-Use `vuedraw build --split` to produce `counter.exe` plus an adjacent `app.js` instead. Development builds also keep `app.js` external for inspection and HMR. The optional `-app` flag can override the default bundle path. `--single` remains accepted as an explicit alias for the default behavior.
+Use `vuedraw build --split` to produce the executable plus an adjacent `app.js` instead. Development builds also keep `app.js` external for inspection and HMR. The optional `-app` flag can override the default bundle path. `--single` remains accepted as an explicit alias for the default behavior.
 
 When `--host` supplies a precompiled host, a standalone build cannot use `go:embed`; that path retains the appended-bundle format. Use `--host ... --split` for a precompiled host with an external bundle.
 
@@ -97,11 +98,11 @@ Vue updates are serialized into a declaration tree with stable node IDs. `intern
 - Promise-based native invocation with UI-thread result delivery
 - Async file and HTTP APIs through `@vuedraw/native`
 - Development-only component HMR through Vue's HMR runtime
-- Custom OpenGL shaders for rectangles and rounded rectangles
-- CPU-rasterized glyph images rendered as cached GPU textures
+- Custom OpenGL and Metal shaders for rectangles and rounded rectangles
+- CPU-rasterized glyph images rendered as cached GPU textures, with Retina-scale rasterization on macOS
 - System font fallback for CJK and other glyphs missing from the embedded fonts
-- IME composition input on Windows (committed text via IMM32)
-- Win32 pointer and mouse-wheel events, animation-frame scheduling, keyboard input, focus, resizing, minimum window sizes, and on-demand redraws
+- IME composition input through IMM32 on Windows and `NSTextInputClient` on macOS
+- Native pointer and wheel events, animation-frame scheduling, keyboard input, focus, resizing, minimum window sizes, and on-demand redraws on both platforms
 - Zero CGo and no third-party windowing or graphics engine
 
 ## Checks
@@ -157,7 +158,7 @@ apps/counter/                Counter Vue SFC example
 apps/todo/                   Todo input and list example
 vuedraw.go, bundle.go        Public Go library: NewApp/Run and bundle loading
 internal/ui/                 Platform-independent Go layout, scrolling, and display lists
-internal/host/               goja and the custom Windows backend
+internal/host/               goja and the custom Windows/macOS backends
 cmd/vuedraw-host/            Generic host entry point
 native/                      Public Go command registry
 scripts/                     Desktop smoke checks

@@ -1,6 +1,7 @@
 package host
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -50,8 +51,9 @@ func TestNativeInvokeResolvesPromise(t *testing.T) {
 	if err := app.processNativeResults(); err != nil {
 		t.Fatal(err)
 	}
-	if got := app.js.Get("nativeResult").String(); !strings.Contains(got, `"platform":"windows"`) {
-		t.Fatalf("native result = %q, want Windows platform", got)
+	wantPlatform := `"platform":"` + runtime.GOOS + `"`
+	if got := app.js.Get("nativeResult").String(); !strings.Contains(got, wantPlatform) {
+		t.Fatalf("native result = %q, want platform %s", got, runtime.GOOS)
 	}
 	if got := app.js.Get("nativeError").String(); got != "" {
 		t.Fatalf("unexpected native error: %q", got)

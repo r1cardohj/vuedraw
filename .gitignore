@@ -8,3 +8,4 @@ desktop/desktop
 desktop/desktop.exe
 desktop/bundle_embed.go
 desktop/generated/
+.DS_Store

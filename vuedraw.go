@@ -1,6 +1,6 @@
 // Package vuedraw runs Vue application bundles in a native window rendered
-// with OpenGL. Only Windows is currently supported; other platforms return
-// an error from App.Run.
+// with OpenGL on Windows or Metal on macOS. Other platforms return an error
+// from App.Run.
 package vuedraw
 
 import (

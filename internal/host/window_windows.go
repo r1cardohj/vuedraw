@@ -603,7 +603,7 @@ func (host *nativeWindow) present(_ uintptr) {
 		host.gpu = gpu
 	}
 	if host.composition != "" && host.app.renderer.frame.Caret != nil {
-		if err := host.gpu.render(host.withComposition(host.app.renderer.frame)); err != nil {
+		if err := host.gpu.render(withComposition(host.app.renderer, host.composition, host.app.renderer.frame)); err != nil {
 			log.Printf("render GPU frame: %v", err)
 			postQuitMessage(1)
 		}
@@ -615,27 +615,20 @@ func (host *nativeWindow) present(_ uintptr) {
 	}
 }
 
-func (host *nativeWindow) withComposition(frame renderFrame) renderFrame {
-	caret := frame.Caret
-	fontSize := caret.FontSize
-	if fontSize <= 0 {
-		fontSize = 16
-	}
-	runs := host.app.renderer.textRuns(host.composition, fontSize, 400)
-	width, _, _ := measureRuns(runs)
-	compositionWidth := float64(width) / 64
-	augmented := frame
-	augmented.Commands = append(append([]renderCommand{}, frame.Commands...),
-		renderCommand{Kind: "rect", X: caret.X, Y: caret.Y, Width: compositionWidth, Height: caret.Height, Color: "#ffffff"},
-		renderCommand{Kind: "text", Text: host.composition, X: caret.X, Y: caret.Y + fontSize, Color: "#111827", FontSize: fontSize, FontWeight: 400},
-		renderCommand{Kind: "rect", X: caret.X, Y: caret.Y + caret.Height, Width: compositionWidth, Height: 1, Color: "#111827"},
-	)
-	return augmented
-}
-
 func (host *nativeWindow) invalidate() {
 	if host.hwnd != 0 {
 		invalidateRect(host.hwnd, 0, 0)
 		updateWindow(host.hwnd)
 	}
+}
+
+func (host *nativeWindow) requestReload(source string) {
+	if host.reloadPending == nil {
+		host.reloadPending = make(chan string, 1)
+	}
+	select {
+	case host.reloadPending <- source:
+	default:
+	}
+	postMessageW(host.hwnd, wmAppReload, 0, 0)
 }
