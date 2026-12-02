@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { dispatchPointer } from '../src/events'
+import { dispatchPointer, dispatchWheel } from '../src/events'
 import { createFrame } from '../src/layout'
 import { element, TestHost, text } from './helpers'
 
@@ -75,5 +75,69 @@ describe('dispatchPointer', () => {
 
     expect(first).toHaveBeenCalledOnce()
     expect(second).toHaveBeenCalledOnce()
+  })
+})
+
+describe('scroll hit testing', () => {
+  it('uses a wider pointer target than the visual scrollbar', () => {
+    const pointerDown = vi.fn()
+    const scroll = element('scrollview', {
+      style: { width: 100, height: 50 },
+      onPointerdown: pointerDown,
+    }, Array.from({ length: 3 }, () => element('view', { style: { height: 30 } })))
+    const frame = createFrame(element('root', {}, [scroll]), new TestHost())
+
+    dispatchPointer(frame, { type: 'pointerdown', x: 85, y: 10 })
+
+    expect(pointerDown).toHaveBeenCalledOnce()
+    expect(pointerDown.mock.calls[0]?.[0].scrollbar).toMatchObject({ thumb: true })
+  })
+
+  it('ignores clipped content and targets the visible scrolled child', () => {
+    const first = vi.fn()
+    const second = vi.fn()
+    const third = vi.fn()
+    const scroll = element('scrollview', {
+      style: { width: 100, height: 40 },
+      scrollTop: 40,
+    }, [
+      element('button', { style: { height: 30 }, onClick: first }),
+      element('button', { style: { height: 30 }, onClick: second }),
+      element('button', { style: { height: 30 }, onClick: third }),
+    ])
+    const frame = createFrame(element('root', {}, [scroll]), new TestHost())
+
+    dispatchPointer(frame, { type: 'click', x: 10, y: 10 })
+    dispatchPointer(frame, { type: 'click', x: 10, y: 45 })
+
+    expect(first).not.toHaveBeenCalled()
+    expect(second).toHaveBeenCalledOnce()
+    expect(third).not.toHaveBeenCalled()
+  })
+})
+
+describe('dispatchWheel', () => {
+  it('bubbles to a scrollable ancestor with its current scroll metrics', () => {
+    const wheel = vi.fn()
+    const children = Array.from({ length: 3 }, () => element('view', {
+      style: { width: 100, height: 30, flexShrink: 0 },
+    }))
+    const scroll = element('scrollview', {
+      style: { width: 100, height: 50 },
+      scrollTop: 20,
+      onWheel: wheel,
+    }, children)
+    const frame = createFrame(element('root', {}, [scroll]), new TestHost())
+
+    dispatchWheel(frame, { type: 'wheel', x: 10, y: 10, deltaY: 120 })
+
+    expect(wheel).toHaveBeenCalledWith({
+      type: 'wheel',
+      x: 10,
+      y: 10,
+      deltaY: 120,
+      scrollTop: 20,
+      maxScrollY: 40,
+    })
   })
 })

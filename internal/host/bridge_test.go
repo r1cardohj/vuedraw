@@ -38,6 +38,9 @@ globalThis.__vuedrawDesktop = {
       }]
     }));
   },
+  wheel(deltaY, x, y) {
+    globalThis.lastWheel = [deltaY, x, y];
+  },
   keyDown(key) {
     globalThis.lastKey = key;
   },
@@ -73,6 +76,13 @@ globalThis.__vuedrawDesktop = {
 		t.Fatalf("unexpected rendered commands: %+v", app.renderer.frame.Commands)
 	}
 
+	if _, err := app.wheel(goja.Undefined(), app.js.ToValue(120), app.js.ToValue(12), app.js.ToValue(34)); err != nil {
+		t.Fatalf("wheel: %v", err)
+	}
+	if got := app.js.Get("lastWheel").String(); got != "120,12,34" {
+		t.Fatalf("wheel callback received %q, want 120,12,34", got)
+	}
+
 	if _, err := app.keyDown(goja.Undefined(), app.js.ToValue("Enter")); err != nil {
 		t.Fatalf("keyDown: %v", err)
 	}
@@ -94,28 +104,77 @@ globalThis.__vuedrawDesktop = {
 	}
 }
 
-func TestConfigureWindow(t *testing.T) {
-	app := &application{}
-	if err := app.configureWindow(`{"title":"Todo","width":960,"height":640}`); err != nil {
+func TestAnimationFrames(t *testing.T) {
+	app, err := newApplicationFromSource("app.js", `
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
+};
+`)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if app.config.Title != "Todo" || app.config.Width != 960 || app.config.Height != 640 {
+	scheduled := 0
+	cancelled := 0
+	app.scheduleFrame = func(id int) { scheduled = id }
+	app.cancelFrame = func(id int) { cancelled = id }
+	app.frameTimestamp = func() float64 { return 16 }
+	if _, err := app.js.RunScript("app.js", `
+globalThis.frameTimestamp = -1;
+globalThis.frameID = globalThis.__vuedrawNative.requestAnimationFrame(timestamp => {
+  globalThis.frameTimestamp = timestamp;
+  globalThis.nextFrameID = globalThis.__vuedrawNative.requestAnimationFrame(() => {});
+});
+`); err != nil {
+		t.Fatal(err)
+	}
+	if scheduled != 1 {
+		t.Fatalf("scheduled frame = %d, want 1", scheduled)
+	}
+	if err := app.runAnimationFrame(1); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.js.Get("frameTimestamp").ToFloat(); got != 16 {
+		t.Fatalf("frame timestamp = %v, want 16", got)
+	}
+	if scheduled != 2 || len(app.animationFrames) != 1 {
+		t.Fatalf("callback did not schedule the next frame: scheduled=%d frames=%d", scheduled, len(app.animationFrames))
+	}
+	app.cancelAnimationFrame(2)
+	if cancelled != 2 || len(app.animationFrames) != 0 {
+		t.Fatalf("cancelled frame = %d, remaining frames = %d", cancelled, len(app.animationFrames))
+	}
+	if err := app.runAnimationFrame(2); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConfigureWindow(t *testing.T) {
+	app := &application{}
+	if err := app.configureWindow(`{"title":"Todo","width":960,"height":640,"minWidth":480,"minHeight":360,"resizable":false}`); err != nil {
+		t.Fatal(err)
+	}
+	if app.config.Title != "Todo" || app.config.Width != 960 || app.config.Height != 640 ||
+		app.config.MinWidth != 480 || app.config.MinHeight != 360 ||
+		app.config.Resizable == nil || *app.config.Resizable {
 		t.Fatalf("unexpected window config: %+v", app.config)
 	}
 }
 
 func TestConfigureWindowPreservesGoOptions(t *testing.T) {
-	app := &application{config: Config{Title: "Go title", Width: 700}}
-	if err := app.configureWindow(`{"title":"JSON title","width":960,"height":640}`); err != nil {
+	resizable := true
+	app := &application{config: Config{Title: "Go title", Width: 700, MinWidth: 500, Resizable: &resizable}}
+	if err := app.configureWindow(`{"title":"JSON title","width":960,"height":640,"minWidth":480,"minHeight":360,"resizable":false}`); err != nil {
 		t.Fatal(err)
 	}
-	if app.config.Title != "Go title" || app.config.Width != 700 || app.config.Height != 640 {
+	if app.config.Title != "Go title" || app.config.Width != 700 || app.config.Height != 640 ||
+		app.config.MinWidth != 500 || app.config.MinHeight != 360 ||
+		app.config.Resizable == nil || !*app.config.Resizable {
 		t.Fatalf("unexpected window config: %+v", app.config)
 	}
 }
 
 func TestConfigureWindowRejectsInvalidConfiguration(t *testing.T) {
-	for _, source := range []string{`{`, `{"width":0}`, `{"height":-1}`} {
+	for _, source := range []string{`{`, `{"width":0}`, `{"height":-1}`, `{"minWidth":0}`, `{"minHeight":-1}`} {
 		app := &application{}
 		if err := app.configureWindow(source); err == nil {
 			t.Fatalf("configureWindow(%q) succeeded, want an error", source)
@@ -138,9 +197,10 @@ func TestApplicationValidatesDesktopCallbacks(t *testing.T) {
 	}{
 		{name: "missing global", source: "", wantErr: "missing desktop global"},
 		{name: "missing pointer", source: "globalThis.__vuedrawDesktop = {};", wantErr: "missing desktop pointer dispatcher"},
-		{name: "missing key", source: "globalThis.__vuedrawDesktop = { dispatchPointer() {} };", wantErr: "missing desktop key handler"},
-		{name: "missing text input", source: "globalThis.__vuedrawDesktop = { dispatchPointer() {}, keyDown() {} };", wantErr: "missing desktop text input handler"},
-		{name: "missing resize", source: "globalThis.__vuedrawDesktop = { dispatchPointer() {}, keyDown() {}, textInput() {} };", wantErr: "missing desktop resize handler"},
+		{name: "missing wheel", source: "globalThis.__vuedrawDesktop = { dispatchPointer() {} };", wantErr: "missing desktop wheel handler"},
+		{name: "missing key", source: "globalThis.__vuedrawDesktop = { dispatchPointer() {}, wheel() {} };", wantErr: "missing desktop key handler"},
+		{name: "missing text input", source: "globalThis.__vuedrawDesktop = { dispatchPointer() {}, wheel() {}, keyDown() {} };", wantErr: "missing desktop text input handler"},
+		{name: "missing resize", source: "globalThis.__vuedrawDesktop = { dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {} };", wantErr: "missing desktop resize handler"},
 	}
 
 	for _, test := range tests {

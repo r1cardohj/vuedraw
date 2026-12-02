@@ -5,6 +5,10 @@ export { registerStyles } from './styles'
 export type {
   HostElement,
   HostPointerEvent,
+  HostWheelEvent,
+  LayoutEvent,
+  PointerEvent,
+  WheelEvent,
   RenderFrame,
   RenderHost,
   Style,

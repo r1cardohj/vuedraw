@@ -4,6 +4,7 @@ import type {
   HostNode,
   HostPointerEvent,
   HostText,
+  HostWheelEvent,
   RenderFrame,
   RenderHost,
   Size,
@@ -34,7 +35,9 @@ export function text(value: string): HostText {
 export class TestHost implements RenderHost {
   viewport: Size = { width: 320, height: 200 }
   frames: RenderFrame[] = []
+  measureTextCalls = 0
   private pointerHandler: ((event: HostPointerEvent) => void) | null = null
+  private wheelHandler: ((event: HostWheelEvent) => void) | null = null
   private keyHandler: ((event: HostKeyEvent) => void) | null = null
   private textInputHandler: ((text: string) => void) | null = null
   private resizeHandler: (() => void) | null = null
@@ -44,6 +47,7 @@ export class TestHost implements RenderHost {
   }
 
   measureText(value: string, style: Style): TextMetrics {
+    this.measureTextCalls += 1
     const fontSize = style.fontSize ?? 16
     return { width: value.length * fontSize / 2, height: fontSize * 1.2 }
   }
@@ -54,6 +58,10 @@ export class TestHost implements RenderHost {
 
   setPointerHandler(handler: (event: HostPointerEvent) => void): void {
     this.pointerHandler = handler
+  }
+
+  setWheelHandler(handler: (event: HostWheelEvent) => void): void {
+    this.wheelHandler = handler
   }
 
   setKeyHandler(handler: (event: HostKeyEvent) => void): void {
@@ -76,6 +84,10 @@ export class TestHost implements RenderHost {
     this.pointer('pointerdown', x, y)
     this.pointer('pointerup', x, y)
     this.pointer('click', x, y)
+  }
+
+  wheel(deltaY: number, x: number, y: number): void {
+    this.wheelHandler?.({ type: 'wheel', deltaY, x, y })
   }
 
   keyDown(key: string): void {

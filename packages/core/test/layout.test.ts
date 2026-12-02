@@ -92,6 +92,19 @@ describe('createFrame', () => {
     ])
   })
 
+  it('caches repeated text measurements per render host', () => {
+    const host = new TestHost()
+    const root = element('root', {}, [element('text', {}, [text('Cached')])])
+    createFrame(root, host)
+    const initialCalls = host.measureTextCalls
+    createFrame(root, host)
+    expect(host.measureTextCalls).toBe(initialCalls)
+
+    const otherHost = new TestHost()
+    createFrame(root, otherHost)
+    expect(otherHost.measureTextCalls).toBe(1)
+  })
+
   it('resolves registered classes before inline styles', () => {
     const unregister = registerStyles('layout-test', {
       title: { color: '#111111', fontSize: 20 },
@@ -149,6 +162,50 @@ describe('flex shrink', () => {
     expect(inputBox?.width).toBeLessThanOrEqual(500 - 60 - 8)
     expect(buttonBox?.width).toBeGreaterThan(50)
     expect((inputBox?.x ?? 0) + (inputBox?.width ?? 0)).toBeLessThanOrEqual(buttonBox?.x ?? 0)
+  })
+})
+
+describe('scroll containers', () => {
+  it('preserves content height, clamps scrollTop, clips children, and draws a scrollbar', () => {
+    const children = Array.from({ length: 3 }, (_, index) => element('view', {
+      style: { width: 100, height: 30, backgroundColor: `color-${index}` },
+    }))
+    const scroll = element('scrollview', {
+      style: { width: 100, height: 50 },
+      scrollTop: 100,
+    }, children)
+    const frame = createFrame(element('root', {}, [scroll]), new TestHost())
+    const box = frame.boxes[0]
+
+    expect(box).toMatchObject({ scrollTop: 40, maxScrollY: 40 })
+    expect(box?.children.map((child) => ({ y: child.y, height: child.height }))).toEqual([
+      { y: -40, height: 30 },
+      { y: -10, height: 30 },
+      { y: 20, height: 30 },
+    ])
+    expect(frame.commands[0]?.clip).toEqual({ x: 0, y: 0, width: 100, height: 20 })
+    expect(frame.commands.at(-1)).toMatchObject({
+      kind: 'rect',
+      x: 94,
+      y: 50 - Math.max(20, 50 * 50 / 90),
+      width: 6,
+      color: '#94a3b8',
+    })
+  })
+
+  it('combines clipping rectangles for nested scroll containers', () => {
+    const content = element('view', {
+      style: { width: 100, height: 80, backgroundColor: '#ffffff' },
+    })
+    const inner = element('scrollview', {
+      style: { width: 100, height: 30 },
+    }, [content])
+    const outer = element('scrollview', {
+      style: { width: 100, height: 20 },
+    }, [inner])
+    const frame = createFrame(element('root', {}, [outer]), new TestHost())
+
+    expect(frame.commands[0]?.clip).toEqual({ x: 0, y: 0, width: 100, height: 20 })
   })
 })
 

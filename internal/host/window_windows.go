@@ -7,6 +7,7 @@ import (
 	"image"
 	"log"
 	"syscall"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 
@@ -17,11 +18,13 @@ import (
 const (
 	wmDestroy                  = 0x0002
 	wmSize                     = 0x0005
+	wmGetMinMaxInfo            = 0x0024
 	wmPaint                    = 0x000f
 	wmClose                    = 0x0010
 	wmEraseBkgnd               = 0x0014
 	wmKeyDown                  = 0x0100
 	wmChar                     = 0x0102
+	wmTimer                    = 0x0113
 	wmIMEComposition           = 0x010f
 	wmIMEStartComposition      = 0x010d
 	wmIMEEndComposition        = 0x010e
@@ -36,6 +39,7 @@ const (
 	wmMouseMove                = 0x0200
 	wmLButtonDown              = 0x0201
 	wmLButtonUp                = 0x0202
+	wmMouseWheel               = 0x020a
 	wsCaption                  = 0x00c00000
 	wsSysMenu                  = 0x00080000
 	wsThickFrame               = 0x00040000
@@ -59,6 +63,11 @@ var (
 	destroyWindow            func(uintptr) int32
 	postQuitMessage          func(int32)
 	postMessageW             func(uintptr, uintptr, uintptr, uintptr) int32
+	setCapture               func(uintptr) uintptr
+	releaseCapture           func() int32
+	setTimer                 func(uintptr, uintptr, uint32, uintptr) uintptr
+	killTimer                func(uintptr, uintptr) int32
+	screenToClient           func(uintptr, *nativePoint) int32
 	invalidateRect           func(uintptr, uintptr, int32) int32
 	beginPaint               func(uintptr, *nativePaint) uintptr
 	endPaint                 func(uintptr, *nativePaint) int32
@@ -85,6 +94,14 @@ type nativeRect struct {
 type nativePoint struct {
 	X int32
 	Y int32
+}
+
+type nativeMinMaxInfo struct {
+	Reserved     nativePoint
+	MaxSize      nativePoint
+	MaxPosition  nativePoint
+	MinTrackSize nativePoint
+	MaxTrackSize nativePoint
 }
 
 type compositionForm struct {
@@ -140,13 +157,46 @@ type nativeWindow struct {
 	gpu           *gpuContext
 	composition   string
 	reloadPending chan string
+	started       time.Time
 }
 
 var _ platformWindow = (*nativeWindow)(nil)
 
+func initialWindowSize(config Config) (int32, int32) {
+	width := config.Width
+	if width <= 0 {
+		width = 800
+	}
+	height := config.Height
+	if height <= 0 {
+		height = 600
+	}
+	return int32(max(width, config.MinWidth)), int32(max(height, config.MinHeight))
+}
+
+func nativeWindowStyle(config Config) uint32 {
+	style := uint32(wsCaption | wsSysMenu | wsMinimizeBox | wsVisible)
+	if config.Resizable == nil || *config.Resizable {
+		style |= wsThickFrame | wsMaximizeBox
+	}
+	return style
+}
+
+func applyMinimumWindowSize(info *nativeMinMaxInfo, config Config) {
+	if config.MinWidth > 0 {
+		info.MinTrackSize.X = int32(config.MinWidth)
+	}
+	if config.MinHeight > 0 {
+		info.MinTrackSize.Y = int32(config.MinHeight)
+	}
+}
+
 func runNativeWindow(app *application) error {
-	host := &nativeWindow{app: app}
+	host := &nativeWindow{app: app, started: time.Now()}
 	app.invalidate = host.invalidate
+	app.scheduleFrame = host.scheduleFrame
+	app.cancelFrame = host.cancelFrame
+	app.frameTimestamp = host.frameTimestamp
 	app.native.notify = func() {
 		if host.hwnd != 0 {
 			postMessageW(host.hwnd, wmAppNativeResult, 0, 0)
@@ -189,6 +239,11 @@ func registerNativeFunctions() error {
 		{"user32", &destroyWindow, "DestroyWindow"},
 		{"user32", &postQuitMessage, "PostQuitMessage"},
 		{"user32", &postMessageW, "PostMessageW"},
+		{"user32", &setCapture, "SetCapture"},
+		{"user32", &releaseCapture, "ReleaseCapture"},
+		{"user32", &setTimer, "SetTimer"},
+		{"user32", &killTimer, "KillTimer"},
+		{"user32", &screenToClient, "ScreenToClient"},
 		{"user32", &invalidateRect, "InvalidateRect"},
 		{"user32", &beginPaint, "BeginPaint"},
 		{"user32", &endPaint, "EndPaint"},
@@ -220,14 +275,7 @@ func (host *nativeWindow) run() error {
 		windowTitle = "VueDraw"
 	}
 	title, _ := syscall.UTF16PtrFromString(windowTitle)
-	width := int32(host.app.config.Width)
-	if width <= 0 {
-		width = 800
-	}
-	height := int32(host.app.config.Height)
-	if height <= 0 {
-		height = 600
-	}
+	width, height := initialWindowSize(host.app.config)
 	instance := getModuleHandleW(nil)
 	cursor := loadCursorW(0, 32512)
 	class := nativeWindowClass{
@@ -246,7 +294,7 @@ func (host *nativeWindow) run() error {
 		0,
 		className,
 		title,
-		wsCaption|wsSysMenu|wsThickFrame|wsMinimizeBox|wsMaximizeBox|wsVisible,
+		nativeWindowStyle(host.app.config),
 		-2147483648,
 		0,
 		width,
@@ -325,8 +373,38 @@ func (host *nativeWindow) pointer(eventType string, lParam uintptr) {
 	}
 }
 
+func (host *nativeWindow) scheduleFrame(id int) {
+	setTimer(host.hwnd, uintptr(id), 16, 0)
+}
+
+func (host *nativeWindow) cancelFrame(id int) {
+	killTimer(host.hwnd, uintptr(id))
+}
+
+func (host *nativeWindow) frameTimestamp() float64 {
+	return float64(time.Since(host.started).Microseconds()) / 1000
+}
+
+func wheelDelta(wParam uintptr) int {
+	return -int(int16((wParam >> 16) & 0xffff))
+}
+
+func (host *nativeWindow) wheel(hwnd uintptr, wParam, lParam uintptr) {
+	point := nativePoint{X: int32(int16(lParam & 0xffff)), Y: int32(int16((lParam >> 16) & 0xffff))}
+	screenToClient(hwnd, &point)
+	if _, err := host.app.wheel(goja.Undefined(), host.app.js.ToValue(wheelDelta(wParam)), host.app.js.ToValue(point.X), host.app.js.ToValue(point.Y)); err != nil {
+		log.Printf("dispatch JavaScript wheel event: %v", err)
+		postQuitMessage(1)
+	}
+}
+
 func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lParam uintptr) uintptr {
 	switch message {
+	case wmGetMinMaxInfo:
+		// WM_GETMINMAXINFO supplies lParam as a MINMAXINFO pointer.
+		info := (*nativeMinMaxInfo)(unsafe.Add(unsafe.Pointer(nil), lParam))
+		applyMinimumWindowSize(info, host.app.config)
+		return 0
 	case wmSize:
 		width := int(lParam & 0xffff)
 		height := int((lParam >> 16) & 0xffff)
@@ -344,11 +422,23 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		host.pointer("pointermove", lParam)
 		return 0
 	case wmLButtonDown:
+		setCapture(hwnd)
 		host.pointer("pointerdown", lParam)
 		return 0
 	case wmLButtonUp:
 		host.pointer("pointerup", lParam)
 		host.pointer("click", lParam)
+		releaseCapture()
+		return 0
+	case wmMouseWheel:
+		host.wheel(hwnd, wParam, lParam)
+		return 0
+	case wmTimer:
+		killTimer(hwnd, wParam)
+		if err := host.app.runAnimationFrame(int(wParam)); err != nil {
+			log.Printf("dispatch animation frame: %v", err)
+			postQuitMessage(1)
+		}
 		return 0
 	case wmKeyDown:
 		if key := virtualKeyName(wParam); key != "" {
@@ -412,6 +502,7 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		}
 		return 0
 	case wmDestroy:
+		host.app.cancelAnimationFrames()
 		if host.gpu != nil {
 			host.gpu.close()
 		}
@@ -517,5 +608,6 @@ func (host *nativeWindow) withComposition(frame renderFrame) renderFrame {
 func (host *nativeWindow) invalidate() {
 	if host.hwnd != 0 {
 		invalidateRect(host.hwnd, 0, 0)
+		updateWindow(host.hwnd)
 	}
 }

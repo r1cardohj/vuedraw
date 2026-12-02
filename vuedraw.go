@@ -20,6 +20,13 @@ type Options struct {
 	// values use the application bundle's configuration, then default to 800x600.
 	Width  int
 	Height int
+	// MinWidth and MinHeight constrain interactive resizing in pixels.
+	// Non-positive values leave the corresponding dimension unconstrained.
+	MinWidth  int
+	MinHeight int
+	// Resizable controls whether the window can be resized or maximized.
+	// Nil uses the application bundle's configuration, then defaults to true.
+	Resizable *bool
 	// Bundle selects the application JavaScript source.
 	// The zero value prefers a bundle appended to the executable,
 	// then an app.js file next to the executable.
@@ -52,6 +59,9 @@ func NewApp(options Options) (*App, error) {
 		Title:     options.Title,
 		Width:     options.Width,
 		Height:    options.Height,
+		MinWidth:  options.MinWidth,
+		MinHeight: options.MinHeight,
+		Resizable: options.Resizable,
 		Commands:  options.Commands,
 		WatchPath: watchPath,
 	})

@@ -1,7 +1,7 @@
 <template>
   <View class="container">
     <Text class="title">VueDraw Todo</Text>
-    <Text class="summary">{{ remaining }} tasks remaining what</Text>
+    <Text class="summary">{{ remaining }} tasks remaining</Text>
     <View class="editor">
       <Input
         v-model="draft"
@@ -11,16 +11,20 @@
       />
       <Button class="add" @click="addTodo">Add</Button>
     </View>
-    <View class="list">
-      <Text v-if="todos.length === 0" class="empty">No tasks yet</Text>
-      <View v-for="todo in todos" :key="todo.id" class="todo-row">
-        <Button class="toggle" @click="todo.done = !todo.done">
-          {{ todo.done ? '[x]' : '[ ]' }}
-        </Button>
-        <Text :class="todo.done ? 'todo-text done' : 'todo-text'">{{ todo.text }}</Text>
-        <Button class="delete" @click="removeTodo(todo.id)">Delete</Button>
-      </View>
-    </View>
+    <VirtualList class="list" :items="todos" :item-height="68" :item-key="todoKey">
+      <template #default="{ item: todo }">
+        <View class="todo-row">
+          <Button class="toggle" @click="todo.done = !todo.done">
+            {{ todo.done ? '[x]' : '[ ]' }}
+          </Button>
+          <Text :class="todo.done ? 'todo-text done' : 'todo-text'">{{ todo.text }}</Text>
+          <Button class="delete" @click="removeTodo(todo.id)">Delete</Button>
+        </View>
+      </template>
+      <template #empty>
+        <Text class="empty">No tasks yet</Text>
+      </template>
+    </VirtualList>
   </View>
 </template>
 
@@ -49,6 +53,10 @@ function addTodo(): void {
   draft.value = ''
 }
 
+function todoKey(todo: Todo): number {
+  return todo.id
+}
+
 function removeTodo(id: number): void {
   todos.value = todos.value.filter((todo) => todo.id !== id)
 }
@@ -66,18 +74,21 @@ function removeTodo(id: number): void {
 }
 
 .title {
+  flex-shrink: 0;
   color: #111827;
   font-size: 28px;
   font-weight: 600;
 }
 
 .summary {
+  flex-shrink: 0;
   color: #6b7280;
   font-size: 16px;
 }
 
 .editor {
   width: 500px;
+  flex-shrink: 0;
   flex-direction: row;
   gap: 8px;
 }
@@ -94,8 +105,8 @@ function removeTodo(id: number): void {
 
 .list {
   width: 500px;
+  flex-grow: 1;
   flex-direction: column;
-  gap: 8px;
 }
 
 .empty {

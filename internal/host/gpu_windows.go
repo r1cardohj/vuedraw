@@ -52,7 +52,6 @@ var (
 	wglGetProcAddress          func(*byte) uintptr
 	wglCreateContextAttribsARB func(uintptr, uintptr, *int32) uintptr
 	wglSwapIntervalEXT         func(int32) bool
-	glFinish                   func()
 	glScissor                  func(int32, int32, int32, int32)
 	glTexSubImage2D            func(uint32, int32, int32, int32, int32, int32, uint32, uint32, uintptr)
 	glDeleteTextures           func(int32, *uint32)
@@ -154,7 +153,6 @@ func newGPUContext(dc uintptr, renderer *renderer) (*gpuContext, error) {
 		{&wglDeleteContext, "wglDeleteContext"},
 		{&wglMakeCurrent, "wglMakeCurrent"},
 		{&wglGetProcAddress, "wglGetProcAddress"},
-		{&glFinish, "glFinish"},
 		{&glScissor, "glScissor"},
 		{&glTexSubImage2D, "glTexSubImage2D"},
 		{&glDeleteTextures, "glDeleteTextures"},
@@ -371,6 +369,31 @@ func programLog(program uint32) string {
 	return string(buffer)
 }
 
+type drawRange struct {
+	first   int32
+	count   int32
+	texture uint32
+	clip    *clipRect
+}
+
+func sameClip(left, right *clipRect) bool {
+	if left == nil || right == nil {
+		return left == right
+	}
+	return *left == *right
+}
+
+func appendDrawRange(ranges []drawRange, first int32, texture uint32, clip *clipRect) []drawRange {
+	if len(ranges) > 0 {
+		last := &ranges[len(ranges)-1]
+		if last.texture == texture && sameClip(last.clip, clip) && last.first+last.count == first {
+			last.count += 6
+			return ranges
+		}
+	}
+	return append(ranges, drawRange{first: first, count: 6, texture: texture, clip: clip})
+}
+
 func (gpu *gpuContext) render(frame renderFrame) error {
 	width := max(1, int(math.Ceil(frame.Viewport.Width)))
 	height := max(1, int(math.Ceil(frame.Viewport.Height)))
@@ -382,26 +405,13 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 	glBindVertexArray(gpu.vao)
 	glBindBuffer(glArrayBuffer, gpu.vbo)
 
-	uploaded := false
 	for _, command := range frame.Commands {
 		if command.Kind != "text" {
 			continue
 		}
 		for _, char := range command.Text {
-			if gpu.ensureGlyph(command, char) {
-				uploaded = true
-			}
+			gpu.ensureGlyph(command, char)
 		}
-	}
-	if uploaded {
-		glFinish()
-	}
-
-	type drawRange struct {
-		first   int32
-		count   int32
-		texture uint32
-		clip    *clipRect
 	}
 	vertices := make([]gpuVertex, 0, len(frame.Commands)*6)
 	ranges := make([]drawRange, 0, len(frame.Commands))
@@ -410,7 +420,7 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 		switch command.Kind {
 		case "rect":
 			vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, command.Radius)...)
-			ranges = append(ranges, drawRange{first: first, count: 6, clip: command.Clip})
+			ranges = appendDrawRange(ranges, first, 0, command.Clip)
 		case "text":
 			penX := command.X
 			for _, char := range command.Text {
@@ -432,12 +442,7 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 					u1 := float64(entry.region.x+entry.region.w) / atlasSize
 					v1 := float64(entry.region.y+entry.region.h) / atlasSize
 					vertices = append(vertices, quadVertices(quad, u0, v0, u1, v1, -1)...)
-					ranges = append(ranges, drawRange{
-						first:   int32(len(vertices) - 6),
-						count:   6,
-						texture: entry.page.texture,
-						clip:    command.Clip,
-					})
+					ranges = appendDrawRange(ranges, int32(len(vertices)-6), entry.page.texture, command.Clip)
 				}
 				penX += entry.advance
 			}
@@ -450,8 +455,6 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 			uintptr(unsafe.Pointer(&vertices[0])),
 			glDynamicDraw,
 		)
-		// drivers may read the source pointer after glBufferData returns; the arena must stay unmodified until then
-		glFinish()
 		bound := uint32(0)
 		for _, r := range ranges {
 			if r.texture != 0 && r.texture != bound {

@@ -11,14 +11,18 @@ import (
 )
 
 type windowConfiguration struct {
-	Title  *string `json:"title"`
-	Width  *int    `json:"width"`
-	Height *int    `json:"height"`
+	Title     *string `json:"title"`
+	Width     *int    `json:"width"`
+	Height    *int    `json:"height"`
+	MinWidth  *int    `json:"minWidth"`
+	MinHeight *int    `json:"minHeight"`
+	Resizable *bool   `json:"resizable"`
 }
 
 type application struct {
 	js              *goja.Runtime
 	dispatchPointer goja.Callable
+	wheel           goja.Callable
 	keyDown         goja.Callable
 	textInput       goja.Callable
 	resize          goja.Callable
@@ -28,6 +32,11 @@ type application struct {
 	native          *nativeBridgeState
 	commands        *vuedrawnative.Registry
 	config          Config
+	animationFrames map[int]goja.Callable
+	animationNextID int
+	scheduleFrame   func(int)
+	cancelFrame     func(int)
+	frameTimestamp  func() float64
 }
 
 func newApplication(bundlePath string) (*application, error) {
@@ -47,7 +56,10 @@ func newApplicationConfigured(bundleName, bundle string, config Config) (*applic
 	if err != nil {
 		return nil, err
 	}
-	app := &application{renderer: renderer, invalidate: func() {}, native: newNativeBridgeState(), commands: vuedrawnative.NewRegistry(), config: config}
+	app := &application{
+		renderer: renderer, invalidate: func() {}, native: newNativeBridgeState(), commands: vuedrawnative.NewRegistry(), config: config,
+		animationFrames: make(map[int]goja.Callable), animationNextID: 1,
+	}
 	app.registerNativeCommands()
 	if err := app.initializeJavaScript(bundleName, bundle); err != nil {
 		return nil, err
@@ -76,10 +88,67 @@ func (app *application) configureWindow(source string) error {
 			app.config.Height = *config.Height
 		}
 	}
+	if config.MinWidth != nil {
+		if *config.MinWidth <= 0 {
+			return fmt.Errorf("window minimum width must be positive")
+		}
+		if app.config.MinWidth == 0 {
+			app.config.MinWidth = *config.MinWidth
+		}
+	}
+	if config.MinHeight != nil {
+		if *config.MinHeight <= 0 {
+			return fmt.Errorf("window minimum height must be positive")
+		}
+		if app.config.MinHeight == 0 {
+			app.config.MinHeight = *config.MinHeight
+		}
+	}
+	if config.Resizable != nil && app.config.Resizable == nil {
+		app.config.Resizable = config.Resizable
+	}
 	if config.Title != nil && app.config.Title == "" {
 		app.config.Title = *config.Title
 	}
 	return nil
+}
+
+func (app *application) requestAnimationFrame(callback goja.Callable) (int, error) {
+	if app.scheduleFrame == nil {
+		return 0, fmt.Errorf("animation frames require a running window")
+	}
+	id := app.animationNextID
+	app.animationNextID++
+	app.animationFrames[id] = callback
+	app.scheduleFrame(id)
+	return id, nil
+}
+
+func (app *application) cancelAnimationFrame(id int) {
+	delete(app.animationFrames, id)
+	if app.cancelFrame != nil {
+		app.cancelFrame(id)
+	}
+}
+
+func (app *application) runAnimationFrame(id int) error {
+	callback := app.animationFrames[id]
+	if callback == nil {
+		return nil
+	}
+	delete(app.animationFrames, id)
+	timestamp := 0.0
+	if app.frameTimestamp != nil {
+		timestamp = app.frameTimestamp()
+	}
+	_, err := callback(goja.Undefined(), app.js.ToValue(timestamp))
+	return err
+}
+
+func (app *application) cancelAnimationFrames() {
+	for id := range app.animationFrames {
+		app.cancelAnimationFrame(id)
+	}
 }
 
 func (app *application) initializeJavaScript(bundleName, bundle string) error {
@@ -90,6 +159,25 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 		if err := app.configureWindow(call.Argument(0).String()); err != nil {
 			panic(runtime.ToValue(err.Error()))
 		}
+		return goja.Undefined()
+	}); err != nil {
+		return err
+	}
+	if err := native.Set("requestAnimationFrame", func(call goja.FunctionCall) goja.Value {
+		callback, ok := goja.AssertFunction(call.Argument(0))
+		if !ok {
+			panic(runtime.ToValue("requestAnimationFrame requires a callback"))
+		}
+		id, err := app.requestAnimationFrame(callback)
+		if err != nil {
+			panic(runtime.ToValue(err.Error()))
+		}
+		return runtime.ToValue(id)
+	}); err != nil {
+		return err
+	}
+	if err := native.Set("cancelAnimationFrame", func(call goja.FunctionCall) goja.Value {
+		app.cancelAnimationFrame(int(call.Argument(0).ToInteger()))
 		return goja.Undefined()
 	}); err != nil {
 		return err
@@ -146,6 +234,10 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	if !ok {
 		return fmt.Errorf("missing desktop pointer dispatcher")
 	}
+	wheel, ok := goja.AssertFunction(desktop.Get("wheel"))
+	if !ok {
+		return fmt.Errorf("missing desktop wheel handler")
+	}
 	keyDown, ok := goja.AssertFunction(desktop.Get("keyDown"))
 	if !ok {
 		return fmt.Errorf("missing desktop key handler")
@@ -159,6 +251,7 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 		return fmt.Errorf("missing desktop resize handler")
 	}
 	app.dispatchPointer = dispatchPointer
+	app.wheel = wheel
 	app.keyDown = keyDown
 	app.textInput = textInput
 	app.resize = resize

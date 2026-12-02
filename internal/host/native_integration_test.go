@@ -26,7 +26,7 @@ func TestNativeFsAndFetchThroughAsyncBridge(t *testing.T) {
 globalThis.fileText = "";
 globalThis.fetchText = "";
 globalThis.__vuedrawDesktop = {
-  dispatchPointer() {}, keyDown() {}, textInput() {}, resize() {}
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
 };
 globalThis.__vuedrawNative.invoke("fs.writeFile", %s)
   .then(() => globalThis.__vuedrawNative.invoke("fs.readFile", %s))

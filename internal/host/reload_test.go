@@ -30,7 +30,7 @@ func TestHotReloadPreservesJavaScriptRuntime(t *testing.T) {
 	app, err := newApplicationFromSource("app.js", `
 globalThis.evaluations = 1;
 globalThis.__vuedrawDesktop = {
-  dispatchPointer() {}, keyDown() {}, textInput() {}, resize() {}
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
 };
 `)
 	if err != nil {
@@ -53,7 +53,7 @@ globalThis.__vuedrawDesktop = {
 	err = app.reloadFromSource(`//# vuedraw-hmr {"fullReload":true}
 globalThis.evaluations = 10;
 globalThis.__vuedrawDesktop = {
-  dispatchPointer() {}, keyDown() {}, textInput() {}, resize() {}
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
 };
 `)
 	if err != nil {

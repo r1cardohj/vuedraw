@@ -49,7 +49,9 @@ describe('application scaffolding', () => {
     expect(config).toContain('vuedrawWindowConfig()')
     expect(config).not.toContain('../../build')
     const windowConfig = JSON.parse(await readFile(path.join(result.directory, 'vuedraw.config.json'), 'utf-8'))
-    expect(windowConfig.window).toEqual({ title: 'sample-app', width: 800, height: 600 })
+    expect(windowConfig.window).toEqual({
+      title: 'sample-app', width: 800, height: 600, minWidth: 480, minHeight: 360, resizable: true,
+    })
   })
 
   it('rejects nonempty new targets without changing them', async () => {

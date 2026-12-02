@@ -5,6 +5,7 @@ import type {
   HostNode,
   HostPointerEvent,
   HostText,
+  HostWheelEvent,
   RenderFrame,
   RenderHost,
 } from '@vuedraw/renderer-interface'
@@ -12,6 +13,7 @@ import {
   dispatchKey,
   dispatchPointer,
   dispatchTextInput,
+  dispatchWheel,
   findFocusable,
   findPointerTarget,
 } from './events'
@@ -109,10 +111,12 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   let scheduled = false
   let frame: RenderFrame | null = null
   let focused: HostElement | null = null
+  let captured: HostElement | null = null
 
   const render = () => {
     if (!mounted) return
     if (focused && !isAttached(root, focused)) focused = null
+    if (captured && !isAttached(root, captured)) captured = null
     frame = createFrame(root, host, focused)
     host.render(frame)
   }
@@ -133,10 +137,16 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   host.setPointerHandler((event: HostPointerEvent) => {
     if (!frame) return
     if (event.type === 'pointerdown') {
-      focused = findFocusable(findPointerTarget(frame, event.x, event.y))
+      captured = findPointerTarget(frame, event.x, event.y)
+      focused = findFocusable(captured)
       invalidate()
     }
-    dispatchPointer(frame, event)
+    if (captured && !isAttached(root, captured)) captured = null
+    dispatchPointer(frame, event, captured ?? undefined)
+    if (event.type === 'click') captured = null
+  })
+  host.setWheelHandler((event: HostWheelEvent) => {
+    if (frame) dispatchWheel(frame, event)
   })
   host.setKeyHandler((event) => {
     if (focused) dispatchKey(focused, event)
@@ -159,6 +169,7 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   context.reload = () => {
     unmount()
     focused = null
+    captured = null
     mount(root)
     render()
   }
@@ -166,6 +177,7 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
     unmount()
     mounted = false
     focused = null
+    captured = null
     unsubscribeStyles()
   }
 

@@ -6,6 +6,9 @@ type Config struct {
 	Title     string
 	Width     int
 	Height    int
+	MinWidth  int
+	MinHeight int
+	Resizable *bool
 	Commands  *vuedrawnative.Registry
 	WatchPath string
 }

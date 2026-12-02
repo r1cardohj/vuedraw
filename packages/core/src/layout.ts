@@ -5,12 +5,15 @@ import type {
   HostNode,
   LayoutBox,
   Length,
+  LayoutEvent,
   RenderCommand,
   RenderFrame,
   RenderHost,
   Size,
   Style,
+  TextMetrics,
 } from '@vuedraw/renderer-interface'
+import { resolveScrollbar } from './scrollbar'
 import { resolveStyle } from './styles'
 
 interface Edges {
@@ -62,6 +65,23 @@ function elementText(element: HostElement): string {
   return element.type === 'input' ? inputText(element) : getText(element)
 }
 
+const textMeasurements = new WeakMap<RenderHost, Map<string, TextMetrics>>()
+
+function measureText(value: string, style: Style, host: RenderHost): TextMetrics {
+  let cache = textMeasurements.get(host)
+  if (!cache) {
+    cache = new Map()
+    textMeasurements.set(host, cache)
+  }
+  const key = JSON.stringify([value, style.fontSize ?? 16, style.fontWeight ?? 400])
+  const cached = cache.get(key)
+  if (cached) return cached
+  const metrics = host.measureText(value, style)
+  if (cache.size >= 8192) cache.clear()
+  cache.set(key, metrics)
+  return metrics
+}
+
 function measureElement(
   element: HostElement,
   availableWidth: number,
@@ -76,7 +96,7 @@ function measureElement(
   let contentHeight = 0
 
   if (isTextElement(element)) {
-    const metrics = host.measureText(elementText(element), style)
+    const metrics = measureText(elementText(element), style, host)
     contentWidth = metrics.width
     contentHeight = metrics.height
   } else {
@@ -119,6 +139,9 @@ function layoutElement(
     width: size.width,
     height: size.height,
     style,
+    scrollTop: 0,
+    maxScrollY: 0,
+    scrollbar: null,
     children: [],
   }
 
@@ -134,7 +157,7 @@ function layoutElement(
     + Math.max(0, children.length - 1) * gap
   let freeMain = Math.max(0, (isRow ? innerWidth : innerHeight) - occupiedMain)
   const innerMain = isRow ? innerWidth : innerHeight
-  if (occupiedMain > innerMain) {
+  if (occupiedMain > innerMain && !(style.overflowY === 'scroll' && !isRow)) {
     const weights = children.map((child, index) => {
       const childSize = sizes[index]
       const base = childSize ? (isRow ? childSize.width : childSize.height) : 0
@@ -169,6 +192,15 @@ function layoutElement(
     })
     freeMain = Math.max(0, (isRow ? innerWidth : innerHeight) - occupiedMain)
   }
+  if (style.overflowY === 'scroll') {
+    const contentHeight = isRow ? Math.max(0, ...sizes.map((size) => size.height)) : occupiedMain
+    box.maxScrollY = Math.max(0, contentHeight - innerHeight)
+    const requested = typeof element.props.scrollTop === 'number' && Number.isFinite(element.props.scrollTop)
+      ? element.props.scrollTop
+      : 0
+    box.scrollTop = Math.min(Math.max(0, requested), box.maxScrollY)
+  }
+  box.scrollbar = resolveScrollbar(box)
   const justifyOffset = style.justifyContent === 'center'
     ? freeMain / 2
     : style.justifyContent === 'flex-end' ? freeMain : 0
@@ -182,7 +214,7 @@ function layoutElement(
       ? freeCross / 2
       : style.alignItems === 'flex-end' ? freeCross : 0
     const childX = x + edges.left + (isRow ? mainOffset : crossOffset)
-    const childY = y + edges.top + (isRow ? crossOffset : mainOffset)
+    const childY = y + edges.top + (isRow ? crossOffset : mainOffset) - box.scrollTop
     box.children.push(layoutElement(child, childX, childY, innerWidth, innerHeight, host, childSize))
     mainOffset += (isRow ? childSize.width : childSize.height) + gap
   })
@@ -195,24 +227,16 @@ function inputCaret(box: LayoutBox, host: RenderHost): Caret {
   const value = typeof box.source.props.value === 'string' ? box.source.props.value : ''
   const cursor = typeof box.source.props.cursor === 'number' ? box.source.props.cursor : value.length
   return {
-    x: box.x + edges.left + host.measureText(value.slice(0, cursor), box.style).width,
+    x: box.x + edges.left + measureText(value.slice(0, cursor), box.style, host).width,
     y: box.y + edges.top,
-    height: host.measureText(value, box.style).height,
+    height: measureText(value, box.style, host).height,
     fontSize: box.style.fontSize ?? 16,
   }
 }
 
 function runeWidth(char: string, style: Style, host: RenderHost): number {
-  const key = `${style.fontSize ?? 16}|${style.fontWeight ?? 400}|${char}`
-  const cached = runeWidths.get(key)
-  if (cached !== undefined) return cached
-  const width = host.measureText(char, style).width
-  if (runeWidths.size > 4096) runeWidths.clear()
-  runeWidths.set(key, width)
-  return width
+  return measureText(char, style, host).width
 }
-
-const runeWidths = new Map<string, number>()
 
 function inputDisplay(box: LayoutBox, host: RenderHost): { text: string; x: number; clip: ClipRect; offset: number } {
   const edges = getEdges(box.style)
@@ -220,12 +244,12 @@ function inputDisplay(box: LayoutBox, host: RenderHost): { text: string; x: numb
   const clip: ClipRect = { x: box.x + edges.left, y: box.y, width: contentWidth, height: box.height }
   const originX = box.x + edges.left
   const full = elementText(box.source)
-  const total = host.measureText(full, box.style).width
+  const total = measureText(full, box.style, host).width
   if (total <= contentWidth) return { text: full, x: originX, clip, offset: 0 }
 
   const value = typeof box.source.props.value === 'string' ? box.source.props.value : ''
   const cursor = typeof box.source.props.cursor === 'number' ? box.source.props.cursor : value.length
-  const caretWidth = host.measureText(value.slice(0, cursor), box.style).width
+  const caretWidth = measureText(value.slice(0, cursor), box.style, host).width
   const maxOffset = total - contentWidth
   let offset = Math.min(Math.max(caretWidth - contentWidth + 2, 0), maxOffset)
   if (caretWidth < offset) offset = Math.max(0, caretWidth - 2)
@@ -252,16 +276,38 @@ function inputDisplay(box: LayoutBox, host: RenderHost): { text: string; x: numb
   return { text, x: originX - (windowStart - offset), clip, offset }
 }
 
+function intersectClip(parent: ClipRect | null | undefined, clip: ClipRect): ClipRect | null {
+  if (parent === null) return null
+  if (!parent) return clip
+  const left = Math.max(parent.x, clip.x)
+  const top = Math.max(parent.y, clip.y)
+  const right = Math.min(parent.x + parent.width, clip.x + clip.width)
+  const bottom = Math.min(parent.y + parent.height, clip.y + clip.height)
+  if (right <= left || bottom <= top) return null
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+function clipped<T extends RenderCommand>(command: T, clip: ClipRect | null | undefined): T | null {
+  if (clip === null) return null
+  if (clip) command.clip = clip
+  return command
+}
+
 function createCommands(
   box: LayoutBox,
   host: RenderHost,
   focusedElement: HostElement | null,
+  parentClip?: ClipRect | null,
 ): RenderCommand[] {
   const commands: RenderCommand[] = []
   const { style } = box
+  if (parentClip === null) return commands
 
   if (style.backgroundColor) {
-    commands.push({
+    const backgroundClip = parentClip === undefined
+      ? undefined
+      : intersectClip(parentClip, { x: box.x, y: box.y, width: box.width, height: box.height })
+    const command = clipped({
       kind: 'rect',
       x: box.x,
       y: box.y,
@@ -269,7 +315,8 @@ function createCommands(
       height: box.height,
       color: style.backgroundColor,
       radius: style.borderRadius ?? 0,
-    })
+    }, backgroundClip)
+    if (command) commands.push(command)
   }
 
   if (isTextElement(box.source)) {
@@ -289,7 +336,8 @@ function createCommands(
         clip: { x: box.x, y: box.y, width: box.width, height: box.height },
         offset: 0,
       }
-    commands.push({
+    const textClip = intersectClip(parentClip, display.clip)
+    const textCommand = clipped({
       kind: 'text',
       text: display.text,
       x: display.x,
@@ -298,10 +346,11 @@ function createCommands(
       fontSize,
       fontWeight: style.fontWeight ?? 400,
       clip: display.clip,
-    })
+    }, textClip)
+    if (textCommand) commands.push(textCommand)
     if (box.source === focusedElement && box.source.type === 'input') {
       const caret = inputCaret(box, host)
-      commands.push({
+      const caretCommand = clipped({
         kind: 'rect',
         x: caret.x - display.offset,
         y: caret.y,
@@ -310,11 +359,29 @@ function createCommands(
         color: style.color ?? '#111827',
         radius: 0,
         clip: display.clip,
-      })
+      }, textClip)
+      if (caretCommand) commands.push(caretCommand)
     }
   }
 
-  box.children.forEach((child) => commands.push(...createCommands(child, host, focusedElement)))
+  const childClip = style.overflowY === 'scroll'
+    ? intersectClip(parentClip, { x: box.x, y: box.y, width: box.width, height: box.height })
+    : parentClip
+  box.children.forEach((child) => commands.push(...createCommands(child, host, focusedElement, childClip)))
+
+  if (box.scrollbar) {
+    const scrollbar = box.scrollbar
+    const command = clipped({
+      kind: 'rect',
+      x: scrollbar.x,
+      y: scrollbar.thumbY,
+      width: scrollbar.width,
+      height: scrollbar.thumbHeight,
+      color: '#94a3b8',
+      radius: scrollbar.width / 2,
+    }, parentClip)
+    if (command) commands.push(command)
+  }
   return commands
 }
 
@@ -327,6 +394,28 @@ function findBox(boxes: LayoutBox[], element: HostElement): LayoutBox | null {
   return null
 }
 
+function emitLayout(box: LayoutBox): void {
+  const handler = box.source.props.onLayout
+  if (handler) {
+    const event: LayoutEvent = {
+      x: box.x,
+      y: box.y,
+      width: box.width,
+      height: box.height,
+      scrollTop: box.scrollTop,
+      maxScrollY: box.maxScrollY,
+    }
+    if (Array.isArray(handler)) {
+      handler.forEach((item) => {
+        if (typeof item === 'function') item(event)
+      })
+    } else if (typeof handler === 'function') {
+      handler(event)
+    }
+  }
+  box.children.forEach(emitLayout)
+}
+
 export function createFrame(
   root: HostElement,
   host: RenderHost,
@@ -336,6 +425,7 @@ export function createFrame(
   const boxes = elementChildren(root).map((child) => (
     layoutElement(child, 0, 0, viewport.width, viewport.height, host)
   ))
+  boxes.forEach(emitLayout)
 
   let caret: Caret | null = null
   if (focusedElement && focusedElement.type === 'input') {

@@ -1,7 +1,11 @@
 import { defineComponent, h, type Plugin } from '@vue/runtime-core'
 import { Input } from './input'
+import { ScrollView } from './scroll-view'
+import { VirtualList } from './virtual-list'
 
 export { Input } from './input'
+export { ScrollView } from './scroll-view'
+export { VirtualList } from './virtual-list'
 
 export const View = defineComponent({
   name: 'View',
@@ -37,5 +41,7 @@ export const VuedrawComponents: Plugin = {
     app.component('Text', Text)
     app.component('Button', Button)
     app.component('Input', Input)
+    app.component('ScrollView', ScrollView)
+    app.component('VirtualList', VirtualList)
   },
 }

@@ -15,6 +15,8 @@ public class VueDrawTodoWin32 {
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT point);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdc, uint flags);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint message, UIntPtr wParam, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extraInfo);
 }
 "@
 
@@ -41,6 +43,28 @@ function Send-Click([IntPtr]$handle, [int]$x, [int]$y) {
   [VueDrawTodoWin32]::PostMessage($handle, 0x0200, [UIntPtr]::Zero, $coordinates) | Out-Null
   [VueDrawTodoWin32]::PostMessage($handle, 0x0201, [UIntPtr]::Zero, $coordinates) | Out-Null
   [VueDrawTodoWin32]::PostMessage($handle, 0x0202, [UIntPtr]::Zero, $coordinates) | Out-Null
+}
+
+function Send-Wheel([IntPtr]$handle, [int]$x, [int]$y, [int]$delta) {
+  $point = New-Object VueDrawTodoWin32+POINT
+  $point.X = $x
+  $point.Y = $y
+  [VueDrawTodoWin32]::ClientToScreen($handle, [ref]$point) | Out-Null
+  $coordinates = [IntPtr](($point.Y -shl 16) -bor ($point.X -band 0xffff))
+  $wheelData = [UIntPtr]::new([uint32](([int64]($delta -band 0xffff) -shl 16)))
+  [VueDrawTodoWin32]::PostMessage($handle, 0x020A, $wheelData, $coordinates) | Out-Null
+}
+
+function Wait-ScreenshotSettled([IntPtr]$handle, [string]$path) {
+  $previous = ''
+  foreach ($attempt in 0..40) {
+    Save-ClientScreenshot $handle $path
+    $current = (Get-FileHash $path).Hash
+    if ($current -eq $previous) { return }
+    $previous = $current
+    Start-Sleep -Milliseconds 250
+  }
+  throw 'Todo interface did not settle'
 }
 
 function Assert-ScreenshotChanged([string]$before, [string]$after, [string]$operation) {
@@ -85,4 +109,35 @@ Start-Sleep -Milliseconds 500
 Save-ClientScreenshot $handle $deletedPath
 Assert-ScreenshotChanged $toggledPath $deletedPath 'deleting a task'
 
-Write-Output "screenshots: $beforePath $typedPath $addedPath $toggledPath $deletedPath"
+Send-Click $handle 200 140
+foreach ($index in 1..70) {
+  foreach ($character in [char[]]"Task $index") {
+    [VueDrawTodoWin32]::PostMessage($handle, 0x0102, [UIntPtr]::new([uint32][int]$character), [IntPtr]::Zero) | Out-Null
+  }
+  [VueDrawTodoWin32]::PostMessage($handle, 0x0100, [UIntPtr]::new([uint32]13), [IntPtr]::Zero) | Out-Null
+  Start-Sleep -Milliseconds 50
+}
+$scrollBeforePath = Join-Path $env:TEMP 'vuedraw-todo-scroll-before.png'
+$scrollAfterPath = Join-Path $env:TEMP 'vuedraw-todo-scroll-after.png'
+Wait-ScreenshotSettled $handle $scrollBeforePath
+Send-Wheel $handle 400 400 -120
+Wait-ScreenshotSettled $handle $scrollAfterPath
+Assert-ScreenshotChanged $scrollBeforePath $scrollAfterPath 'scrolling'
+
+$dragAfterPath = Join-Path $env:TEMP 'vuedraw-todo-drag-after.png'
+$dragPoint = New-Object VueDrawTodoWin32+POINT
+$dragPoint.X = 638
+$dragPoint.Y = 230
+[VueDrawTodoWin32]::ClientToScreen($handle, [ref]$dragPoint) | Out-Null
+[VueDrawTodoWin32]::SetCursorPos($dragPoint.X, $dragPoint.Y) | Out-Null
+Start-Sleep -Milliseconds 100
+[VueDrawTodoWin32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+foreach ($y in 240..350) {
+  [VueDrawTodoWin32]::SetCursorPos($dragPoint.X, $dragPoint.Y + $y - 230) | Out-Null
+  Start-Sleep -Milliseconds 8
+}
+[VueDrawTodoWin32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+Wait-ScreenshotSettled $handle $dragAfterPath
+Assert-ScreenshotChanged $scrollAfterPath $dragAfterPath 'dragging the scrollbar'
+
+Write-Output "screenshots: $beforePath $typedPath $addedPath $toggledPath $deletedPath $scrollBeforePath $scrollAfterPath $dragAfterPath"

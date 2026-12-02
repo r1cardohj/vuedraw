@@ -38,12 +38,15 @@ Declare the initial native window in `vuedraw.config.json` at the application ro
   "window": {
     "title": "Todo",
     "width": 800,
-    "height": 600
+    "height": 600,
+    "minWidth": 480,
+    "minHeight": 360,
+    "resizable": true
   }
 }
 ```
 
-The CLI validates this file and embeds its settings in `app.js`; development builds, split bundles, and standalone executables use the same configuration. Width and height must be positive integers. Values explicitly set through `vuedraw.Options` in `main.go` take precedence. Component layout remains in Vue and CSS.
+The CLI validates this file and embeds its settings in `app.js`; development builds, split bundles, and standalone executables use the same configuration. Width, height, and minimum dimensions must be positive integers. `resizable` defaults to true. Values explicitly set through `vuedraw.Options` in `main.go` take precedence. Component layout remains in Vue and CSS.
 
 ## Run
 
@@ -82,8 +85,10 @@ go run github.com/r1cardohj/vuedraw/cmd/vuedraw-host@latest -app app.js
 ## Current capabilities
 
 - Vue SFC and Composition API through a custom `@vue/runtime-core` renderer
-- `View`, `Text`, `Button`, and controlled single-line `Input` components
-- Basic class styles, inline style objects, and a small Flex subset
+- `View`, `Text`, `Button`, controlled single-line `Input`, `ScrollView`, and virtualized `VirtualList` components
+- Basic class styles, inline style objects, a small Flex subset, and nested scroll clipping
+- Time-based smooth wheel scrolling, draggable scrollbar thumbs, and pointer capture outside the window
+- Fixed-height list virtualization with overscan and stable item keys
 - Reactive updates through goja and a native bridge
 - Promise-based native invocation with UI-thread result delivery
 - Async file and HTTP APIs through `@vuedraw/native`
@@ -92,7 +97,7 @@ go run github.com/r1cardohj/vuedraw/cmd/vuedraw-host@latest -app app.js
 - CPU-rasterized glyph images rendered as cached GPU textures
 - System font fallback for CJK and other glyphs missing from the embedded fonts
 - IME composition input on Windows (committed text via IMM32)
-- Win32 pointer events, keyboard input, focus, resizing, and on-demand redraws
+- Win32 pointer and mouse-wheel events, animation-frame scheduling, keyboard input, focus, resizing, minimum window sizes, and on-demand redraws
 - Zero CGo and no third-party windowing or graphics engine
 
 ## Checks
@@ -105,7 +110,7 @@ go vet ./...
 
 `npm test` runs all Vitest suites, followed by the Go test suite.
 
-On Windows, `npm run test:release` builds the CLI and Counter, launches the standalone embedded executable, then verifies that a split build loads its external `app.js`. The test checks window titles and dimensions and closes every process it starts.
+On Windows, `npm run test:release` builds the CLI and Counter, launches the standalone embedded executable, then verifies that a split build loads its external `app.js`. The test checks window titles, dimensions, minimum sizes, and resizable styles, and closes every process it starts.
 
 With the Counter desktop window running on Windows:
 
@@ -143,7 +148,7 @@ packages/renderer-interface/ Host, layout, and render-command interfaces
 packages/native/             Promise-based native APIs
 packages/renderer-desktop/   goja RenderHost adapter
 packages/cli/                Scaffolding, Vite config, and application commands
-packages/components/         View, Text, Button, and Input
+packages/components/         View, Text, Button, Input, ScrollView, VirtualList
 apps/counter/                Counter Vue SFC example
 apps/todo/                   Todo input and list example
 vuedraw.go, bundle.go        Public Go library: NewApp/Run and bundle loading

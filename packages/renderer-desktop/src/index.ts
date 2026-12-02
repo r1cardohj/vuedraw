@@ -1,6 +1,7 @@
 import type {
   HostKeyEvent,
   HostPointerEvent,
+  HostWheelEvent,
   RenderFrame,
   RenderHost,
   Size,
@@ -9,6 +10,8 @@ import type {
 } from '@vuedraw/renderer-interface'
 
 interface NativeBridge {
+  requestAnimationFrame(callback: (timestamp: number) => void): number
+  cancelAnimationFrame(id: number): void
   getViewport(): string
   measureText(text: string, fontSize: number, fontWeight: number): string
   render(frame: string): void
@@ -20,6 +23,7 @@ declare global {
   var __vuedrawNative: NativeBridge
   var __vuedrawDesktop: {
     dispatchPointer(type: HostPointerEvent['type'], x: number, y: number): void
+    wheel(deltaY: number, x: number, y: number): void
     keyDown(key: string): void
     textInput(code: number): void
     resize(): void
@@ -28,6 +32,7 @@ declare global {
 
 class DesktopHost implements RenderHost {
   private pointerHandler: ((event: HostPointerEvent) => void) | null = null
+  private wheelHandler: ((event: HostWheelEvent) => void) | null = null
   private keyHandler: ((event: HostKeyEvent) => void) | null = null
   private textInputHandler: ((text: string) => void) | null = null
   private resizeHandler: (() => void) | null = null
@@ -56,6 +61,10 @@ class DesktopHost implements RenderHost {
     this.pointerHandler = handler
   }
 
+  setWheelHandler(handler: (event: HostWheelEvent) => void): void {
+    this.wheelHandler = handler
+  }
+
   setKeyHandler(handler: (event: HostKeyEvent) => void): void {
     this.keyHandler = handler
   }
@@ -70,6 +79,10 @@ class DesktopHost implements RenderHost {
 
   dispatchPointer(type: HostPointerEvent['type'], x: number, y: number): void {
     this.pointerHandler?.({ type, x, y })
+  }
+
+  wheel(deltaY: number, x: number, y: number): void {
+    this.wheelHandler?.({ type: 'wheel', deltaY, x, y })
   }
 
   keyDown(key: string): void {
@@ -90,8 +103,11 @@ export function createDesktopHost(): RenderHost {
     Promise.resolve().then(callback)
   }
   const host = new DesktopHost()
+  globalThis.requestAnimationFrame = (callback) => globalThis.__vuedrawNative.requestAnimationFrame(callback)
+  globalThis.cancelAnimationFrame = (id) => globalThis.__vuedrawNative.cancelAnimationFrame(id)
   globalThis.__vuedrawDesktop = {
     dispatchPointer: (type, x, y) => host.dispatchPointer(type, x, y),
+    wheel: (deltaY, x, y) => host.wheel(deltaY, x, y),
     keyDown: (key) => host.keyDown(key),
     textInput: (code) => host.textInput(code),
     resize: () => host.resize(),

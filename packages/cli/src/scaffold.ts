@@ -45,7 +45,7 @@ function templateFiles(packageName: string, version: string): Record<string, str
       },
     }, null, 2)}\n`,
     'vuedraw.config.json': `${JSON.stringify({
-      window: { title: packageName, width: 800, height: 600 },
+      window: { title: packageName, width: 800, height: 600, minWidth: 480, minHeight: 360, resizable: true },
     }, null, 2)}\n`,
     'tsconfig.json': `${JSON.stringify({
       compilerOptions: {
@@ -99,7 +99,7 @@ export default defineConfig(({ mode }) => ({
     'go.mod': `module ${packageName}\n\ngo 1.26.0\n`,
     'main.go': `package main\n\nimport (\n  "flag"\n  "log"\n\n  "github.com/r1cardohj/vuedraw"\n)\n\nvar applicationBundle vuedraw.Bundle\n\nfunc main() {\n  bundlePath := flag.String("app", "", "path to an external application bundle")\n  watch := flag.Bool("reload", false, "reload the application when the bundle changes")\n  flag.Parse()\n  options := vuedraw.Options{Bundle: applicationBundle}\n  if *bundlePath != "" {\n    options.Bundle = vuedraw.BundleFile(*bundlePath)\n    options.Watch = *watch\n  }\n  app, err := vuedraw.NewApp(options)\n  if err != nil {\n    log.Fatal(err)\n  }\n  if err := app.Run(); err != nil {\n    log.Fatal(err)\n  }\n}\n`,
     'commands.go': `package main\n\nimport (\n  "context"\n  "encoding/json"\n\n  "github.com/r1cardohj/vuedraw/native"\n)\n\ntype echoRequest struct {\n  Message string \`json:"message"\`\n}\n\nfunc init() {\n  native.Register("app.echo", func(ctx context.Context, payload json.RawMessage) (json.RawMessage, error) {\n    var request echoRequest\n    if err := json.Unmarshal(payload, &request); err != nil {\n      return nil, err\n    }\n    return json.Marshal(map[string]string{"message": request.Message})\n  })\n}\n`,
-    'src/components.d.ts': `import type { Button, Input, Text, View } from '@vuedraw/components'
+    'src/components.d.ts': `import type { Button, Input, ScrollView, Text, View, VirtualList } from '@vuedraw/components'
 
 declare module 'vue' {
   export interface GlobalComponents {
@@ -107,6 +107,8 @@ declare module 'vue' {
     Text: typeof Text
     Button: typeof Button
     Input: typeof Input
+    ScrollView: typeof ScrollView
+    VirtualList: typeof VirtualList
   }
 }
 

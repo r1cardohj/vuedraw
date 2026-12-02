@@ -6,6 +6,9 @@ export interface WindowConfig {
   title?: string
   width?: number
   height?: number
+  minWidth?: number
+  minHeight?: number
+  resizable?: boolean
 }
 
 function invalidConfig(message: string): Error {
@@ -34,13 +37,17 @@ function parseWindowConfig(source: string): WindowConfig | undefined {
     if (typeof value.title !== 'string') throw invalidConfig('window.title must be a string')
     result.title = value.title
   }
-  for (const key of ['width', 'height'] as const) {
+  for (const key of ['width', 'height', 'minWidth', 'minHeight'] as const) {
     const size = value[key]
     if (size === undefined) continue
     if (typeof size !== 'number' || !Number.isInteger(size) || size <= 0) {
       throw invalidConfig(`window.${key} must be a positive integer`)
     }
     result[key] = size
+  }
+  if (value.resizable !== undefined) {
+    if (typeof value.resizable !== 'boolean') throw invalidConfig('window.resizable must be a boolean')
+    result.resizable = value.resizable
   }
   return result
 }

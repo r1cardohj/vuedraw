@@ -32,7 +32,7 @@ async function buildBundle(config?: string): Promise<string> {
 
 it('injects window configuration before application startup', async () => {
   const bundle = await buildBundle(JSON.stringify({
-    window: { title: 'Todo', width: 960, height: 640 },
+    window: { title: 'Todo', width: 960, height: 640, minWidth: 480, minHeight: 360, resizable: false },
   }))
   expect(bundle).toContain('globalThis.__vuedrawNative.configureWindow(')
   expect(bundle).toContain('Todo')
@@ -48,4 +48,8 @@ it('rejects invalid window dimensions', async () => {
     .rejects.toThrow('window.width must be a positive integer')
   await expect(buildBundle('{"window":{"height":1.5}}'))
     .rejects.toThrow('window.height must be a positive integer')
+  await expect(buildBundle('{"window":{"minWidth":0}}'))
+    .rejects.toThrow('window.minWidth must be a positive integer')
+  await expect(buildBundle('{"window":{"resizable":"no"}}'))
+    .rejects.toThrow('window.resizable must be a boolean')
 })

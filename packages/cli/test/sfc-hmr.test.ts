@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import vue from '@vitejs/plugin-vue'
+import { nextTick } from '@vue/runtime-core'
 import { build } from 'vite'
 import { expect, it } from 'vitest'
 import type { RollupWatcher, RollupWatcherEvent } from 'rollup'
@@ -22,7 +23,9 @@ function renderedText(frame: RenderFrame | undefined): string[] {
 }
 
 async function flushRender(): Promise<void> {
+  await nextTick()
   await new Promise<void>((resolve) => { setTimeout(resolve, 0) })
+  await nextTick()
 }
 
 it('preserves SFC state and events across watch rebuilds', async () => {

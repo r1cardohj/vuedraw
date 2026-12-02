@@ -57,15 +57,22 @@ func (app *application) reloadFromSource(source string) error {
 		return nil
 	}
 
+	app.cancelAnimationFrames()
 	fresh, err := newApplicationConfigured("app.js", source, app.config)
 	if err != nil {
 		return err
 	}
 	fresh.invalidate = app.invalidate
 	fresh.native = app.native
-	app.renderer.frame = fresh.renderer.frame
+	fresh.scheduleFrame = app.scheduleFrame
+	fresh.cancelFrame = app.cancelFrame
+	fresh.frameTimestamp = app.frameTimestamp
+	app.renderer = fresh.renderer
+	app.animationFrames = fresh.animationFrames
+	app.animationNextID = fresh.animationNextID
 	app.js = fresh.js
 	app.dispatchPointer = fresh.dispatchPointer
+	app.wheel = fresh.wheel
 	app.keyDown = fresh.keyDown
 	app.textInput = fresh.textInput
 	app.resize = fresh.resize

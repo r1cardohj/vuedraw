@@ -9,6 +9,10 @@ const defaults: Record<string, Style> = {
     fontSize: 16,
     fontWeight: 400,
   },
+  scrollview: {
+    flexDirection: 'column',
+    overflowY: 'scroll',
+  },
   input: {
     backgroundColor: '#ffffff',
     borderRadius: 6,

@@ -1,4 +1,4 @@
-import type { Button, Input, Text, View } from '@vuedraw/components'
+import type { Button, Input, ScrollView, Text, View, VirtualList } from '@vuedraw/components'
 
 declare module 'vue' {
   export interface GlobalComponents {
@@ -6,6 +6,8 @@ declare module 'vue' {
     Text: typeof Text
     Button: typeof Button
     Input: typeof Input
+    ScrollView: typeof ScrollView
+    VirtualList: typeof VirtualList
   }
 }
 

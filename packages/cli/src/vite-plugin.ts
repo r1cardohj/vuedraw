@@ -20,6 +20,7 @@ const supportedProperties = new Set([
   'flexDirection',
   'alignItems',
   'justifyContent',
+  'overflowY',
   'backgroundColor',
   'borderRadius',
   'color',

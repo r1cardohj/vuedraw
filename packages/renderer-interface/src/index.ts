@@ -14,6 +14,7 @@ export interface Style {
   flexDirection?: 'row' | 'column'
   alignItems?: 'flex-start' | 'center' | 'flex-end'
   justifyContent?: 'flex-start' | 'center' | 'flex-end'
+  overflowY?: 'visible' | 'scroll'
   backgroundColor?: string
   borderRadius?: number
   color?: string
@@ -48,6 +49,17 @@ export interface Size {
   height: number
 }
 
+export interface Scrollbar {
+  x: number
+  y: number
+  width: number
+  height: number
+  hitX: number
+  hitWidth: number
+  thumbY: number
+  thumbHeight: number
+}
+
 export interface LayoutBox {
   source: HostElement
   x: number
@@ -55,6 +67,9 @@ export interface LayoutBox {
   width: number
   height: number
   style: Style
+  scrollTop: number
+  maxScrollY: number
+  scrollbar: Scrollbar | null
   children: LayoutBox[]
 }
 
@@ -108,10 +123,43 @@ export interface Caret {
   fontSize: number
 }
 
+export interface LayoutEvent {
+  x: number
+  y: number
+  width: number
+  height: number
+  scrollTop: number
+  maxScrollY: number
+}
+
 export interface HostPointerEvent {
   type: 'click' | 'pointerdown' | 'pointerup' | 'pointermove'
   x: number
   y: number
+}
+
+export interface PointerEvent extends HostPointerEvent {
+  scrollTop?: number
+  maxScrollY?: number
+  scrollbar?: {
+    thumb: boolean
+    trackY: number
+    trackHeight: number
+    thumbY: number
+    thumbHeight: number
+  }
+}
+
+export interface HostWheelEvent {
+  type: 'wheel'
+  x: number
+  y: number
+  deltaY: number
+}
+
+export interface WheelEvent extends HostWheelEvent {
+  scrollTop: number
+  maxScrollY: number
 }
 
 export interface HostKeyEvent {
@@ -124,6 +172,7 @@ export interface RenderHost {
   measureText(text: string, style: Style): TextMetrics
   render(frame: RenderFrame): void
   setPointerHandler(handler: (event: HostPointerEvent) => void): void
+  setWheelHandler(handler: (event: HostWheelEvent) => void): void
   setKeyHandler(handler: (event: HostKeyEvent) => void): void
   setTextInputHandler(handler: (text: string) => void): void
   setResizeHandler(handler: () => void): void

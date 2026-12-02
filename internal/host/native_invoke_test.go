@@ -13,7 +13,7 @@ func newNativeInvokeTestApplication(t *testing.T, method string) *application {
 globalThis.nativeResult = "";
 globalThis.nativeError = "";
 globalThis.__vuedrawDesktop = {
-  dispatchPointer() {}, keyDown() {}, textInput() {}, resize() {}
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
 };
 globalThis.nativePromise = globalThis.__vuedrawNative.invoke(`+strconv.Quote(method)+`, "null").then(
   value => { globalThis.nativeResult = value; },
