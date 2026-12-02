@@ -1,5 +1,7 @@
 # VueDraw
 
+<img width="480" height="480" alt="image" src="https://github.com/user-attachments/assets/e2ceffb9-8cc1-4828-a2d0-2c0eaeb69270" />
+
 VueDraw is an experimental desktop UI framework built with Vue SFC, a custom Vue renderer, goja, and a lightweight native backend written in Go.
 
 > [!WARNING]
