@@ -58,14 +58,14 @@ func (e *Engine) requestScrollFrame(id int) {
 		return
 	}
 	if e.requestFrame == nil {
-		e.advanceScroll(0)
+		e.advanceScrollAndSchedule(0, false)
 		return
 	}
 	e.framePending = true
 	frameID, err := e.requestFrame(e.advanceScroll)
 	if err != nil {
 		e.framePending = false
-		e.advanceScroll(0)
+		e.advanceScrollAndSchedule(0, false)
 		return
 	}
 	e.frameID = frameID
@@ -131,6 +131,10 @@ func (e *Engine) advanceScrollState(state *scrollState, timestamp float64) (bool
 }
 
 func (e *Engine) advanceScroll(timestamp float64) {
+	e.advanceScrollAndSchedule(timestamp, true)
+}
+
+func (e *Engine) advanceScrollAndSchedule(timestamp float64, schedule bool) {
 	e.framePending = false
 	e.frameID = 0
 	changed := false
@@ -143,13 +147,17 @@ func (e *Engine) advanceScroll(timestamp float64) {
 			}
 			continue
 		}
-		state := e.states[id]
-		if state == nil {
-			delete(e.active, id)
-			continue
+		active := false
+		if state := e.states[id]; state != nil {
+			stateActive, stateChanged := e.advanceScrollState(state, timestamp)
+			active = active || stateActive
+			changed = changed || stateChanged
 		}
-		active, stateChanged := e.advanceScrollState(state, timestamp)
-		changed = changed || stateChanged
+		if state := e.buttonStates[id]; state != nil {
+			stateActive, stateChanged := e.advanceButton(state, timestamp)
+			active = active || stateActive
+			changed = changed || stateChanged
+		}
 		if !active {
 			delete(e.active, id)
 		}
@@ -157,9 +165,11 @@ func (e *Engine) advanceScroll(timestamp float64) {
 	if changed {
 		e.notifyChange()
 	}
-	for id := range e.active {
-		e.requestScrollFrame(id)
-		break
+	if schedule {
+		for id := range e.active {
+			e.requestScrollFrame(id)
+			break
+		}
 	}
 }
 
@@ -233,6 +243,7 @@ func (e *Engine) WheelImmediate(box *Box, deltaY float64) {
 }
 
 func (e *Engine) Pointer(box *Box, eventType string, x, y float64) {
+	e.pointerButtons(box, eventType)
 	if eventType == "pointerdown" && box != nil && box.Scrollbar != nil &&
 		x >= box.Scrollbar.HitX && x <= box.Scrollbar.HitX+box.Scrollbar.HitWidth &&
 		y >= box.Scrollbar.Y && y <= box.Scrollbar.Y+box.Scrollbar.Height {
@@ -290,6 +301,18 @@ func (e *Engine) prune(seen map[int]bool) {
 			delete(e.active, id)
 		}
 	}
+	for id := range e.buttonStates {
+		if !seen[id] {
+			delete(e.buttonStates, id)
+			delete(e.active, id)
+		}
+	}
+	if !seen[e.buttonHoverID] {
+		e.buttonHoverID = 0
+	}
+	if !seen[e.buttonPressID] {
+		e.buttonPressID = 0
+	}
 }
 
 func (e *Engine) Close() {
@@ -299,4 +322,7 @@ func (e *Engine) Close() {
 	e.framePending = false
 	e.frameID = 0
 	clear(e.active)
+	clear(e.buttonStates)
+	e.buttonHoverID = 0
+	e.buttonPressID = 0
 }

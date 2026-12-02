@@ -415,6 +415,11 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 		}
 		if !parentClipped || clip != nil {
 			commands = append(commands, Command{Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: style.BackgroundColor, Radius: style.BorderRadius, Clip: clip})
+			if box.Node.Type == "button" {
+				if overlay := e.buttonOverlay(box.Node.ID); overlay != "" {
+					commands = append(commands, Command{Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: overlay, Radius: style.BorderRadius, Clip: clip})
+				}
+			}
 		}
 	}
 	if isText(box.Node) {

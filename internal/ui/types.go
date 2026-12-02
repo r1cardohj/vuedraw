@@ -125,6 +125,9 @@ type Engine struct {
 	caretCursor     int
 	caretPhaseStart *float64
 	caretVisible    bool
+	buttonStates    map[int]*buttonState
+	buttonHoverID   int
+	buttonPressID   int
 }
 
 func NewEngine(measurer Measurer) *Engine {
@@ -134,6 +137,7 @@ func NewEngine(measurer Measurer) *Engine {
 		states:       make(map[int]*scrollState),
 		active:       make(map[int]bool),
 		caretVisible: true,
+		buttonStates: make(map[int]*buttonState),
 	}
 }
 
