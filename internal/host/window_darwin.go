@@ -386,9 +386,9 @@ func (host *nativeWindow) wheel(view objc.ID, event objc.ID) {
 	bounds := objc.Send[nsRect](view, selector("bounds"))
 	x := point.X
 	y := bounds.Size.Height - point.Y
+	precise := objc.Send[bool](event, selector("hasPreciseScrollingDeltas"))
 	delta := cocoaScrollDelta(
-		objc.Send[float64](event, selector("scrollingDeltaY")),
-		objc.Send[bool](event, selector("hasPreciseScrollingDeltas")),
+		objc.Send[float64](event, selector("scrollingDeltaY")), precise,
 	)
 	target := 0
 	maximum := 0.0
@@ -399,7 +399,11 @@ func (host *nativeWindow) wheel(view objc.ID, event objc.ID) {
 			target = box.Node.ID
 			maximum = box.MaxScrollY
 			current = box.ScrollTop
-			host.app.nativeUI.Wheel(box, delta)
+			if precise {
+				host.app.nativeUI.WheelImmediate(box, delta)
+			} else {
+				host.app.nativeUI.Wheel(box, delta)
+			}
 		}
 	}
 	if _, err := host.app.wheel(

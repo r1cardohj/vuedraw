@@ -194,6 +194,30 @@ func (e *Engine) Wheel(box *Box, deltaY float64) {
 	}
 }
 
+// WheelImmediate applies a continuous scroll delta without starting an ease-out animation.
+func (e *Engine) WheelImmediate(box *Box, deltaY float64) {
+	for box != nil && box.Node.Style.OverflowY != "scroll" {
+		box = box.Parent
+	}
+	if box == nil || box.MaxScrollY <= 0 || deltaY == 0 {
+		return
+	}
+	state := e.scrollState(box.Node.ID)
+	if state.dragging {
+		return
+	}
+	state.maximum = box.MaxScrollY
+	next := clampScroll(state.current+deltaY, state.maximum)
+	changed := next != state.current
+	state.current = next
+	state.target = next
+	state.from = next
+	state.started = nil
+	if changed {
+		e.notifyChange()
+	}
+}
+
 func (e *Engine) Pointer(box *Box, eventType string, x, y float64) {
 	if eventType == "pointerdown" && box != nil && box.Scrollbar != nil &&
 		x >= box.Scrollbar.HitX && x <= box.Scrollbar.HitX+box.Scrollbar.HitWidth &&

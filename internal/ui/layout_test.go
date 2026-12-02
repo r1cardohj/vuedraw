@@ -102,6 +102,57 @@ func TestScrollAnimationAndReverse(t *testing.T) {
 	}
 }
 
+func TestImmediateScrollTracksContinuousDeltas(t *testing.T) {
+	scheduler := newTestScheduler()
+	engine := NewEngine(testMeasurer{})
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel)
+	changes := 0
+	engine.SetOnChange(func() {
+		changes++
+		engine.Render(engine.roots, engine.focusedID)
+	})
+	engine.Render([]*Node{scrollFixture()}, 0)
+
+	engine.WheelImmediate(engine.FindBox(2), 12.5)
+	if got := engine.FindBox(1).ScrollTop; got != 12.5 {
+		t.Fatalf("immediate scroll = %v, want 12.5", got)
+	}
+	engine.WheelImmediate(engine.FindBox(1), 3.25)
+	if got := engine.FindBox(1).ScrollTop; got != 15.75 {
+		t.Fatalf("accumulated scroll = %v, want 15.75", got)
+	}
+	engine.WheelImmediate(engine.FindBox(1), -4.75)
+	if got := engine.FindBox(1).ScrollTop; got != 11 {
+		t.Fatalf("reverse scroll = %v, want 11", got)
+	}
+	engine.WheelImmediate(engine.FindBox(1), 100)
+	if got := engine.FindBox(1).ScrollTop; got != 40 {
+		t.Fatalf("clamped scroll = %v, want 40", got)
+	}
+	if changes != 4 {
+		t.Fatalf("change notifications = %d, want 4", changes)
+	}
+	if len(scheduler.callbacks) != 0 {
+		t.Fatal("immediate scroll scheduled an ease-out frame")
+	}
+}
+
+func TestImmediateScrollInterruptsWheelAnimation(t *testing.T) {
+	scheduler := newTestScheduler()
+	engine := NewEngine(testMeasurer{})
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel)
+	engine.SetOnChange(func() { engine.Render(engine.roots, engine.focusedID) })
+	engine.Render([]*Node{scrollFixture()}, 0)
+
+	engine.Wheel(engine.FindBox(1), 120)
+	scheduler.advance(0)
+	engine.WheelImmediate(engine.FindBox(1), 5)
+	scheduler.advance(16)
+	if got := engine.FindBox(1).ScrollTop; got != 5 {
+		t.Fatalf("scroll returned to stale animation target: %v, want 5", got)
+	}
+}
+
 func TestScrollbarTrackAndDrag(t *testing.T) {
 	scheduler := newTestScheduler()
 	engine := NewEngine(testMeasurer{})
