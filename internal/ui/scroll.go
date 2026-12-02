@@ -3,19 +3,22 @@ package ui
 import "math"
 
 type scrollState struct {
-	requested    float64
-	hasRequested bool
-	current      float64
-	target       float64
-	from         float64
-	maximum      float64
-	started      *float64
-	dragging     bool
-	dragStartY   float64
-	dragFrom     float64
-	dragMaximum  float64
-	dragTravel   float64
-	pendingDragY float64
+	requested      float64
+	hasRequested   bool
+	current        float64
+	target         float64
+	from           float64
+	maximum        float64
+	started        *float64
+	dragging       bool
+	dragStartY     float64
+	dragFrom       float64
+	dragMaximum    float64
+	dragTravel     float64
+	pendingDragY   float64
+	visualFrom     float64
+	visualStart    *float64
+	visualProgress float64
 }
 
 func clampScroll(value, maximum float64) float64 {
@@ -68,26 +71,43 @@ func (e *Engine) requestScrollFrame(id int) {
 	e.frameID = frameID
 }
 
-func (e *Engine) advanceScroll(timestamp float64) {
-	e.framePending = false
-	e.frameID = 0
+func (e *Engine) advanceScrollState(state *scrollState, timestamp float64) (bool, bool) {
 	changed := false
-	for id := range e.active {
-		state := e.states[id]
-		if state == nil {
-			delete(e.active, id)
-			continue
+	active := false
+	if state.dragging {
+		next := clampScroll(state.dragFrom+(state.pendingDragY-state.dragStartY)*state.dragMaximum/state.dragTravel, state.dragMaximum)
+		if next != state.current {
+			state.current = next
+			state.target = next
+			changed = true
 		}
-		if state.dragging {
-			next := clampScroll(state.dragFrom+(state.pendingDragY-state.dragStartY)*state.dragMaximum/state.dragTravel, state.dragMaximum)
-			if next != state.current {
-				state.current = next
-				state.target = next
-				changed = true
-			}
-			delete(e.active, id)
-			continue
+	}
+	visualTarget := 0.0
+	if state.dragging {
+		visualTarget = 1
+	}
+	if state.visualStart != nil || state.visualProgress != visualTarget {
+		if state.visualStart == nil {
+			value := timestamp
+			state.visualStart = &value
+			state.visualFrom = state.visualProgress
 		}
+		progress := clampScroll((timestamp-*state.visualStart)/100, 1)
+		target := visualTarget
+		eased := 1 - math.Pow(1-progress, 3)
+		next := state.visualFrom + (target-state.visualFrom)*eased
+		if next != state.visualProgress {
+			state.visualProgress = next
+			changed = true
+		}
+		if progress < 1 {
+			active = true
+		} else {
+			state.visualStart = nil
+		}
+	}
+	if !state.dragging && (state.started != nil || state.current != state.target) {
+		active = true
 		if state.started == nil {
 			value := timestamp
 			state.started = &value
@@ -99,9 +119,30 @@ func (e *Engine) advanceScroll(timestamp float64) {
 			state.current = next
 			changed = true
 		}
-		if progress >= 1 || state.current == state.target {
+		if progress < 1 && state.current != state.target {
+			active = true
+		} else {
 			state.current = state.target
 			state.started = nil
+			active = false
+		}
+	}
+	return active, changed
+}
+
+func (e *Engine) advanceScroll(timestamp float64) {
+	e.framePending = false
+	e.frameID = 0
+	changed := false
+	for id := range e.active {
+		state := e.states[id]
+		if state == nil {
+			delete(e.active, id)
+			continue
+		}
+		active, stateChanged := e.advanceScrollState(state, timestamp)
+		changed = changed || stateChanged
+		if !active {
 			delete(e.active, id)
 		}
 	}
@@ -159,7 +200,10 @@ func (e *Engine) Pointer(box *Box, eventType string, x, y float64) {
 			state.dragTravel = math.Max(1, box.Scrollbar.Height-box.Scrollbar.ThumbHeight)
 			state.target = state.current
 			state.started = nil
+			state.visualFrom = state.visualProgress
+			state.visualStart = nil
 			e.pointerCapture = box.Node.ID
+			e.requestScrollFrame(box.Node.ID)
 		} else {
 			direction := 1.0
 			if y < box.Scrollbar.ThumbY {
@@ -184,8 +228,11 @@ func (e *Engine) Pointer(box *Box, eventType string, x, y float64) {
 		state.target = state.current
 		state.dragging = false
 		state.started = nil
-		delete(e.active, e.pointerCapture)
+		state.visualFrom = state.visualProgress
+		state.visualStart = nil
+		id := e.pointerCapture
 		e.pointerCapture = 0
+		e.requestScrollFrame(id)
 		e.notifyChange()
 	}
 }

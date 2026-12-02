@@ -136,8 +136,10 @@ foreach ($y in 240..350) {
   [VueDrawTodoWin32]::SetCursorPos($dragPoint.X, $dragPoint.Y + $y - 240) | Out-Null
   Start-Sleep -Milliseconds 8
 }
+$dragActivePath = Join-Path $env:TEMP 'vuedraw-todo-drag-active.png'
+Wait-ScreenshotSettled $handle $dragActivePath
 [VueDrawTodoWin32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
 Wait-ScreenshotSettled $handle $dragAfterPath
 Assert-ScreenshotChanged $scrollAfterPath $dragAfterPath 'dragging the scrollbar'
 
-Write-Output "screenshots: $beforePath $typedPath $addedPath $toggledPath $deletedPath $scrollBeforePath $scrollAfterPath $dragAfterPath"
+Write-Output "screenshots: $beforePath $typedPath $addedPath $toggledPath $deletedPath $scrollBeforePath $scrollAfterPath $dragActivePath $dragAfterPath"

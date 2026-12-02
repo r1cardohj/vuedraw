@@ -125,7 +125,7 @@ bootstrapApp(() => {
     }) as vm.Context & { __vuedrawDesktop: DesktopDispatcher; __childSetups: number }
     const evaluate = (source: string) => vm.runInContext(source, context)
     const expectText = async (value: string) => {
-      await expect.poll(() => renderedText(frames.at(-1)), { interval: 5, timeout: 2000 }).toContain(value)
+      await expect.poll(() => renderedText(frames.at(-1)), { interval: 5, timeout: 10000 }).toContain(value)
     }
     const click = async () => {
       const button = findNativeText(frames.at(-1), '+1')

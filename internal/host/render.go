@@ -224,7 +224,7 @@ func drawRect(target *image.RGBA, command renderCommand) {
 	}
 	clr := parseColor(command.Color)
 	if command.Radius <= 0 {
-		draw.Draw(target, bounds, image.NewUniform(clr), image.Point{}, draw.Src)
+		draw.Draw(target, bounds, image.NewUniform(clr), image.Point{}, draw.Over)
 		return
 	}
 
@@ -273,12 +273,20 @@ func parseColor(value string) color.NRGBA {
 	if len(value) == 3 {
 		value = string([]byte{value[0], value[0], value[1], value[1], value[2], value[2]})
 	}
-	if len(value) != 6 {
+	if len(value) == 4 {
+		value = string([]byte{value[0], value[0], value[1], value[1], value[2], value[2], value[3], value[3]})
+	}
+	if len(value) != 6 && len(value) != 8 {
 		return color.NRGBA{A: 255}
 	}
 	number, err := strconv.ParseUint(value, 16, 32)
 	if err != nil {
 		return color.NRGBA{A: 255}
 	}
-	return color.NRGBA{R: uint8(number >> 16), G: uint8(number >> 8), B: uint8(number), A: 255}
+	alpha := uint8(255)
+	if len(value) == 8 {
+		alpha = uint8(number)
+		number >>= 8
+	}
+	return color.NRGBA{R: uint8(number >> 16), G: uint8(number >> 8), B: uint8(number), A: alpha}
 }

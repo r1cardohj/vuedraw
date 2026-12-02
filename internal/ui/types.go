@@ -83,6 +83,7 @@ type Scrollbar struct {
 	HitWidth    float64
 	ThumbY      float64
 	ThumbHeight float64
+	Color       string
 }
 
 type Box struct {

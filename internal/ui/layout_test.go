@@ -151,6 +151,42 @@ func TestBackgroundWithoutClip(t *testing.T) {
 	}
 }
 
+func TestScrollbarPressFeedback(t *testing.T) {
+	scheduler := newTestScheduler()
+	engine := NewEngine(testMeasurer{})
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel)
+	engine.SetOnChange(func() { engine.Render(engine.roots, engine.focusedID) })
+	root := scrollFixture()
+	engine.Render([]*Node{root}, 0)
+	if got := engine.FindBox(1).Scrollbar.Width; got != 8 {
+		t.Fatalf("idle scrollbar width = %v, want 8", got)
+	}
+	engine.Pointer(engine.FindBox(1), "pointerdown", 95, 10)
+	scheduler.advance(0)
+	scheduler.advance(50)
+	if got := engine.FindBox(1).Scrollbar.Width; got != 8 {
+		t.Fatalf("pressed transition width = %v, want fixed 8", got)
+	}
+	scheduler.advance(100)
+	bar := engine.FindBox(1).Scrollbar
+	if bar.Width != 8 || bar.Color != "#0000008c" {
+		t.Fatalf("pressed scrollbar = width %v color %q", bar.Width, bar.Color)
+	}
+	engine.Pointer(engine.FindBox(1), "pointermove", 95, 20)
+	scheduler.advance(150)
+	bar = engine.FindBox(1).Scrollbar
+	if bar.Color != "#0000008c" {
+		t.Fatalf("moving restarted the press transition: %q", bar.Color)
+	}
+	engine.Pointer(engine.FindBox(1), "pointerup", 95, 20)
+	scheduler.advance(200)
+	scheduler.advance(300)
+	bar = engine.FindBox(1).Scrollbar
+	if bar.Width != 8 || bar.Color != "#00000059" {
+		t.Fatalf("released scrollbar = width %v color %q", bar.Width, bar.Color)
+	}
+}
+
 func TestScrollClippingAndPrune(t *testing.T) {
 	engine := NewEngine(testMeasurer{})
 	root := scrollFixture()

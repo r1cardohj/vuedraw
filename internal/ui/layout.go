@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -142,17 +143,26 @@ func shrink(style Style) float64 {
 	return math.Max(0, *style.FlexShrink)
 }
 
-func resolveScrollbar(box *Box) *Scrollbar {
+func scrollbarColor(progress float64) string {
+	return fmt.Sprintf("#000000%02x", int(math.Round(89+51*progress)))
+}
+
+func (e *Engine) resolveScrollbar(box *Box) *Scrollbar {
 	if box.Node.Style.OverflowY != "scroll" || box.MaxScrollY <= 0 {
 		return nil
 	}
-	width := math.Min(6, box.Width)
+	progress := 0.0
+	if state := e.states[box.Node.ID]; state != nil {
+		progress = state.visualProgress
+	}
+	width := math.Min(8, box.Width)
 	hitWidth := math.Min(20, box.Width)
 	thumbHeight := math.Min(box.Height, math.Max(20, box.Height*box.Height/(box.Height+box.MaxScrollY)))
 	return &Scrollbar{
 		X: box.X + box.Width - width, Y: box.Y, Width: width, Height: box.Height,
 		HitX: box.X + box.Width - hitWidth, HitWidth: hitWidth,
 		ThumbY: box.Y + (box.Height-thumbHeight)*box.ScrollTop/box.MaxScrollY, ThumbHeight: thumbHeight,
+		Color: scrollbarColor(progress),
 	}
 }
 
@@ -254,7 +264,7 @@ func (e *Engine) layoutElement(node *Node, x, y, availableWidth, availableHeight
 		box.MaxScrollY = math.Max(0, contentHeight-innerHeight)
 		box.ScrollTop = e.layoutScroll(node.ID, node.ScrollTop, box.MaxScrollY)
 	}
-	box.Scrollbar = resolveScrollbar(box)
+	box.Scrollbar = e.resolveScrollbar(box)
 	justifyOffset := 0.0
 	if style.JustifyContent == "center" {
 		justifyOffset = freeMain / 2
@@ -441,7 +451,7 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 	}
 	if box.Scrollbar != nil {
 		bar := box.Scrollbar
-		commands = append(commands, Command{Kind: "rect", X: bar.X, Y: bar.ThumbY, Width: bar.Width, Height: bar.ThumbHeight, Color: "#94a3b8", Radius: bar.Width / 2, Clip: parentClip})
+		commands = append(commands, Command{Kind: "rect", X: bar.X, Y: bar.ThumbY, Width: bar.Width, Height: bar.ThumbHeight, Color: bar.Color, Radius: bar.Width / 2, Clip: parentClip})
 	}
 	return commands
 }

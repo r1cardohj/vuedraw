@@ -16,7 +16,9 @@ func TestParseColor(t *testing.T) {
 		{name: "without hash", value: "008080", want: color.NRGBA{G: 128, B: 128, A: 255}},
 		{name: "shorthand", value: "#abc", want: color.NRGBA{R: 170, G: 187, B: 204, A: 255}},
 		{name: "empty", value: "", want: color.NRGBA{A: 255}},
-		{name: "unsupported length", value: "#11223344", want: color.NRGBA{A: 255}},
+		{name: "alpha", value: "#11223344", want: color.NRGBA{R: 17, G: 34, B: 51, A: 68}},
+		{name: "shorthand alpha", value: "#abcd", want: color.NRGBA{R: 170, G: 187, B: 204, A: 221}},
+		{name: "unsupported length", value: "#11223", want: color.NRGBA{A: 255}},
 		{name: "invalid digit", value: "#gg0000", want: color.NRGBA{A: 255}},
 	}
 
