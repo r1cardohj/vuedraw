@@ -1,0 +1,479 @@
+package ui
+
+import (
+	"math"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+type edges struct {
+	top    float64
+	right  float64
+	bottom float64
+	left   float64
+}
+
+func length(value any, available float64) (float64, bool) {
+	switch value := value.(type) {
+	case float64:
+		return value, true
+	case int:
+		return float64(value), true
+	case string:
+		percent := strings.HasSuffix(value, "%")
+		raw := strings.TrimSuffix(strings.TrimSuffix(value, "px"), "%")
+		parsed, err := strconv.ParseFloat(raw, 64)
+		if err != nil {
+			return 0, false
+		}
+		if percent {
+			return available * parsed / 100, true
+		}
+		return parsed, true
+	default:
+		return 0, false
+	}
+}
+
+func edgesOf(style Style) edges {
+	padding := 0.0
+	if style.Padding != nil {
+		padding = *style.Padding
+	}
+	result := edges{top: padding, right: padding, bottom: padding, left: padding}
+	if style.PaddingTop != nil {
+		result.top = *style.PaddingTop
+	}
+	if style.PaddingRight != nil {
+		result.right = *style.PaddingRight
+	}
+	if style.PaddingBottom != nil {
+		result.bottom = *style.PaddingBottom
+	}
+	if style.PaddingLeft != nil {
+		result.left = *style.PaddingLeft
+	}
+	return result
+}
+
+func isText(node *Node) bool {
+	return node.Type == "text" || node.Type == "button" || node.Type == "input"
+}
+
+func elementText(node *Node) string {
+	if node.Type == "input" {
+		if node.Value != "" {
+			return node.Value
+		}
+		return node.Placeholder
+	}
+	return node.Text
+}
+
+func fontSize(style Style) float64 {
+	if style.FontSize <= 0 {
+		return 16
+	}
+	return style.FontSize
+}
+
+func fontWeight(style Style) any {
+	if style.FontWeight == nil {
+		return 400
+	}
+	return style.FontWeight
+}
+
+func (e *Engine) measureElement(node *Node, availableWidth, availableHeight float64) Size {
+	style := node.Style
+	edges := edgesOf(style)
+	horizontal := edges.left + edges.right
+	vertical := edges.top + edges.bottom
+	contentWidth := 0.0
+	contentHeight := 0.0
+	if isText(node) {
+		metrics := e.measurer.Measure(elementText(node), fontSize(style), fontWeight(style))
+		contentWidth, contentHeight = metrics.Width, metrics.Height
+	} else {
+		sizes := make([]Size, len(node.Children))
+		for index, child := range node.Children {
+			sizes[index] = e.measureElement(child, availableWidth-horizontal, availableHeight-vertical)
+		}
+		totalGap := math.Max(0, float64(len(node.Children)-1)) * style.Gap
+		if style.FlexDirection == "row" {
+			for _, child := range sizes {
+				contentWidth += child.Width
+			}
+			contentWidth += totalGap
+			for _, child := range sizes {
+				contentHeight = math.Max(contentHeight, child.Height)
+			}
+		} else {
+			for _, child := range sizes {
+				contentWidth = math.Max(contentWidth, child.Width)
+				contentHeight += child.Height
+			}
+			contentHeight += totalGap
+		}
+	}
+	width := contentWidth + horizontal
+	height := contentHeight + vertical
+	if resolved, ok := length(style.Width, availableWidth); ok {
+		width = resolved
+	}
+	if resolved, ok := length(style.Height, availableHeight); ok {
+		height = resolved
+	}
+	return Size{Width: width, Height: height}
+}
+
+func grow(style Style) float64 {
+	if style.FlexGrow == nil {
+		return 0
+	}
+	return math.Max(0, *style.FlexGrow)
+}
+
+func shrink(style Style) float64 {
+	if style.FlexShrink == nil {
+		return 1
+	}
+	return math.Max(0, *style.FlexShrink)
+}
+
+func resolveScrollbar(box *Box) *Scrollbar {
+	if box.Node.Style.OverflowY != "scroll" || box.MaxScrollY <= 0 {
+		return nil
+	}
+	width := math.Min(6, box.Width)
+	hitWidth := math.Min(20, box.Width)
+	thumbHeight := math.Min(box.Height, math.Max(20, box.Height*box.Height/(box.Height+box.MaxScrollY)))
+	return &Scrollbar{
+		X: box.X + box.Width - width, Y: box.Y, Width: width, Height: box.Height,
+		HitX: box.X + box.Width - hitWidth, HitWidth: hitWidth,
+		ThumbY: box.Y + (box.Height-thumbHeight)*box.ScrollTop/box.MaxScrollY, ThumbHeight: thumbHeight,
+	}
+}
+
+func (e *Engine) layoutElement(node *Node, x, y, availableWidth, availableHeight float64, override *Size) *Box {
+	style := node.Style
+	measured := Size{}
+	if override == nil {
+		measured = e.measureElement(node, availableWidth, availableHeight)
+	} else {
+		measured = *override
+	}
+	edge := edgesOf(style)
+	box := &Box{Node: node, X: x, Y: y, Width: measured.Width, Height: measured.Height}
+	if isText(node) {
+		return box
+	}
+
+	innerWidth := math.Max(0, box.Width-edge.left-edge.right)
+	innerHeight := math.Max(0, box.Height-edge.top-edge.bottom)
+	sizes := make([]Size, len(node.Children))
+	for index, child := range node.Children {
+		sizes[index] = e.measureElement(child, innerWidth, innerHeight)
+	}
+	gap := style.Gap
+	isRow := style.FlexDirection == "row"
+	occupiedMain := math.Max(0, float64(len(node.Children)-1)) * gap
+	for _, child := range sizes {
+		if isRow {
+			occupiedMain += child.Width
+		} else {
+			occupiedMain += child.Height
+		}
+	}
+	innerMain := innerHeight
+	if isRow {
+		innerMain = innerWidth
+	}
+	freeMain := math.Max(0, innerMain-occupiedMain)
+	if occupiedMain > innerMain && !(style.OverflowY == "scroll" && !isRow) {
+		weights := make([]float64, len(node.Children))
+		totalWeight := 0.0
+		for index, child := range node.Children {
+			base := sizes[index].Height
+			if isRow {
+				base = sizes[index].Width
+			}
+			weights[index] = base * shrink(child.Style)
+			totalWeight += weights[index]
+		}
+		overflow := occupiedMain - innerMain
+		if totalWeight > 0 {
+			for index := range sizes {
+				base := sizes[index].Height
+				if isRow {
+					base = sizes[index].Width
+				}
+				value := math.Max(0, base-overflow*weights[index]/totalWeight)
+				if isRow {
+					sizes[index].Width = value
+				} else {
+					sizes[index].Height = value
+				}
+			}
+			occupiedMain = math.Max(0, float64(len(node.Children)-1)) * gap
+			for _, child := range sizes {
+				if isRow {
+					occupiedMain += child.Width
+				} else {
+					occupiedMain += child.Height
+				}
+			}
+		}
+		freeMain = math.Max(0, innerMain-occupiedMain)
+	}
+	totalGrow := 0.0
+	for _, child := range node.Children {
+		totalGrow += grow(child.Style)
+	}
+	if totalGrow > 0 && freeMain > 0 {
+		for index, child := range node.Children {
+			growth := freeMain * grow(child.Style) / totalGrow
+			if isRow {
+				sizes[index].Width += growth
+			} else {
+				sizes[index].Height += growth
+			}
+			occupiedMain += growth
+		}
+		freeMain = math.Max(0, innerMain-occupiedMain)
+	}
+	if style.OverflowY == "scroll" {
+		contentHeight := occupiedMain
+		if isRow {
+			contentHeight = 0
+			for _, child := range sizes {
+				contentHeight = math.Max(contentHeight, child.Height)
+			}
+		}
+		box.MaxScrollY = math.Max(0, contentHeight-innerHeight)
+		box.ScrollTop = e.layoutScroll(node.ID, node.ScrollTop, box.MaxScrollY)
+	}
+	box.Scrollbar = resolveScrollbar(box)
+	justifyOffset := 0.0
+	if style.JustifyContent == "center" {
+		justifyOffset = freeMain / 2
+	} else if style.JustifyContent == "flex-end" {
+		justifyOffset = freeMain
+	}
+	mainOffset := justifyOffset
+	for index, child := range node.Children {
+		childSize := sizes[index]
+		freeCross := innerWidth - childSize.Width
+		if isRow {
+			freeCross = innerHeight - childSize.Height
+		}
+		crossOffset := 0.0
+		if style.AlignItems == "center" {
+			crossOffset = freeCross / 2
+		} else if style.AlignItems == "flex-end" {
+			crossOffset = freeCross
+		}
+		childX := x + edge.left + crossOffset
+		childY := y + edge.top + mainOffset - box.ScrollTop
+		if isRow {
+			childX = x + edge.left + mainOffset
+			childY = y + edge.top + crossOffset - box.ScrollTop
+		}
+		childOverride := childSize
+		childBox := e.layoutElement(child, childX, childY, innerWidth, innerHeight, &childOverride)
+		childBox.Parent = box
+		box.Children = append(box.Children, childBox)
+		if isRow {
+			mainOffset += childSize.Width + gap
+		} else {
+			mainOffset += childSize.Height + gap
+		}
+	}
+	return box
+}
+
+func utf16Prefix(value string, offset int) string {
+	if offset <= 0 {
+		return ""
+	}
+	units := 0
+	for index, char := range value {
+		next := units + 1
+		if char > 0xffff {
+			next++
+		}
+		if next > offset {
+			return value[:index]
+		}
+		units = next
+		if units == offset {
+			return value[:index+utf8.RuneLen(char)]
+		}
+	}
+	return value
+}
+
+func (e *Engine) inputCaret(box *Box) Caret {
+	edge := edgesOf(box.Node.Style)
+	cursor := utf16Prefix(box.Node.Value, box.Node.Cursor)
+	return Caret{
+		X:        box.X + edge.left + e.measurer.Measure(cursor, fontSize(box.Node.Style), fontWeight(box.Node.Style)).Width,
+		Y:        box.Y + edge.top,
+		Height:   e.measurer.Measure(box.Node.Value, fontSize(box.Node.Style), fontWeight(box.Node.Style)).Height,
+		FontSize: fontSize(box.Node.Style),
+	}
+}
+
+type inputDisplay struct {
+	text   string
+	x      float64
+	clip   ClipRect
+	offset float64
+}
+
+func (e *Engine) inputDisplay(box *Box) inputDisplay {
+	edge := edgesOf(box.Node.Style)
+	contentWidth := math.Max(0, box.Width-edge.left-edge.right)
+	clip := ClipRect{X: box.X + edge.left, Y: box.Y, Width: contentWidth, Height: box.Height}
+	originX := box.X + edge.left
+	full := elementText(box.Node)
+	total := e.measurer.Measure(full, fontSize(box.Node.Style), fontWeight(box.Node.Style)).Width
+	if total <= contentWidth {
+		return inputDisplay{text: full, x: originX, clip: clip}
+	}
+	cursor := utf16Prefix(box.Node.Value, box.Node.Cursor)
+	caretWidth := e.measurer.Measure(cursor, fontSize(box.Node.Style), fontWeight(box.Node.Style)).Width
+	maxOffset := total - contentWidth
+	offset := math.Min(math.Max(caretWidth-contentWidth+2, 0), maxOffset)
+	if caretWidth < offset {
+		offset = math.Max(0, caretWidth-2)
+	}
+	accumulated := 0.0
+	windowStart := 0.0
+	start := -1
+	end := 0
+	for index, char := range full {
+		width := e.measurer.Measure(string(char), fontSize(box.Node.Style), fontWeight(box.Node.Style)).Width
+		if accumulated+width > offset && accumulated < offset+contentWidth {
+			if start < 0 {
+				start = index
+				windowStart = accumulated
+			}
+			end = index + len(string(char))
+		}
+		accumulated += width
+		if accumulated >= offset+contentWidth {
+			break
+		}
+	}
+	text := ""
+	if start >= 0 {
+		text = full[start:end]
+	}
+	return inputDisplay{text: text, x: originX - (windowStart - offset), clip: clip, offset: offset}
+}
+
+func intersectClip(parent *ClipRect, clip ClipRect) *ClipRect {
+	if parent == nil {
+		return &clip
+	}
+	left := math.Max(parent.X, clip.X)
+	top := math.Max(parent.Y, clip.Y)
+	right := math.Min(parent.X+parent.Width, clip.X+clip.Width)
+	bottom := math.Min(parent.Y+parent.Height, clip.Y+clip.Height)
+	if right <= left || bottom <= top {
+		return nil
+	}
+	return &ClipRect{X: left, Y: top, Width: right - left, Height: bottom - top}
+}
+
+func boxClip(box *Box) ClipRect {
+	return ClipRect{X: box.X, Y: box.Y, Width: box.Width, Height: box.Height}
+}
+
+func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentClipped bool) []Command {
+	commands := []Command{}
+	if parentClipped && parentClip == nil {
+		return commands
+	}
+	style := box.Node.Style
+	if style.BackgroundColor != "" {
+		clip := parentClip
+		if parentClipped {
+			clip = intersectClip(parentClip, boxClip(box))
+		}
+		if !parentClipped || clip != nil {
+			commands = append(commands, Command{Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: style.BackgroundColor, Radius: style.BorderRadius, Clip: clip})
+		}
+	}
+	if isText(box.Node) {
+		edge := edgesOf(style)
+		size := fontSize(style)
+		textColor := style.Color
+		if textColor == "" {
+			textColor = "#111827"
+		}
+		if box.Node.Type == "input" && box.Node.Value == "" {
+			textColor = "#9ca3af"
+		}
+		display := inputDisplay{text: elementText(box.Node), x: box.X + edge.left, clip: boxClip(box)}
+		if box.Node.Type == "input" {
+			display = e.inputDisplay(box)
+		}
+		textClip := intersectClip(parentClip, display.clip)
+		if textClip != nil {
+			commands = append(commands, Command{Kind: "text", Text: display.text, X: display.x, Y: box.Y + edge.top + size, Color: textColor, FontSize: size, FontWeight: fontWeight(style), Clip: textClip})
+			if box.Node.ID == focusedID && box.Node.Type == "input" {
+				caret := e.inputCaret(box)
+				commands = append(commands, Command{Kind: "rect", X: caret.X - display.offset, Y: caret.Y, Width: 1, Height: caret.Height, Color: textColor, Clip: textClip})
+			}
+		}
+	}
+	childClip := parentClip
+	childClipped := parentClipped
+	if style.OverflowY == "scroll" {
+		childClip = intersectClip(parentClip, boxClip(box))
+		childClipped = true
+	}
+	for _, child := range box.Children {
+		commands = append(commands, e.commands(child, focusedID, childClip, childClipped)...)
+	}
+	if box.Scrollbar != nil {
+		bar := box.Scrollbar
+		commands = append(commands, Command{Kind: "rect", X: bar.X, Y: bar.ThumbY, Width: bar.Width, Height: bar.ThumbHeight, Color: "#94a3b8", Radius: bar.Width / 2, Clip: parentClip})
+	}
+	return commands
+}
+
+func (e *Engine) Render(roots []*Node, focusedID int) Frame {
+	e.roots = roots
+	e.focusedID = focusedID
+	boxes := make([]*Box, len(roots))
+	seen := make(map[int]bool)
+	for index, root := range roots {
+		boxes[index] = e.layoutElement(root, 0, 0, e.viewport.Width, e.viewport.Height, nil)
+		markSeen(root, seen)
+	}
+	e.prune(seen)
+	e.boxes = boxes
+	commands := []Command{}
+	for _, box := range boxes {
+		commands = append(commands, e.commands(box, focusedID, nil, false)...)
+	}
+	var caret *Caret
+	if focusedID != 0 {
+		if box := findBox(boxes, focusedID); box != nil && box.Node.Type == "input" {
+			value := e.inputCaret(box)
+			caret = &value
+		}
+	}
+	return Frame{Viewport: e.viewport, Boxes: boxes, Commands: commands, Caret: caret}
+}
+
+func markSeen(node *Node, seen map[int]bool) {
+	seen[node.ID] = true
+	for _, child := range node.Children {
+		markSeen(child, seen)
+	}
+}

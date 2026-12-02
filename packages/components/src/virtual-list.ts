@@ -17,17 +17,31 @@ export const VirtualList = defineComponent({
   }>,
   setup(props, { attrs, slots }) {
     const viewportHeight = ref(0)
+    const scrollPosition = ref(0)
+    let rangeStart = -1
+    let rangeEnd = -1
 
     function layout(event: LayoutEvent): void {
       if (viewportHeight.value !== event.height) viewportHeight.value = event.height
+      const itemHeight = Math.max(1, props.itemHeight)
+      const start = Math.max(0, Math.floor(event.scrollTop / itemHeight) - props.overscan)
+      const end = Math.min(props.items.length, Math.ceil((event.scrollTop + event.height) / itemHeight) + props.overscan)
+      if (start !== rangeStart || end !== rangeEnd) {
+        rangeStart = start
+        rangeEnd = end
+        scrollPosition.value = event.scrollTop
+      }
     }
 
     return () => h(ScrollView, {
       ...attrs,
+      rangeItemHeight: props.itemHeight,
+      rangeOverscan: props.overscan,
       onLayout: [attrs.onLayout, layout],
     }, {
-      default: ({ scrollTop }: { scrollTop: number }) => {
+      default: () => {
         if (props.items.length === 0) return slots.empty?.({})
+        const scrollTop = scrollPosition.value
         const itemHeight = Math.max(1, props.itemHeight)
         const overscan = Math.max(0, Math.floor(props.overscan))
         const start = Math.max(0, Math.floor(scrollTop / itemHeight) - overscan)

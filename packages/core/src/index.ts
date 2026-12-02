@@ -7,9 +7,7 @@ export type {
   HostPointerEvent,
   HostWheelEvent,
   LayoutEvent,
-  PointerEvent,
   WheelEvent,
-  RenderFrame,
   RenderHost,
   Style,
 } from '@vuedraw/renderer-interface'

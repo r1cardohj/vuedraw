@@ -2,16 +2,11 @@ import { defineComponent, h, nextTick } from '@vue/runtime-core'
 import { ref } from '@vue/reactivity'
 import { describe, expect, it } from 'vitest'
 import { createApp } from '../src/renderer'
-import type { RenderFrame } from '@vuedraw/renderer-interface'
-import { TestHost } from './helpers'
+import { findNativeText, nativeText, TestHost } from './helpers'
 
 async function flushRender(): Promise<void> {
   await nextTick()
   await new Promise<void>((resolve) => { setTimeout(resolve, 0) })
-}
-
-function renderedText(frame: RenderFrame | undefined): string[] {
-  return frame?.commands.flatMap((command) => command.kind === 'text' ? [command.text] : []) ?? []
 }
 
 describe('createApp', () => {
@@ -31,16 +26,16 @@ describe('createApp', () => {
     const app = createApp(component, host)
 
     app.mount()
-    expect(renderedText(host.frames.at(-1))).toEqual(['0', 'A'])
+    expect(nativeText(host.frames.at(-1))).toEqual(['0', 'A'])
 
     count.value = 1
     await flushRender()
-    expect(renderedText(host.frames.at(-1))).toEqual(['1', 'A'])
+    expect(nativeText(host.frames.at(-1))).toEqual(['1', 'A'])
 
     visible.value = false
     items.value = ['B', 'C']
     await flushRender()
-    expect(renderedText(host.frames.at(-1))).toEqual(['B', 'C'])
+    expect(nativeText(host.frames.at(-1))).toEqual(['B', 'C'])
 
     const frameCount = host.frames.length
     app.unmount()
@@ -67,13 +62,15 @@ describe('createApp', () => {
     const app = createApp(component, host)
     app.mount()
 
-    host.click(10, 10)
+    const button = findNativeText(host.frames.at(-1), '0')
+    expect(button).toBeDefined()
+    host.clickElement(button!.id)
     await flushRender()
-    expect(renderedText(host.frames.at(-1))).toEqual(['1'])
+    expect(nativeText(host.frames.at(-1))).toEqual(['1'])
 
     host.resizeTo(640, 480)
     await flushRender()
-    expect(host.frames.at(-1)?.viewport).toEqual({ width: 640, height: 480 })
+    expect(host.viewport).toEqual({ width: 640, height: 480 })
 
     app.unmount()
   })

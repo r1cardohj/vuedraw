@@ -58,6 +58,7 @@ func (app *application) reloadFromSource(source string) error {
 	}
 
 	app.cancelAnimationFrames()
+	app.nativeUI.Close()
 	fresh, err := newApplicationConfigured("app.js", source, app.config)
 	if err != nil {
 		return err
@@ -70,12 +71,19 @@ func (app *application) reloadFromSource(source string) error {
 	app.renderer = fresh.renderer
 	app.animationFrames = fresh.animationFrames
 	app.animationNextID = fresh.animationNextID
+	app.nativeAnimationFrames = fresh.nativeAnimationFrames
+	app.nativeUI = fresh.nativeUI
+	app.nativeRoots = fresh.nativeRoots
+	app.nativeEnabled = fresh.nativeEnabled
+	app.nativeFocusedID = fresh.nativeFocusedID
+	app.nativeLayouts = fresh.nativeLayouts
 	app.js = fresh.js
 	app.dispatchPointer = fresh.dispatchPointer
 	app.wheel = fresh.wheel
 	app.keyDown = fresh.keyDown
 	app.textInput = fresh.textInput
 	app.resize = fresh.resize
+	app.layout = fresh.layout
 	app.invalidate()
 	return nil
 }

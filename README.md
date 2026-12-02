@@ -82,6 +82,10 @@ To run a bundle with the generic host instead of an application module:
 go run github.com/r1cardohj/vuedraw/cmd/vuedraw-host@latest -app app.js
 ```
 
+## Native UI core
+
+Vue updates are serialized into a declaration tree with stable node IDs. `internal/ui` performs Flex layout, text measurement, scrolling, hit testing, clipping, and display-list generation in Go. Native wheel and scrollbar gestures reuse that tree without running Vue on every animation frame. Virtual lists notify Vue only when their visible range changes.
+
 ## Current capabilities
 
 - Vue SFC and Composition API through a custom `@vue/runtime-core` renderer
@@ -143,7 +147,7 @@ Applications are Go modules: `main.go` calls `vuedraw.NewApp`/`App.Run` from `gi
 ## Repository layout
 
 ```text
-packages/core/               Vue renderer, layout, styles, and events
+packages/core/               Vue renderer and declaration serialization
 packages/renderer-interface/ Host, layout, and render-command interfaces
 packages/native/             Promise-based native APIs
 packages/renderer-desktop/   goja RenderHost adapter
@@ -152,10 +156,11 @@ packages/components/         View, Text, Button, Input, ScrollView, VirtualList
 apps/counter/                Counter Vue SFC example
 apps/todo/                   Todo input and list example
 vuedraw.go, bundle.go        Public Go library: NewApp/Run and bundle loading
+internal/ui/                 Platform-independent Go layout, scrolling, and display lists
 internal/host/               goja and the custom Windows backend
 cmd/vuedraw-host/            Generic host entry point
 native/                      Public Go command registry
 scripts/                     Desktop smoke checks
 ```
 
-See `docs/desktop.md` for the current native architecture. All documentation is descriptive of the current experiment and does not constitute a compatibility promise.
+See `internal/host/README.md` for the current native architecture. All documentation is descriptive of the current experiment and does not constitute a compatibility promise.

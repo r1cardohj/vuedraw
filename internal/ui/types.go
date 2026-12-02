@@ -1,0 +1,185 @@
+package ui
+
+type Size struct {
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+type Measurer interface {
+	Measure(text string, fontSize float64, weight any) Size
+}
+
+type Style struct {
+	Width           any      `json:"width"`
+	Height          any      `json:"height"`
+	Padding         *float64 `json:"padding"`
+	PaddingTop      *float64 `json:"paddingTop"`
+	PaddingRight    *float64 `json:"paddingRight"`
+	PaddingBottom   *float64 `json:"paddingBottom"`
+	PaddingLeft     *float64 `json:"paddingLeft"`
+	Gap             float64  `json:"gap"`
+	FlexGrow        *float64 `json:"flexGrow"`
+	FlexShrink      *float64 `json:"flexShrink"`
+	FlexDirection   string   `json:"flexDirection"`
+	AlignItems      string   `json:"alignItems"`
+	JustifyContent  string   `json:"justifyContent"`
+	OverflowY       string   `json:"overflowY"`
+	BackgroundColor string   `json:"backgroundColor"`
+	BorderRadius    float64  `json:"borderRadius"`
+	Color           string   `json:"color"`
+	FontSize        float64  `json:"fontSize"`
+	FontWeight      any      `json:"fontWeight"`
+}
+
+type Node struct {
+	ID              int     `json:"id"`
+	Type            string  `json:"type"`
+	Text            string  `json:"text"`
+	Value           string  `json:"value"`
+	Placeholder     string  `json:"placeholder"`
+	Cursor          int     `json:"cursor"`
+	ScrollTop       float64 `json:"scrollTop"`
+	Style           Style   `json:"style"`
+	Layout          bool    `json:"layout"`
+	RangeItemHeight float64 `json:"rangeItemHeight"`
+	RangeOverscan   int     `json:"rangeOverscan"`
+	Children        []*Node `json:"children"`
+}
+
+type ClipRect struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+type Command struct {
+	Kind       string    `json:"kind"`
+	X          float64   `json:"x"`
+	Y          float64   `json:"y"`
+	Width      float64   `json:"width"`
+	Height     float64   `json:"height"`
+	Color      string    `json:"color"`
+	Radius     float64   `json:"radius"`
+	Text       string    `json:"text"`
+	FontSize   float64   `json:"fontSize"`
+	FontWeight any       `json:"fontWeight"`
+	Clip       *ClipRect `json:"clip"`
+}
+
+type Caret struct {
+	X        float64 `json:"x"`
+	Y        float64 `json:"y"`
+	Height   float64 `json:"height"`
+	FontSize float64 `json:"fontSize"`
+}
+
+type Scrollbar struct {
+	X           float64
+	Y           float64
+	Width       float64
+	Height      float64
+	HitX        float64
+	HitWidth    float64
+	ThumbY      float64
+	ThumbHeight float64
+}
+
+type Box struct {
+	Node       *Node
+	X          float64
+	Y          float64
+	Width      float64
+	Height     float64
+	ScrollTop  float64
+	MaxScrollY float64
+	Scrollbar  *Scrollbar
+	Children   []*Box
+	Parent     *Box
+}
+
+type Frame struct {
+	Viewport Size
+	Boxes    []*Box
+	Commands []Command
+	Caret    *Caret
+}
+
+type Engine struct {
+	measurer       Measurer
+	viewport       Size
+	roots          []*Node
+	focusedID      int
+	pointerCapture int
+	boxes          []*Box
+	states         map[int]*scrollState
+	active         map[int]bool
+	requestFrame   func(func(float64)) (int, error)
+	cancelFrame    func(int)
+	frameID        int
+	framePending   bool
+	onChange       func()
+}
+
+func NewEngine(measurer Measurer) *Engine {
+	return &Engine{
+		measurer: measurer,
+		viewport: Size{Width: 800, Height: 600},
+		states:   make(map[int]*scrollState),
+		active:   make(map[int]bool),
+	}
+}
+
+func (e *Engine) SetViewport(viewport Size) {
+	e.viewport = viewport
+}
+
+func (e *Engine) SetFrameScheduler(request func(func(float64)) (int, error), cancel func(int)) {
+	e.requestFrame = request
+	e.cancelFrame = cancel
+}
+
+func (e *Engine) SetOnChange(callback func()) {
+	e.onChange = callback
+}
+
+func (e *Engine) Boxes() []*Box {
+	return e.boxes
+}
+
+func (e *Engine) FindBox(id int) *Box {
+	return findBox(e.boxes, id)
+}
+
+func findBox(boxes []*Box, id int) *Box {
+	for _, box := range boxes {
+		if box.Node.ID == id {
+			return box
+		}
+		if found := findBox(box.Children, id); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func (e *Engine) HitTest(x, y float64) *Box {
+	return hitBoxes(e.boxes, x, y)
+}
+
+func hitBoxes(boxes []*Box, x, y float64) *Box {
+	for index := len(boxes) - 1; index >= 0; index-- {
+		box := boxes[index]
+		if x < box.X || y < box.Y || x > box.X+box.Width || y > box.Y+box.Height {
+			continue
+		}
+		if box.Scrollbar != nil && x >= box.Scrollbar.HitX && x <= box.Scrollbar.HitX+box.Scrollbar.HitWidth && y >= box.Scrollbar.Y && y <= box.Scrollbar.Y+box.Scrollbar.Height {
+			return box
+		}
+		if child := hitBoxes(box.Children, x, y); child != nil {
+			return child
+		}
+		return box
+	}
+	return nil
+}

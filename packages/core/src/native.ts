@@ -1,0 +1,47 @@
+import type {
+  HostElement,
+  HostNode,
+  NativeFrameInput,
+  NativeNode,
+} from '@vuedraw/renderer-interface'
+import { resolveStyle } from './styles'
+
+function text(node: HostNode): string {
+  if (node.kind === 'text') return node.text
+  if (node.kind === 'comment') return ''
+  return node.children.map(text).join('')
+}
+
+function hasHandler(value: unknown): boolean {
+  return typeof value === 'function' || Array.isArray(value) && value.some((item) => typeof item === 'function')
+}
+
+export function serializeNativeFrame(
+  root: HostElement,
+  focused: HostElement | null,
+  elements: Map<number, HostElement>,
+): NativeFrameInput {
+  elements.clear()
+  const serialize = (element: HostElement): NativeNode => {
+    const id = element.id ?? 0
+    elements.set(id, element)
+    return {
+      id,
+      type: element.type,
+      text: text(element),
+      value: typeof element.props.value === 'string' ? element.props.value : '',
+      placeholder: typeof element.props.placeholder === 'string' ? element.props.placeholder : '',
+      cursor: typeof element.props.cursor === 'number' ? element.props.cursor : 0,
+      scrollTop: typeof element.props.scrollTop === 'number' ? element.props.scrollTop : 0,
+      style: resolveStyle(element),
+      layout: hasHandler(element.props.onLayout),
+      rangeItemHeight: typeof element.props.rangeItemHeight === 'number' ? element.props.rangeItemHeight : 0,
+      rangeOverscan: typeof element.props.rangeOverscan === 'number' ? element.props.rangeOverscan : 0,
+      children: element.children.flatMap((child) => child.kind === 'element' ? [serialize(child)] : []),
+    }
+  }
+  return {
+    roots: root.children.flatMap((child) => child.kind === 'element' ? [serialize(child)] : []),
+    focusedId: focused?.id ?? 0,
+  }
+}

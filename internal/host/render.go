@@ -78,6 +78,13 @@ type renderer struct {
 	fallbackFaces   map[*opentype.Font]map[int]font.Face
 	fallbacksLoaded bool
 	fallbackData    [][]byte
+	measurements    map[measurementKey]size
+}
+
+type measurementKey struct {
+	content  string
+	fontSize float64
+	weight   float64
 }
 
 func newRenderer() (*renderer, error) {
@@ -96,6 +103,7 @@ func newRenderer() (*renderer, error) {
 		regularFaces:  make(map[int]font.Face),
 		semiBoldFaces: make(map[int]font.Face),
 		fallbackFaces: make(map[*opentype.Font]map[int]font.Face),
+		measurements:  make(map[measurementKey]size),
 	}, nil
 }
 
@@ -139,7 +147,11 @@ func (r *renderer) face(fontSize float64, weight any) font.Face {
 	return face
 }
 
-func (r *renderer) measureText(content string, fontSize float64, weight any) string {
+func (r *renderer) measureSize(content string, fontSize float64, weight any) size {
+	key := measurementKey{content: content, fontSize: fontSize, weight: fontWeightValue(weight)}
+	if cached, ok := r.measurements[key]; ok {
+		return cached
+	}
 	runs := r.textRuns(content, fontSize, weight)
 	width, ascent, descent := measureRuns(runs)
 	if len(runs) == 0 {
@@ -150,7 +162,16 @@ func (r *renderer) measureText(content string, fontSize float64, weight any) str
 	if height < fontSize*1.2 {
 		height = fontSize * 1.2
 	}
-	encoded, _ := json.Marshal(size{Width: float64(width) / 64, Height: height})
+	measured := size{Width: float64(width) / 64, Height: height}
+	if len(r.measurements) >= 8192 {
+		clear(r.measurements)
+	}
+	r.measurements[key] = measured
+	return measured
+}
+
+func (r *renderer) measureText(content string, fontSize float64, weight any) string {
+	encoded, _ := json.Marshal(r.measureSize(content, fontSize, weight))
 	return string(encoded)
 }
 

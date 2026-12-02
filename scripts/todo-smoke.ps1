@@ -127,13 +127,13 @@ Assert-ScreenshotChanged $scrollBeforePath $scrollAfterPath 'scrolling'
 $dragAfterPath = Join-Path $env:TEMP 'vuedraw-todo-drag-after.png'
 $dragPoint = New-Object VueDrawTodoWin32+POINT
 $dragPoint.X = 638
-$dragPoint.Y = 230
+$dragPoint.Y = 240
 [VueDrawTodoWin32]::ClientToScreen($handle, [ref]$dragPoint) | Out-Null
 [VueDrawTodoWin32]::SetCursorPos($dragPoint.X, $dragPoint.Y) | Out-Null
 Start-Sleep -Milliseconds 100
 [VueDrawTodoWin32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
 foreach ($y in 240..350) {
-  [VueDrawTodoWin32]::SetCursorPos($dragPoint.X, $dragPoint.Y + $y - 230) | Out-Null
+  [VueDrawTodoWin32]::SetCursorPos($dragPoint.X, $dragPoint.Y + $y - 240) | Out-Null
   Start-Sleep -Milliseconds 8
 }
 [VueDrawTodoWin32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)

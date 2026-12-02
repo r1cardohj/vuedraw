@@ -8,19 +8,18 @@ import { nextTick } from '@vue/runtime-core'
 import { build } from 'vite'
 import { expect, it } from 'vitest'
 import type { RollupWatcher, RollupWatcherEvent } from 'rollup'
-import type { RenderFrame } from '@vuedraw/renderer-interface'
+import type { NativeFrameInput } from '@vuedraw/renderer-interface'
+import { findNativeText, nativeText } from '../../core/test/helpers'
 import { vuedrawHmr, vuedrawStyles } from '../src/vite-plugin'
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
 const packagePath = (name: string) => path.join(repositoryRoot, 'packages', name)
 
 interface DesktopDispatcher {
-  dispatchPointer(type: string, x: number, y: number): void
+  dispatchPointer(type: string, x: number, y: number, targetId?: number): void
 }
 
-function renderedText(frame: RenderFrame | undefined): string[] {
-  return frame?.commands.flatMap((command) => command.kind === 'text' ? [command.text] : []) ?? []
-}
+const renderedText = nativeText
 
 async function flushRender(): Promise<void> {
   await nextTick()
@@ -112,7 +111,7 @@ bootstrapApp(() => {
     }
 
     await nextBuild()
-    const frames: RenderFrame[] = []
+    const frames: NativeFrameInput[] = []
     const context = vm.createContext({
       __vuedrawNative: {
         getViewport: () => JSON.stringify({ width: 800, height: 600 }),
@@ -120,74 +119,72 @@ bootstrapApp(() => {
           width: text.length * fontSize / 2,
           height: fontSize * 1.2,
         }),
-        render: (frame: string) => { frames.push(JSON.parse(frame) as RenderFrame) },
+        renderTree: (frame: string) => { frames.push(JSON.parse(frame) as NativeFrameInput) },
         log: () => {},
       },
     }) as vm.Context & { __vuedrawDesktop: DesktopDispatcher; __childSetups: number }
     const evaluate = (source: string) => vm.runInContext(source, context)
+    const expectText = async (value: string) => {
+      await expect.poll(() => renderedText(frames.at(-1)), { interval: 5, timeout: 2000 }).toContain(value)
+    }
     const click = async () => {
-      const button = frames.at(-1)?.commands.find((command) => command.kind === 'text' && command.text === '+1')
+      const button = findNativeText(frames.at(-1), '+1')
       expect(button).toBeDefined()
       for (const type of ['pointerdown', 'pointerup', 'click']) {
-        context.__vuedrawDesktop.dispatchPointer(type, (button?.x ?? 0) + 1, (button?.y ?? 0) + 1)
+        context.__vuedrawDesktop.dispatchPointer(type, 0, 0, button!.id)
       }
       await flushRender()
     }
 
     evaluate(await readFile(bundlePath, 'utf-8'))
     await click()
-    expect(renderedText(frames.at(-1))).toContain('1')
+    await expectText('1')
     expect(context.__childSetups).toBe(1)
 
     childSource = childSource.replace('{{ count }}', 'Child: {{ count }}')
     evaluate(await rebuild(childPath, childSource))
-    await flushRender()
-    expect(renderedText(frames.at(-1))).toContain('Child: 1')
+    await expectText('Child: 1')
     await click()
-    expect(renderedText(frames.at(-1))).toContain('Child: 2')
+    await expectText('Child: 2')
 
     appSource = appSource.replace('Root</Text>', 'Root hot</Text>')
     evaluate(await rebuild(appPath, appSource))
-    await flushRender()
-    expect(renderedText(frames.at(-1))).toContain('Root hot')
-    expect(renderedText(frames.at(-1))).toContain('Child: 2')
+    await expectText('Root hot')
+    await expectText('Child: 2')
     await click()
-    expect(renderedText(frames.at(-1))).toContain('Child: 3')
+    await expectText('Child: 3')
 
     childSource = childSource.replace('#2563eb', '#dc2626')
     evaluate(await rebuild(childPath, childSource))
-    await flushRender()
-    expect(renderedText(frames.at(-1))).toContain('Child: 3')
-    expect(frames.at(-1)?.commands.find((command) => command.kind === 'text' && command.text === 'Child: 3')?.color).toBe('#dc2626')
+    await expectText('Child: 3')
+    expect(findNativeText(frames.at(-1), 'Child: 3')?.style.color).toBe('#dc2626')
     expect(context.__childSetups).toBe(1)
     await click()
-    expect(renderedText(frames.at(-1))).toContain('Child: 4')
+    await expectText('Child: 4')
 
     childSource = childSource.replace('\n<style>\n.count { color: #dc2626; }\n</style>\n', '')
     evaluate(await rebuild(childPath, childSource))
     await flushRender()
-    expect(frames.at(-1)?.commands.find((command) => command.kind === 'text' && command.text === 'Child: 4')?.color).toBe('#111827')
+    expect(findNativeText(frames.at(-1), 'Child: 4')?.style.color).toBe('#111827')
     expect(context.__childSetups).toBe(1)
     await click()
-    expect(renderedText(frames.at(-1))).toContain('Child: 5')
+    await expectText('Child: 5')
 
     appSource = appSource.replace('const count = ref(0)', 'const count = ref(0)\nconst scriptRevision = 1')
     evaluate(await rebuild(appPath, appSource))
-    await flushRender()
-    expect(renderedText(frames.at(-1))).toContain('Child: 0')
+    await expectText('Child: 0')
     expect(context.__childSetups).toBe(2)
     await click()
-    expect(renderedText(frames.at(-1))).toContain('Child: 1')
+    await expectText('Child: 1')
 
     const failedBuild = nextBuild()
     await writeFile(appPath, appSource.replace('</View>', ''))
     await expect(failedBuild).rejects.toThrow()
 
     evaluate(await rebuild(appPath, appSource))
-    await flushRender()
-    expect(renderedText(frames.at(-1))).toContain('Child: 1')
+    await expectText('Child: 1')
     await click()
-    expect(renderedText(frames.at(-1))).toContain('Child: 2')
+    await expectText('Child: 2')
   } finally {
     if (watcher) await watcher.close()
     await rm(fixture, { recursive: true, force: true })

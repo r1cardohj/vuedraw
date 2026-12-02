@@ -3,12 +3,9 @@ import { ref } from '@vue/reactivity'
 import { afterEach, describe, expect, it } from 'vitest'
 import { bootstrapApp, installHmrRuntime } from '../src/hmr'
 import { createApp } from '../src/renderer'
-import type { RenderFrame } from '@vuedraw/renderer-interface'
-import { TestHost } from './helpers'
+import { findNativeText, nativeText, TestHost } from './helpers'
 
-function renderedText(frame: RenderFrame | undefined): string[] {
-  return frame?.commands.flatMap((command) => command.kind === 'text' ? [command.text] : []) ?? []
-}
+const renderedText = nativeText
 
 async function flushRender(): Promise<void> {
   await nextTick()
@@ -90,9 +87,9 @@ describe('development HMR', () => {
     globalThis.__vuedrawHmr?.register(id, initialRoot, 'none')
     bootstrapApp(() => createApp(initialRoot, host))
 
-    let button = host.frames.at(-1)?.commands.find((command) => command.kind === 'text' && command.text === '+1')
+    const button = findNativeText(host.frames.at(-1), '+1')
     expect(button).toBeDefined()
-    host.click((button?.x ?? 0) + 1, (button?.y ?? 0) + 1)
+    host.clickElement(button!.id)
     await flushRender()
     expect(renderedText(host.frames.at(-1))).toEqual(['before:1', '+1'])
 
@@ -100,8 +97,7 @@ describe('development HMR', () => {
     await flushRender()
     expect(renderedText(host.frames.at(-1))).toEqual(['after:1', '+1'])
 
-    button = host.frames.at(-1)?.commands.find((command) => command.kind === 'text' && command.text === '+1')
-    host.click((button?.x ?? 0) + 1, (button?.y ?? 0) + 1)
+    host.clickElement(button!.id)
     await flushRender()
     expect(renderedText(host.frames.at(-1))).toEqual(['after:2', '+1'])
   })

@@ -2,19 +2,15 @@ import type {
   HostKeyEvent,
   HostPointerEvent,
   HostWheelEvent,
-  RenderFrame,
+  LayoutEvent,
+  NativeFrameInput,
   RenderHost,
-  Size,
-  Style,
-  TextMetrics,
 } from '@vuedraw/renderer-interface'
 
 interface NativeBridge {
   requestAnimationFrame(callback: (timestamp: number) => void): number
   cancelAnimationFrame(id: number): void
-  getViewport(): string
-  measureText(text: string, fontSize: number, fontWeight: number): string
-  render(frame: string): void
+  renderTree(frame: string): void
   log(level: string, message: string): void
   invoke(method: string, payload: string): Promise<string>
 }
@@ -22,11 +18,12 @@ interface NativeBridge {
 declare global {
   var __vuedrawNative: NativeBridge
   var __vuedrawDesktop: {
-    dispatchPointer(type: HostPointerEvent['type'], x: number, y: number): void
-    wheel(deltaY: number, x: number, y: number): void
+    dispatchPointer(type: HostPointerEvent['type'], x: number, y: number, targetId?: number): void
+    wheel(deltaY: number, x: number, y: number, targetId?: number, maxScrollY?: number, scrollTop?: number): void
     keyDown(key: string): void
     textInput(code: number): void
     resize(): void
+    layout(id: number, event: string): void
   }
 }
 
@@ -36,26 +33,7 @@ class DesktopHost implements RenderHost {
   private keyHandler: ((event: HostKeyEvent) => void) | null = null
   private textInputHandler: ((text: string) => void) | null = null
   private resizeHandler: (() => void) | null = null
-
-  getViewport(): Size {
-    return JSON.parse(globalThis.__vuedrawNative.getViewport()) as Size
-  }
-
-  measureText(text: string, style: Style): TextMetrics {
-    return JSON.parse(globalThis.__vuedrawNative.measureText(
-      text,
-      style.fontSize ?? 16,
-      Number(style.fontWeight ?? 400),
-    )) as TextMetrics
-  }
-
-  render(frame: RenderFrame): void {
-    globalThis.__vuedrawNative.render(JSON.stringify({
-      viewport: frame.viewport,
-      commands: frame.commands,
-      caret: frame.caret ?? null,
-    }))
-  }
+  private layoutHandler: ((id: number, event: LayoutEvent) => void) | null = null
 
   setPointerHandler(handler: (event: HostPointerEvent) => void): void {
     this.pointerHandler = handler
@@ -77,12 +55,20 @@ class DesktopHost implements RenderHost {
     this.resizeHandler = handler
   }
 
-  dispatchPointer(type: HostPointerEvent['type'], x: number, y: number): void {
-    this.pointerHandler?.({ type, x, y })
+  renderTree(frame: NativeFrameInput): void {
+    globalThis.__vuedrawNative.renderTree(JSON.stringify(frame))
   }
 
-  wheel(deltaY: number, x: number, y: number): void {
-    this.wheelHandler?.({ type: 'wheel', deltaY, x, y })
+  setLayoutHandler(handler: (id: number, event: LayoutEvent) => void): void {
+    this.layoutHandler = handler
+  }
+
+  dispatchPointer(type: HostPointerEvent['type'], x: number, y: number, targetId?: number): void {
+    this.pointerHandler?.({ type, x, y, targetId })
+  }
+
+  wheel(deltaY: number, x: number, y: number, targetId?: number, maxScrollY?: number, scrollTop?: number): void {
+    this.wheelHandler?.({ type: 'wheel', deltaY, x, y, targetId, maxScrollY, scrollTop })
   }
 
   keyDown(key: string): void {
@@ -96,6 +82,10 @@ class DesktopHost implements RenderHost {
   resize(): void {
     this.resizeHandler?.()
   }
+
+  layout(id: number, event: string): void {
+    this.layoutHandler?.(id, JSON.parse(event) as LayoutEvent)
+  }
 }
 
 export function createDesktopHost(): RenderHost {
@@ -106,11 +96,12 @@ export function createDesktopHost(): RenderHost {
   globalThis.requestAnimationFrame = (callback) => globalThis.__vuedrawNative.requestAnimationFrame(callback)
   globalThis.cancelAnimationFrame = (id) => globalThis.__vuedrawNative.cancelAnimationFrame(id)
   globalThis.__vuedrawDesktop = {
-    dispatchPointer: (type, x, y) => host.dispatchPointer(type, x, y),
-    wheel: (deltaY, x, y) => host.wheel(deltaY, x, y),
+    dispatchPointer: (type, x, y, targetId) => host.dispatchPointer(type, x, y, targetId),
+    wheel: (deltaY, x, y, targetId, maxScrollY, scrollTop) => host.wheel(deltaY, x, y, targetId, maxScrollY, scrollTop),
     keyDown: (key) => host.keyDown(key),
     textInput: (code) => host.textInput(code),
     resize: () => host.resize(),
+    layout: (id, event) => host.layout(id, event),
   }
   globalThis.console = {
     log: (...values: unknown[]) => globalThis.__vuedrawNative.log('log', values.join(' ')),

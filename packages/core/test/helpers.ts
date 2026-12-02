@@ -3,13 +3,11 @@ import type {
   HostKeyEvent,
   HostNode,
   HostPointerEvent,
-  HostText,
   HostWheelEvent,
-  RenderFrame,
+  LayoutEvent,
+  NativeFrameInput,
+  NativeNode,
   RenderHost,
-  Size,
-  Style,
-  TextMetrics,
 } from '@vuedraw/renderer-interface'
 
 export function element(
@@ -28,31 +26,65 @@ export function element(
   return node
 }
 
-export function text(value: string): HostText {
+export function text(value: string): HostNode {
   return { kind: 'text', text: value, parent: null }
 }
 
+export function nativeText(frame: NativeFrameInput | undefined): string[] {
+  const result: string[] = []
+  const visit = (node: NativeNode) => {
+    if (node.type === 'input') result.push(node.value || node.placeholder)
+    else if (node.type === 'text' || node.type === 'button') result.push(node.text)
+    node.children.forEach(visit)
+  }
+  frame?.roots.forEach(visit)
+  return result
+}
+
+export function findNativeNode(frame: NativeFrameInput | undefined, id: number): NativeNode | undefined {
+  const visit = (node: NativeNode): NativeNode | undefined => {
+    if (node.id === id) return node
+    for (const child of node.children) {
+      const found = visit(child)
+      if (found) return found
+    }
+    return undefined
+  }
+  for (const root of frame?.roots ?? []) {
+    const found = visit(root)
+    if (found) return found
+  }
+  return undefined
+}
+
+export function findNativeText(frame: NativeFrameInput | undefined, value: string): NativeNode | undefined {
+  const visit = (node: NativeNode): NativeNode | undefined => {
+    if (node.type === 'input' && (node.value || node.placeholder) === value) return node
+    if ((node.type === 'text' || node.type === 'button') && node.text === value) return node
+    for (const child of node.children) {
+      const found = visit(child)
+      if (found) return found
+    }
+    return undefined
+  }
+  for (const root of frame?.roots ?? []) {
+    const found = visit(root)
+    if (found) return found
+  }
+  return undefined
+}
+
 export class TestHost implements RenderHost {
-  viewport: Size = { width: 320, height: 200 }
-  frames: RenderFrame[] = []
-  measureTextCalls = 0
+  frames: NativeFrameInput[] = []
+  viewport = { width: 320, height: 200 }
   private pointerHandler: ((event: HostPointerEvent) => void) | null = null
   private wheelHandler: ((event: HostWheelEvent) => void) | null = null
   private keyHandler: ((event: HostKeyEvent) => void) | null = null
   private textInputHandler: ((text: string) => void) | null = null
   private resizeHandler: (() => void) | null = null
+  private layoutHandler: ((id: number, event: LayoutEvent) => void) | null = null
 
-  getViewport(): Size {
-    return { ...this.viewport }
-  }
-
-  measureText(value: string, style: Style): TextMetrics {
-    this.measureTextCalls += 1
-    const fontSize = style.fontSize ?? 16
-    return { width: value.length * fontSize / 2, height: fontSize * 1.2 }
-  }
-
-  render(frame: RenderFrame): void {
+  renderTree(frame: NativeFrameInput): void {
     this.frames.push(frame)
   }
 
@@ -76,18 +108,30 @@ export class TestHost implements RenderHost {
     this.resizeHandler = handler
   }
 
-  pointer(type: HostPointerEvent['type'], x: number, y: number): void {
-    this.pointerHandler?.({ type, x, y })
+  setLayoutHandler(handler: (id: number, event: LayoutEvent) => void): void {
+    this.layoutHandler = handler
   }
 
-  click(x: number, y: number): void {
-    this.pointer('pointerdown', x, y)
-    this.pointer('pointerup', x, y)
-    this.pointer('click', x, y)
+  pointer(type: HostPointerEvent['type'], x: number, y: number, targetId?: number): void {
+    this.pointerHandler?.({ type, x, y, targetId })
   }
 
-  wheel(deltaY: number, x: number, y: number): void {
-    this.wheelHandler?.({ type: 'wheel', deltaY, x, y })
+  click(x: number, y: number, targetId?: number): void {
+    this.pointer('pointerdown', x, y, targetId)
+    this.pointer('pointerup', x, y, targetId)
+    this.pointer('click', x, y, targetId)
+  }
+
+  clickElement(id: number): void {
+    this.click(0, 0, id)
+  }
+
+  wheel(deltaY: number, x: number, y: number, targetId?: number, maxScrollY = 0, scrollTop = 0): void {
+    this.wheelHandler?.({ type: 'wheel', deltaY, x, y, targetId, maxScrollY, scrollTop })
+  }
+
+  wheelElement(id: number, deltaY: number, maxScrollY: number, scrollTop: number): void {
+    this.wheel(deltaY, 0, 0, id, maxScrollY, scrollTop)
   }
 
   keyDown(key: string): void {
@@ -101,5 +145,9 @@ export class TestHost implements RenderHost {
   resizeTo(width: number, height: number): void {
     this.viewport = { width, height }
     this.resizeHandler?.()
+  }
+
+  layout(id: number, event: LayoutEvent): void {
+    this.layoutHandler?.(id, event)
   }
 }

@@ -23,6 +23,7 @@ export interface Style {
 }
 
 export interface HostElement {
+  id?: number
   kind: 'element'
   type: string
   props: Record<string, unknown>
@@ -44,83 +45,24 @@ export interface HostComment {
 
 export type HostNode = HostElement | HostText | HostComment
 
-export interface Size {
-  width: number
-  height: number
-}
-
-export interface Scrollbar {
-  x: number
-  y: number
-  width: number
-  height: number
-  hitX: number
-  hitWidth: number
-  thumbY: number
-  thumbHeight: number
-}
-
-export interface LayoutBox {
-  source: HostElement
-  x: number
-  y: number
-  width: number
-  height: number
-  style: Style
-  scrollTop: number
-  maxScrollY: number
-  scrollbar: Scrollbar | null
-  children: LayoutBox[]
-}
-
-export interface RectCommand {
-  kind: 'rect'
-  x: number
-  y: number
-  width: number
-  height: number
-  color: string
-  radius: number
-  clip?: ClipRect
-}
-
-export interface TextCommand {
-  kind: 'text'
+export interface NativeNode {
+  id: number
+  type: string
   text: string
-  x: number
-  y: number
-  color: string
-  fontSize: number
-  fontWeight: number | string
-  clip?: ClipRect
+  value: string
+  placeholder: string
+  cursor: number
+  scrollTop: number
+  style: Style
+  layout: boolean
+  rangeItemHeight: number
+  rangeOverscan: number
+  children: NativeNode[]
 }
 
-export interface ClipRect {
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
-export type RenderCommand = RectCommand | TextCommand
-
-export interface RenderFrame {
-  viewport: Size
-  boxes: LayoutBox[]
-  commands: RenderCommand[]
-  caret?: Caret | null
-}
-
-export interface TextMetrics {
-  width: number
-  height: number
-}
-
-export interface Caret {
-  x: number
-  y: number
-  height: number
-  fontSize: number
+export interface NativeFrameInput {
+  roots: NativeNode[]
+  focusedId: number
 }
 
 export interface LayoutEvent {
@@ -136,18 +78,7 @@ export interface HostPointerEvent {
   type: 'click' | 'pointerdown' | 'pointerup' | 'pointermove'
   x: number
   y: number
-}
-
-export interface PointerEvent extends HostPointerEvent {
-  scrollTop?: number
-  maxScrollY?: number
-  scrollbar?: {
-    thumb: boolean
-    trackY: number
-    trackHeight: number
-    thumbY: number
-    thumbHeight: number
-  }
+  targetId?: number
 }
 
 export interface HostWheelEvent {
@@ -155,6 +86,9 @@ export interface HostWheelEvent {
   x: number
   y: number
   deltaY: number
+  targetId?: number
+  scrollTop?: number
+  maxScrollY?: number
 }
 
 export interface WheelEvent extends HostWheelEvent {
@@ -168,12 +102,11 @@ export interface HostKeyEvent {
 }
 
 export interface RenderHost {
-  getViewport(): Size
-  measureText(text: string, style: Style): TextMetrics
-  render(frame: RenderFrame): void
   setPointerHandler(handler: (event: HostPointerEvent) => void): void
   setWheelHandler(handler: (event: HostWheelEvent) => void): void
   setKeyHandler(handler: (event: HostKeyEvent) => void): void
   setTextInputHandler(handler: (text: string) => void): void
   setResizeHandler(handler: () => void): void
+  renderTree(frame: NativeFrameInput): void
+  setLayoutHandler(handler: (id: number, event: LayoutEvent) => void): void
 }

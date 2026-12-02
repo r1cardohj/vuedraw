@@ -1,7 +1,7 @@
 import { defineComponent, h, nextTick } from '@vue/runtime-core'
 import { describe, expect, it, vi } from 'vitest'
 import { createApp, ref } from '@vuedraw/core'
-import { TestHost } from '../../core/test/helpers'
+import { findNativeText, nativeText, TestHost } from '../../core/test/helpers'
 import { Input } from '../src/input'
 
 async function flushRender(): Promise<void> {
@@ -29,11 +29,13 @@ describe('Input', () => {
     }), host)
     app.mount()
 
-    expect(host.frames.at(-1)?.commands[1]).toMatchObject({ kind: 'text', text: 'Task', color: '#9ca3af' })
+    expect(nativeText(host.frames.at(-1))).toEqual(['Task'])
+    const input = findNativeText(host.frames.at(-1), 'Task')
+    expect(input).toBeDefined()
 
-    host.click(10, 10)
+    host.clickElement(input!.id)
     await flushRender()
-    expect(host.frames.at(-1)?.commands.some((command) => command.kind === 'rect' && command.width === 1)).toBe(true)
+    expect(host.frames.at(-1)?.focusedId).toBe(input!.id)
 
     host.textInput('A')
     host.textInput('😀')

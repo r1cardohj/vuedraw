@@ -1,0 +1,169 @@
+package ui
+
+import "testing"
+
+type testMeasurer struct{}
+
+func (testMeasurer) Measure(text string, size float64, _ any) Size {
+	return Size{Width: float64(len([]rune(text))) * size / 2, Height: size * 1.2}
+}
+
+type testScheduler struct {
+	callbacks map[int]func(float64)
+	nextID    int
+}
+
+func newTestScheduler() *testScheduler {
+	return &testScheduler{callbacks: make(map[int]func(float64)), nextID: 1}
+}
+
+func (s *testScheduler) request(callback func(float64)) (int, error) {
+	id := s.nextID
+	s.nextID++
+	s.callbacks[id] = callback
+	return id, nil
+}
+
+func (s *testScheduler) cancel(id int) {
+	delete(s.callbacks, id)
+}
+
+func (s *testScheduler) advance(timestamp float64) {
+	callbacks := s.callbacks
+	s.callbacks = make(map[int]func(float64))
+	for _, callback := range callbacks {
+		callback(timestamp)
+	}
+}
+
+func number(value float64) *float64 { return &value }
+
+func scrollFixture() *Node {
+	return &Node{ID: 1, Type: "scrollview", Style: Style{Width: 100.0, Height: 50.0, OverflowY: "scroll"}, Children: []*Node{
+		{ID: 2, Type: "view", Style: Style{Width: 100.0, Height: 30.0, BackgroundColor: "#100000"}},
+		{ID: 3, Type: "view", Style: Style{Width: 100.0, Height: 30.0, BackgroundColor: "#200000"}},
+		{ID: 4, Type: "view", Style: Style{Width: 100.0, Height: 30.0, BackgroundColor: "#300000"}},
+	}}
+}
+
+func TestFlexLayout(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	root := &Node{ID: 1, Type: "view", Style: Style{Width: 200.0, Height: 100.0, FlexDirection: "row", Gap: 10, AlignItems: "center"}, Children: []*Node{
+		{ID: 2, Type: "view", Style: Style{Width: 40.0, Height: 20.0}},
+		{ID: 3, Type: "view", Style: Style{Width: 60.0, Height: 30.0}},
+	}}
+	frame := engine.Render([]*Node{root}, 0)
+	if len(frame.Boxes) != 1 || len(frame.Boxes[0].Children) != 2 {
+		t.Fatalf("unexpected boxes: %+v", frame.Boxes)
+	}
+	first, second := frame.Boxes[0].Children[0], frame.Boxes[0].Children[1]
+	if first.X != 0 || first.Y != 40 || second.X != 50 || second.Y != 35 {
+		t.Fatalf("unexpected flex positions: %+v %+v", first, second)
+	}
+}
+
+func TestScrollAnimationAndReverse(t *testing.T) {
+	scheduler := newTestScheduler()
+	engine := NewEngine(testMeasurer{})
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel)
+	changes := 0
+	engine.SetOnChange(func() {
+		changes++
+		engine.Render(engine.roots, engine.focusedID)
+	})
+	engine.Render([]*Node{scrollFixture()}, 0)
+	box := engine.FindBox(1)
+	if box.MaxScrollY != 40 {
+		t.Fatalf("max scroll = %v, want 40", box.MaxScrollY)
+	}
+	engine.Wheel(engine.FindBox(2), 120)
+	if len(scheduler.callbacks) != 1 {
+		t.Fatalf("pending frames = %d, want 1", len(scheduler.callbacks))
+	}
+	scheduler.advance(1000)
+	if got := engine.FindBox(1).ScrollTop; got != 0 {
+		t.Fatalf("first frame scroll = %v, want 0", got)
+	}
+	scheduler.advance(1050)
+	if got := engine.FindBox(1).ScrollTop; got <= 0 || got >= 40 {
+		t.Fatalf("ease-out scroll = %v, want between ends", got)
+	}
+	engine.Wheel(engine.FindBox(1), -120)
+	scheduler.advance(1100)
+	scheduler.advance(1250)
+	if got := engine.FindBox(1).ScrollTop; got != 0 {
+		t.Fatalf("reverse scroll = %v, want 0", got)
+	}
+	if changes == 0 {
+		t.Fatal("scroll changes were not reported")
+	}
+	if len(scheduler.callbacks) != 0 {
+		t.Fatal("settled scroll kept an animation frame")
+	}
+}
+
+func TestScrollbarTrackAndDrag(t *testing.T) {
+	scheduler := newTestScheduler()
+	engine := NewEngine(testMeasurer{})
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel)
+	engine.SetOnChange(func() { engine.Render(engine.roots, engine.focusedID) })
+	root := scrollFixture()
+	root.ScrollTop = 20
+	engine.Render([]*Node{root}, 0)
+	bar := engine.FindBox(1)
+	engine.Pointer(bar, "pointerdown", 95, 45)
+	scheduler.advance(0)
+	scheduler.advance(150)
+	if got := engine.FindBox(1).ScrollTop; got != 40 {
+		t.Fatalf("track page scroll = %v, want 40", got)
+	}
+
+	engine.Render([]*Node{root}, 0)
+	bar = engine.FindBox(1)
+	engine.Pointer(bar, "pointerdown", 95, 45)
+	engine.Pointer(bar, "pointermove", 95, 55)
+	scheduler.advance(200)
+	if got := engine.FindBox(1).ScrollTop; got != 40 {
+		t.Fatalf("drag beyond end = %v, want 40", got)
+	}
+	engine.Pointer(bar, "pointerup", 95, 55)
+	if got := engine.FindBox(1).ScrollTop; got != 40 {
+		t.Fatalf("pointerup scroll = %v, want 40", got)
+	}
+}
+
+func TestUTF16Prefix(t *testing.T) {
+	value := "A😀B"
+	if got := utf16Prefix(value, 3); got != "A😀" {
+		t.Fatalf("UTF-16 prefix = %q, want A😀", got)
+	}
+	if got := utf16Prefix(value, 2); got != "A" {
+		t.Fatalf("split surrogate prefix = %q, want A", got)
+	}
+}
+
+func TestBackgroundWithoutClip(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	root := &Node{ID: 1, Type: "button", Style: Style{Width: 100.0, Height: 40.0, BackgroundColor: "#2563eb"}}
+	frame := engine.Render([]*Node{root}, 0)
+	if len(frame.Commands) == 0 || frame.Commands[0].Clip != nil {
+		t.Fatalf("unclipped background commands = %+v", frame.Commands)
+	}
+}
+
+func TestScrollClippingAndPrune(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	root := scrollFixture()
+	root.ScrollTop = 40
+	frame := engine.Render([]*Node{root}, 0)
+	if len(frame.Commands) == 0 || frame.Commands[0].Clip == nil || frame.Commands[0].Clip.Height != 20 {
+		t.Fatalf("visible child was not clipped: %+v", frame.Commands)
+	}
+	if engine.HitTest(10, 60) != nil {
+		t.Fatal("clipped content accepted a pointer hit")
+	}
+	engine.Render(nil, 0)
+	if len(engine.states) != 0 || len(engine.active) != 0 {
+		t.Fatal("removed nodes retained scroll state")
+	}
+}

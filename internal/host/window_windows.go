@@ -367,7 +367,15 @@ func virtualKeyName(key uintptr) string {
 func (host *nativeWindow) pointer(eventType string, lParam uintptr) {
 	x := int16(lParam & 0xffff)
 	y := int16((lParam >> 16) & 0xffff)
-	if _, err := host.app.dispatchPointer(goja.Undefined(), host.app.js.ToValue(eventType), host.app.js.ToValue(x), host.app.js.ToValue(y)); err != nil {
+	target := 0
+	if host.app.nativeEnabled {
+		box := host.app.nativeUI.HitTest(float64(x), float64(y))
+		if box != nil {
+			target = box.Node.ID
+		}
+		host.app.nativeUI.Pointer(box, eventType, float64(x), float64(y))
+	}
+	if _, err := host.app.dispatchPointer(goja.Undefined(), host.app.js.ToValue(eventType), host.app.js.ToValue(x), host.app.js.ToValue(y), host.app.js.ToValue(target)); err != nil {
 		log.Printf("dispatch JavaScript pointer event: %v", err)
 		postQuitMessage(1)
 	}
@@ -392,7 +400,19 @@ func wheelDelta(wParam uintptr) int {
 func (host *nativeWindow) wheel(hwnd uintptr, wParam, lParam uintptr) {
 	point := nativePoint{X: int32(int16(lParam & 0xffff)), Y: int32(int16((lParam >> 16) & 0xffff))}
 	screenToClient(hwnd, &point)
-	if _, err := host.app.wheel(goja.Undefined(), host.app.js.ToValue(wheelDelta(wParam)), host.app.js.ToValue(point.X), host.app.js.ToValue(point.Y)); err != nil {
+	target := 0
+	maximum := 0.0
+	current := 0.0
+	if host.app.nativeEnabled {
+		box := host.app.nativeUI.HitTest(float64(point.X), float64(point.Y))
+		if box != nil {
+			target = box.Node.ID
+			maximum = box.MaxScrollY
+			current = box.ScrollTop
+			host.app.nativeUI.Wheel(box, float64(wheelDelta(wParam)))
+		}
+	}
+	if _, err := host.app.wheel(goja.Undefined(), host.app.js.ToValue(wheelDelta(wParam)), host.app.js.ToValue(point.X), host.app.js.ToValue(point.Y), host.app.js.ToValue(target), host.app.js.ToValue(maximum), host.app.js.ToValue(current)); err != nil {
 		log.Printf("dispatch JavaScript wheel event: %v", err)
 		postQuitMessage(1)
 	}
@@ -410,6 +430,13 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		height := int((lParam >> 16) & 0xffff)
 		if width > 0 && height > 0 {
 			host.app.renderer.viewport = size{Width: float64(width), Height: float64(height)}
+			if host.app.nativeEnabled {
+				if err := host.app.renderNative(); err != nil {
+					log.Printf("resize native UI: %v", err)
+				}
+				host.invalidate()
+				return 0
+			}
 			if host.app.resize != nil {
 				if _, err := host.app.resize(goja.Undefined()); err != nil {
 					log.Printf("resize JavaScript application: %v", err)
@@ -503,6 +530,7 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		return 0
 	case wmDestroy:
 		host.app.cancelAnimationFrames()
+		host.app.nativeUI.Close()
 		if host.gpu != nil {
 			host.gpu.close()
 		}

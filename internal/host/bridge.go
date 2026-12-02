@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/dop251/goja"
+	"github.com/r1cardohj/vuedraw/internal/ui"
 	vuedrawnative "github.com/r1cardohj/vuedraw/native"
 )
 
@@ -20,23 +21,30 @@ type windowConfiguration struct {
 }
 
 type application struct {
-	js              *goja.Runtime
-	dispatchPointer goja.Callable
-	wheel           goja.Callable
-	keyDown         goja.Callable
-	textInput       goja.Callable
-	resize          goja.Callable
-	renderer        *renderer
-	invalidate      func()
-	reloadChannel   <-chan string
-	native          *nativeBridgeState
-	commands        *vuedrawnative.Registry
-	config          Config
-	animationFrames map[int]goja.Callable
-	animationNextID int
-	scheduleFrame   func(int)
-	cancelFrame     func(int)
-	frameTimestamp  func() float64
+	js                    *goja.Runtime
+	dispatchPointer       goja.Callable
+	wheel                 goja.Callable
+	keyDown               goja.Callable
+	textInput             goja.Callable
+	resize                goja.Callable
+	layout                goja.Callable
+	renderer              *renderer
+	invalidate            func()
+	reloadChannel         <-chan string
+	native                *nativeBridgeState
+	commands              *vuedrawnative.Registry
+	config                Config
+	animationFrames       map[int]goja.Callable
+	animationNextID       int
+	scheduleFrame         func(int)
+	cancelFrame           func(int)
+	frameTimestamp        func() float64
+	nativeUI              *ui.Engine
+	nativeRoots           []*ui.Node
+	nativeEnabled         bool
+	nativeFocusedID       int
+	nativeLayouts         map[int]nativeLayoutSignature
+	nativeAnimationFrames map[int]func(float64)
 }
 
 func newApplication(bundlePath string) (*application, error) {
@@ -60,6 +68,16 @@ func newApplicationConfigured(bundleName, bundle string, config Config) (*applic
 		renderer: renderer, invalidate: func() {}, native: newNativeBridgeState(), commands: vuedrawnative.NewRegistry(), config: config,
 		animationFrames: make(map[int]goja.Callable), animationNextID: 1,
 	}
+	app.nativeLayouts = make(map[int]nativeLayoutSignature)
+	app.nativeAnimationFrames = make(map[int]func(float64))
+	app.nativeUI = ui.NewEngine(nativeMeasurer{renderer: renderer})
+	app.nativeUI.SetFrameScheduler(app.requestNativeAnimationFrame, app.cancelAnimationFrame)
+	app.nativeUI.SetOnChange(func() {
+		if err := app.renderNative(); err != nil {
+			log.Printf("render native UI: %v", err)
+		}
+		app.invalidate()
+	})
 	app.registerNativeCommands()
 	if err := app.initializeJavaScript(bundleName, bundle); err != nil {
 		return nil, err
@@ -126,12 +144,22 @@ func (app *application) requestAnimationFrame(callback goja.Callable) (int, erro
 
 func (app *application) cancelAnimationFrame(id int) {
 	delete(app.animationFrames, id)
+	delete(app.nativeAnimationFrames, id)
 	if app.cancelFrame != nil {
 		app.cancelFrame(id)
 	}
 }
 
 func (app *application) runAnimationFrame(id int) error {
+	if callback := app.nativeAnimationFrames[id]; callback != nil {
+		delete(app.nativeAnimationFrames, id)
+		timestamp := 0.0
+		if app.frameTimestamp != nil {
+			timestamp = app.frameTimestamp()
+		}
+		callback(timestamp)
+		return nil
+	}
 	callback := app.animationFrames[id]
 	if callback == nil {
 		return nil
@@ -147,6 +175,9 @@ func (app *application) runAnimationFrame(id int) error {
 
 func (app *application) cancelAnimationFrames() {
 	for id := range app.animationFrames {
+		app.cancelAnimationFrame(id)
+	}
+	for id := range app.nativeAnimationFrames {
 		app.cancelAnimationFrame(id)
 	}
 }
@@ -178,6 +209,15 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	}
 	if err := native.Set("cancelAnimationFrame", func(call goja.FunctionCall) goja.Value {
 		app.cancelAnimationFrame(int(call.Argument(0).ToInteger()))
+		return goja.Undefined()
+	}); err != nil {
+		return err
+	}
+	if err := native.Set("renderTree", func(call goja.FunctionCall) goja.Value {
+		if err := app.renderNativeTree(call.Argument(0).String()); err != nil {
+			panic(runtime.ToValue(err.Error()))
+		}
+		app.invalidate()
 		return goja.Undefined()
 	}); err != nil {
 		return err
@@ -255,5 +295,9 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	app.keyDown = keyDown
 	app.textInput = textInput
 	app.resize = resize
+	app.layout, _ = goja.AssertFunction(desktop.Get("layout"))
+	if app.nativeEnabled {
+		return app.renderNative()
+	}
 	return nil
 }

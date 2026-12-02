@@ -6,19 +6,20 @@ import type {
   HostPointerEvent,
   HostText,
   HostWheelEvent,
-  RenderFrame,
   RenderHost,
 } from '@vuedraw/renderer-interface'
 import {
   dispatchKey,
-  dispatchPointer,
+  dispatchNativeLayout,
+  dispatchNativePointer,
+  dispatchNativeWheel,
   dispatchTextInput,
-  dispatchWheel,
   findFocusable,
-  findPointerTarget,
 } from './events'
-import { createFrame } from './layout'
+import { serializeNativeFrame } from './native'
 import { onStylesChange } from './styles'
+
+let nextHostElementID = 1
 
 function detach(child: HostNode): void {
   const parent = child.parent
@@ -39,6 +40,7 @@ function createVueRenderer(invalidate: () => void) {
   createElement(type): HostElement {
     invalidate()
     return {
+      id: nextHostElementID++,
       kind: 'element',
       type,
       props: {},
@@ -101,6 +103,7 @@ export type VuedrawApp = Omit<App<HostElement>, 'mount'> & {
 
 export function createApp(component: Component, host: RenderHost): VuedrawApp {
   const root: HostElement = {
+    id: nextHostElementID++,
     kind: 'element',
     type: 'root',
     props: {},
@@ -109,16 +112,15 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   }
   let mounted = false
   let scheduled = false
-  let frame: RenderFrame | null = null
   let focused: HostElement | null = null
   let captured: HostElement | null = null
+  const nativeElements = new Map<number, HostElement>()
 
   const render = () => {
     if (!mounted) return
     if (focused && !isAttached(root, focused)) focused = null
     if (captured && !isAttached(root, captured)) captured = null
-    frame = createFrame(root, host, focused)
-    host.render(frame)
+    host.renderTree(serializeNativeFrame(root, focused, nativeElements))
   }
 
   const invalidate = () => {
@@ -135,18 +137,18 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   const app = vueApp as VuedrawApp
 
   host.setPointerHandler((event: HostPointerEvent) => {
-    if (!frame) return
+    const target = nativeElements.get(event.targetId ?? 0) ?? null
     if (event.type === 'pointerdown') {
-      captured = findPointerTarget(frame, event.x, event.y)
+      captured = target
       focused = findFocusable(captured)
       invalidate()
     }
     if (captured && !isAttached(root, captured)) captured = null
-    dispatchPointer(frame, event, captured ?? undefined)
+    dispatchNativePointer(captured ?? target, event)
     if (event.type === 'click') captured = null
   })
   host.setWheelHandler((event: HostWheelEvent) => {
-    if (frame) dispatchWheel(frame, event)
+    dispatchNativeWheel(nativeElements.get(event.targetId ?? 0) ?? null, event)
   })
   host.setKeyHandler((event) => {
     if (focused) dispatchKey(focused, event)
@@ -155,6 +157,9 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
     if (focused) dispatchTextInput(focused, text)
   })
   host.setResizeHandler(invalidate)
+  host.setLayoutHandler((id, event) => {
+    dispatchNativeLayout(nativeElements.get(id) ?? null, event)
+  })
   const unsubscribeStyles = onStylesChange(invalidate)
 
   app.mount = () => {

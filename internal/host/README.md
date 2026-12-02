@@ -14,4 +14,10 @@ apps/counter/dist/desktop/counter.exe
 
 当前 Counter 实测：Release 构建为秒级，Windows GPU 模式工作集约 73.5 MB，私有内存约 50 MB，静止时无持续 CPU 增量。
 
-绘制命令、平台边界和后续 Linux/macOS 策略见 `docs/desktop.md`。
+## 原生 UI 核心
+
+Vue 自定义 Renderer 在声明变化时提交带稳定节点 ID 的树。平台无关的 `internal/ui` 在 Go 中执行 Flex 布局、文本测量、滚动动画、滚动条拖拽、命中测试、嵌套裁剪和 display list 生成；Win32 事件直接驱动该引擎，滚动帧不经过 Vue 或 JSON 序列化。节点 ID 将业务点击、滚轮和布局事件映射回 Vue。
+
+`VirtualList` 使用 Go 计算的固定行高可见区间，仅当 start/end 或 viewport 变化时更新 Vue 行内容。Input 的受控值和业务事件仍属于 Vue，Go 负责其测量、caret、UTF-16 偏移转换和裁剪。
+
+绘制命令和平台窗口适配位于 `internal/host`，GPU 绘制使用现有 WGL/OpenGL 后端。桌面 Host 统一使用 Go 声明树布局，不再提供 TypeScript 布局 fallback。
