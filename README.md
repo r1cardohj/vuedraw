@@ -105,6 +105,8 @@ go vet ./...
 
 `npm test` runs all Vitest suites, followed by the Go test suite.
 
+On Windows, `npm run test:release` builds the CLI and Counter, launches the standalone embedded executable, then verifies that a split build loads its external `app.js`. The test checks window titles and dimensions and closes every process it starts.
+
 With the Counter desktop window running on Windows:
 
 ```powershell
