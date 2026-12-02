@@ -7,6 +7,7 @@ import (
 	"structs"
 	"sync"
 	"unicode/utf16"
+	"unsafe"
 
 	"github.com/dop251/goja"
 	"github.com/ebitengine/purego"
@@ -40,6 +41,7 @@ type nsRange struct {
 var cocoaSelectors sync.Map
 var cocoaFramework sync.Once
 var cocoaFrameworkErr error
+var cocoaRunLoopCommonModes objc.ID
 
 func selector(name string) objc.SEL {
 	value, _ := cocoaSelectors.LoadOrStore(name, objc.RegisterName(name))
@@ -52,6 +54,23 @@ func loadCocoaFramework() error {
 			"/System/Library/Frameworks/Cocoa.framework/Cocoa",
 			purego.RTLD_GLOBAL|purego.RTLD_NOW,
 		)
+		if cocoaFrameworkErr != nil {
+			return
+		}
+		coreFoundation, err := purego.Dlopen(
+			"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+			purego.RTLD_GLOBAL|purego.RTLD_NOW,
+		)
+		if err != nil {
+			cocoaFrameworkErr = err
+			return
+		}
+		symbol, err := purego.Dlsym(coreFoundation, "kCFRunLoopCommonModes")
+		if err != nil {
+			cocoaFrameworkErr = err
+			return
+		}
+		cocoaRunLoopCommonModes = **(**objc.ID)(unsafe.Pointer(&symbol))
 	})
 	return cocoaFrameworkErr
 }

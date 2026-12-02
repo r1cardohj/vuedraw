@@ -170,51 +170,65 @@ func (e *Engine) notifyChange() {
 }
 
 func (e *Engine) Wheel(box *Box, deltaY float64) {
-	for box != nil && box.Node.Style.OverflowY != "scroll" {
+	if deltaY == 0 {
+		return
+	}
+	for box != nil {
+		for box != nil && box.Node.Style.OverflowY != "scroll" {
+			box = box.Parent
+		}
+		if box == nil || box.MaxScrollY <= 0 {
+			return
+		}
+		state := e.scrollState(box.Node.ID)
+		if state.dragging {
+			return
+		}
+		state.maximum = box.MaxScrollY
+		reversing := (state.started != nil || e.active[box.Node.ID]) && (deltaY > 0) != (state.target > state.current)
+		base := state.target
+		if reversing {
+			base = state.current
+		}
+		state.from = state.current
+		state.target = clampScroll(base+deltaY, state.maximum)
+		state.started = nil
+		if state.target != state.current {
+			e.requestScrollFrame(box.Node.ID)
+			return
+		}
 		box = box.Parent
-	}
-	if box == nil || box.MaxScrollY <= 0 || deltaY == 0 {
-		return
-	}
-	state := e.scrollState(box.Node.ID)
-	if state.dragging {
-		return
-	}
-	state.maximum = box.MaxScrollY
-	reversing := (state.started != nil || e.active[box.Node.ID]) && (deltaY > 0) != (state.target > state.current)
-	base := state.target
-	if reversing {
-		base = state.current
-	}
-	state.from = state.current
-	state.target = clampScroll(base+deltaY, state.maximum)
-	state.started = nil
-	if state.target != state.current {
-		e.requestScrollFrame(box.Node.ID)
 	}
 }
 
 // WheelImmediate applies a continuous scroll delta without starting an ease-out animation.
 func (e *Engine) WheelImmediate(box *Box, deltaY float64) {
-	for box != nil && box.Node.Style.OverflowY != "scroll" {
-		box = box.Parent
-	}
-	if box == nil || box.MaxScrollY <= 0 || deltaY == 0 {
+	if deltaY == 0 {
 		return
 	}
-	state := e.scrollState(box.Node.ID)
-	if state.dragging {
-		return
-	}
-	state.maximum = box.MaxScrollY
-	next := clampScroll(state.current+deltaY, state.maximum)
-	changed := next != state.current
-	state.current = next
-	state.target = next
-	state.from = next
-	state.started = nil
-	if changed {
+	for box != nil {
+		for box != nil && box.Node.Style.OverflowY != "scroll" {
+			box = box.Parent
+		}
+		if box == nil || box.MaxScrollY <= 0 {
+			return
+		}
+		state := e.scrollState(box.Node.ID)
+		if state.dragging {
+			return
+		}
+		state.maximum = box.MaxScrollY
+		next := clampScroll(state.current+deltaY, state.maximum)
+		if next == state.current {
+			box = box.Parent
+			continue
+		}
+		state.current = next
+		state.target = next
+		state.from = next
+		state.started = nil
 		e.notifyChange()
+		return
 	}
 }
 

@@ -33,21 +33,25 @@ var cocoaClasses sync.Once
 var cocoaClassesErr error
 
 type nativeWindow struct {
-	app           *application
-	nsApplication objc.ID
-	window        objc.ID
-	view          objc.ID
-	layer         objc.ID
-	delegate      objc.ID
-	gpu           *gpuContext
-	composition   string
-	markedRange   nsRange
-	selectedRange nsRange
-	reloadPending chan string
-	started       time.Time
-	timers        map[int]objc.ID
-	scale         float64
-	closed        bool
+	app            *application
+	nsApplication  objc.ID
+	window         objc.ID
+	view           objc.ID
+	layer          objc.ID
+	delegate       objc.ID
+	gpu            *gpuContext
+	composition    string
+	markedRange    nsRange
+	selectedRange  nsRange
+	reloadPending  chan string
+	started        time.Time
+	timers         map[int]objc.ID
+	displayLink    objc.ID
+	presentTimer   objc.ID
+	frameDirty     bool
+	frameScheduled bool
+	scale          float64
+	closed         bool
 }
 
 func cocoaHost(self objc.ID) *nativeWindow {
@@ -99,9 +103,12 @@ func registerCocoaClasses() error {
 			[]objc.MethodDef{
 				{Cmd: selector("windowDidResize:"), Fn: cocoaWindowDidResize},
 				{Cmd: selector("windowDidChangeBackingProperties:"), Fn: cocoaWindowDidChangeBacking},
+				{Cmd: selector("windowDidChangeOcclusionState:"), Fn: cocoaWindowDidChangeOcclusion},
 				{Cmd: selector("windowWillClose:"), Fn: cocoaWindowWillClose},
 				{Cmd: selector("applicationShouldTerminateAfterLastWindowClosed:"), Fn: cocoaTerminateAfterLastWindow},
 				{Cmd: selector("vuedrawAnimationFrame:"), Fn: cocoaAnimationFrame},
+				{Cmd: selector("vuedrawPresentFrame:"), Fn: cocoaPresentFrame},
+				{Cmd: selector("vuedrawDrawableReady"), Fn: cocoaDrawableReady},
 				{Cmd: selector("vuedrawNativeResults"), Fn: cocoaNativeResults},
 				{Cmd: selector("vuedrawReload"), Fn: cocoaReload},
 			},
@@ -199,6 +206,7 @@ func runNativeWindow(app *application) error {
 	host.view.Send(selector("release"))
 	host.window.Send(selector("setDelegate:"), host.delegate)
 	host.nsApplication.Send(selector("setDelegate:"), host.delegate)
+	host.initializeFrameScheduling()
 	objc.Send[bool](host.nsApplication, selector("setActivationPolicy:"), int(nsApplicationActivationRegular))
 	host.nsApplication.Send(selector("finishLaunching"))
 
@@ -232,6 +240,17 @@ func (host *nativeWindow) close() {
 		return
 	}
 	host.closed = true
+	if host.displayLink != 0 {
+		host.displayLink.Send(selector("invalidate"))
+		host.displayLink.Send(selector("release"))
+		host.displayLink = 0
+	}
+	if host.presentTimer != 0 {
+		host.presentTimer.Send(selector("invalidate"))
+		host.presentTimer = 0
+	}
+	host.frameScheduled = false
+	host.frameDirty = false
 	host.app.cancelAnimationFrames()
 	host.app.nativeUI.Close()
 	if host.gpu != nil {
@@ -252,6 +271,9 @@ func (host *nativeWindow) resize(width, height float64) {
 	}
 	host.app.renderer.viewport = size{Width: width, Height: height}
 	if host.layer != 0 {
+		if host.gpu != nil {
+			host.gpu.presenter.prepareLayerChange()
+		}
 		host.layer.Send(selector("setDrawableSize:"), nsSize{Width: width * host.scale, Height: height * host.scale})
 	}
 	if host.app.nativeEnabled {
@@ -275,6 +297,9 @@ func (host *nativeWindow) updateBackingScale() {
 		scale = 1
 	}
 	host.scale = scale
+	if host.gpu != nil {
+		host.gpu.presenter.prepareLayerChange()
+	}
 	host.layer.Send(selector("setContentsScale:"), scale)
 	viewport := host.app.renderer.viewport
 	host.layer.Send(selector("setDrawableSize:"), nsSize{Width: viewport.Width * scale, Height: viewport.Height * scale})
@@ -290,9 +315,70 @@ func (host *nativeWindow) contentSize() nsSize {
 	return objc.Send[nsRect](host.view, selector("bounds")).Size
 }
 
+func (host *nativeWindow) initializeFrameScheduling() {
+	linkSelector := selector("displayLinkWithTarget:selector:")
+	if !objc.Send[bool](host.view, selector("respondsToSelector:"), linkSelector) {
+		return
+	}
+	link := host.view.Send(linkSelector, host.delegate, selector("vuedrawPresentFrame:"))
+	if link == 0 {
+		return
+	}
+	host.displayLink = link.Send(selector("retain"))
+	host.displayLink.Send(
+		selector("addToRunLoop:forMode:"),
+		objc.ID(objc.GetClass("NSRunLoop")).Send(selector("mainRunLoop")), cocoaRunLoopCommonModes,
+	)
+	host.displayLink.Send(selector("setPaused:"), true)
+}
+
 func (host *nativeWindow) invalidate() {
-	if host.view != 0 && !host.closed {
-		host.present()
+	if host.view == 0 || host.closed {
+		return
+	}
+	host.frameDirty = true
+	host.schedulePresent()
+}
+
+func (host *nativeWindow) schedulePresent() {
+	if host.frameScheduled || host.closed {
+		return
+	}
+	host.frameScheduled = true
+	if host.displayLink != 0 {
+		host.displayLink.Send(selector("setPaused:"), false)
+		return
+	}
+	host.presentTimer = objc.ID(objc.GetClass("NSTimer")).Send(
+		selector("timerWithTimeInterval:target:selector:userInfo:repeats:"),
+		float64(1)/60, host.delegate, selector("vuedrawPresentFrame:"), objc.ID(0), false,
+	)
+	objc.ID(objc.GetClass("NSRunLoop")).Send(selector("mainRunLoop")).Send(
+		selector("addTimer:forMode:"), host.presentTimer, cocoaRunLoopCommonModes,
+	)
+}
+
+func (host *nativeWindow) presentScheduledFrame() {
+	host.frameScheduled = false
+	host.presentTimer = 0
+	if host.closed {
+		return
+	}
+	if !host.frameDirty {
+		if host.displayLink != 0 {
+			host.displayLink.Send(selector("setPaused:"), true)
+		}
+		return
+	}
+	host.frameDirty = false
+	host.present()
+	if host.closed {
+		return
+	}
+	if host.frameDirty {
+		host.schedulePresent()
+	} else if host.displayLink != 0 {
+		host.displayLink.Send(selector("setPaused:"), true)
 	}
 }
 
@@ -301,7 +387,7 @@ func (host *nativeWindow) present() {
 		return
 	}
 	if host.gpu == nil {
-		gpu, err := newGPUContext(host.layer, host.app.renderer, host.scale)
+		gpu, err := newGPUContext(host.layer, host.app.renderer, host.scale, host.drawableReady)
 		if err != nil {
 			host.fatal("initialize Metal backend", err)
 			return
@@ -317,14 +403,27 @@ func (host *nativeWindow) present() {
 	}
 }
 
+func (host *nativeWindow) drawableReady() {
+	if host.closed {
+		return
+	}
+	host.delegate.Send(
+		selector("performSelectorOnMainThread:withObject:waitUntilDone:"),
+		selector("vuedrawDrawableReady"), objc.ID(0), false,
+	)
+}
+
 func (host *nativeWindow) scheduleFrame(id int) {
 	if host.closed || host.delegate == 0 {
 		return
 	}
 	number := objc.ID(objc.GetClass("NSNumber")).Send(selector("numberWithInt:"), int32(id))
 	timer := objc.ID(objc.GetClass("NSTimer")).Send(
-		selector("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:"),
+		selector("timerWithTimeInterval:target:selector:userInfo:repeats:"),
 		float64(16)/1000, host.delegate, selector("vuedrawAnimationFrame:"), number, false,
+	)
+	objc.ID(objc.GetClass("NSRunLoop")).Send(selector("mainRunLoop")).Send(
+		selector("addTimer:forMode:"), timer, cocoaRunLoopCommonModes,
 	)
 	host.timers[id] = timer
 }
@@ -451,6 +550,7 @@ func (host *nativeWindow) keyDown(key string) {
 
 func cocoaDrawRect(self objc.ID, _ objc.SEL, _ nsRect) {
 	if host := cocoaHost(self); host != nil {
+		host.frameDirty = false
 		host.present()
 	}
 }
@@ -597,6 +697,12 @@ func cocoaWindowDidChangeBacking(self objc.ID, _ objc.SEL, _ objc.ID) {
 	}
 }
 
+func cocoaWindowDidChangeOcclusion(self objc.ID, _ objc.SEL, _ objc.ID) {
+	if host := cocoaHost(self); host != nil && objc.Send[uint](host.window, selector("occlusionState"))&(1<<1) != 0 {
+		host.invalidate()
+	}
+}
+
 func cocoaWindowWillClose(self objc.ID, _ objc.SEL, _ objc.ID) {
 	if host := cocoaHost(self); host != nil {
 		host.close()
@@ -615,6 +721,18 @@ func cocoaAnimationFrame(self objc.ID, _ objc.SEL, timer objc.ID) {
 	delete(host.timers, id)
 	if err := host.app.runAnimationFrame(id); err != nil {
 		host.fatal("dispatch animation frame", err)
+	}
+}
+
+func cocoaPresentFrame(self objc.ID, _ objc.SEL, _ objc.ID) {
+	if host := cocoaHost(self); host != nil {
+		host.presentScheduledFrame()
+	}
+}
+
+func cocoaDrawableReady(self objc.ID, _ objc.SEL) {
+	if host := cocoaHost(self); host != nil && !host.closed && host.gpu != nil && host.gpu.awaitingDrawable.Load() {
+		host.invalidate()
 	}
 }
 

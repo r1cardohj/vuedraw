@@ -153,6 +153,51 @@ func TestImmediateScrollInterruptsWheelAnimation(t *testing.T) {
 	}
 }
 
+func nestedScrollFixture() *Node {
+	return &Node{ID: 10, Type: "scrollview", Style: Style{Width: 100, Height: 50, OverflowY: "scroll"}, Children: []*Node{
+		{ID: 11, Type: "scrollview", Style: Style{Width: 100, Height: 20, OverflowY: "scroll"}, Children: []*Node{
+			{ID: 12, Type: "view", Style: Style{Width: 100, Height: 40}},
+		}},
+		{ID: 13, Type: "view", Style: Style{Width: 100, Height: 60}},
+	}}
+}
+
+func TestImmediateScrollFallsThroughAtInnerBoundary(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	engine.SetOnChange(func() { engine.Render(engine.roots, engine.focusedID) })
+	root := nestedScrollFixture()
+	root.Children[0].ScrollTop = 20
+	engine.Render([]*Node{root}, 0)
+
+	engine.WheelImmediate(engine.FindBox(12), 10)
+	if got := engine.FindBox(11).ScrollTop; got != 20 {
+		t.Fatalf("inner scroll moved past its boundary: %v", got)
+	}
+	if got := engine.FindBox(10).ScrollTop; got != 10 {
+		t.Fatalf("outer scroll = %v, want 10", got)
+	}
+}
+
+func TestWheelFallsThroughAtInnerBoundary(t *testing.T) {
+	scheduler := newTestScheduler()
+	engine := NewEngine(testMeasurer{})
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel)
+	engine.SetOnChange(func() { engine.Render(engine.roots, engine.focusedID) })
+	root := nestedScrollFixture()
+	root.Children[0].ScrollTop = 20
+	engine.Render([]*Node{root}, 0)
+
+	engine.Wheel(engine.FindBox(12), 120)
+	scheduler.advance(0)
+	scheduler.advance(150)
+	if got := engine.FindBox(11).ScrollTop; got != 20 {
+		t.Fatalf("inner scroll moved past its boundary: %v", got)
+	}
+	if got := engine.FindBox(10).ScrollTop; got != 30 {
+		t.Fatalf("outer scroll = %v, want 30", got)
+	}
+}
+
 func TestScrollbarTrackAndDrag(t *testing.T) {
 	scheduler := newTestScheduler()
 	engine := NewEngine(testMeasurer{})

@@ -7,6 +7,7 @@ import (
 	"image"
 	"math"
 	"structs"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -69,20 +70,22 @@ type metalViewport struct {
 }
 
 type gpuContext struct {
-	layer        objc.ID
-	device       objc.ID
-	queue        objc.ID
-	library      objc.ID
-	pipeline     objc.ID
-	dummyTexture objc.ID
-	glyphs       *glyphCache
-	renderer     *renderer
-	textures     map[uint32]objc.ID
-	nextTexture  uint32
-	scale        float64
+	layer            objc.ID
+	device           objc.ID
+	queue            objc.ID
+	library          objc.ID
+	pipeline         objc.ID
+	dummyTexture     objc.ID
+	glyphs           *glyphCache
+	renderer         *renderer
+	textures         map[uint32]objc.ID
+	nextTexture      uint32
+	scale            float64
+	presenter        *metalPresenter
+	awaitingDrawable atomic.Bool
 }
 
-func newGPUContext(layer objc.ID, renderer *renderer, scale float64) (*gpuContext, error) {
+func newGPUContext(layer objc.ID, renderer *renderer, scale float64, wake func()) (*gpuContext, error) {
 	metal, err := metalFramework()
 	if err != nil {
 		return nil, err
@@ -160,6 +163,8 @@ func newGPUContext(layer objc.ID, renderer *renderer, scale float64) (*gpuContex
 		selector("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"),
 		mtlRegion{Size: mtlSize{Width: 1, Height: 1, Depth: 1}}, uint(0), unsafe.Pointer(&white[0]), uint(1),
 	)
+	gpu.presenter = newMetalPresenter(layer, wake, &gpu.awaitingDrawable)
+	gpu.presenter.start()
 	return gpu, nil
 }
 
@@ -226,10 +231,14 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 		}
 	}
 
-	drawable := gpu.layer.Send(selector("nextDrawable"))
+	drawable := gpu.presenter.take()
 	if drawable == 0 {
+		gpu.awaitingDrawable.Store(true)
+		gpu.presenter.start()
 		return nil
 	}
+	gpu.awaitingDrawable.Store(false)
+	defer drawable.Send(selector("release"))
 	pass := objc.ID(objc.GetClass("MTLRenderPassDescriptor")).Send(selector("renderPassDescriptor"))
 	attachment := pass.Send(selector("colorAttachments")).Send(selector("objectAtIndexedSubscript:"), uint(0))
 	attachment.Send(selector("setTexture:"), drawable.Send(selector("texture")))
@@ -276,6 +285,7 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 	if vertexBuffer != 0 {
 		vertexBuffer.Send(selector("release"))
 	}
+	gpu.presenter.start()
 	return nil
 }
 
@@ -371,6 +381,11 @@ func (gpu *gpuContext) ensureGlyph(command renderCommand, char rune) bool {
 }
 
 func (gpu *gpuContext) close() {
+	gpu.awaitingDrawable.Store(false)
+	if gpu.presenter != nil {
+		gpu.presenter.close()
+		gpu.presenter = nil
+	}
 	for id, texture := range gpu.textures {
 		texture.Send(selector("release"))
 		delete(gpu.textures, id)
