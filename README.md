@@ -89,7 +89,7 @@ Vue updates are serialized into a declaration tree with stable node IDs. `intern
 ## Current capabilities
 
 - Vue SFC and Composition API through a custom `@vue/runtime-core` renderer
-- `View`, `Text`, `Button`, controlled single-line `Input`, `ScrollView`, and virtualized `VirtualList` components
+- `View`, `Text`, `Button`, controlled single-line `Input` with a native blinking caret, `ScrollView`, and virtualized `VirtualList` components
 - Basic class styles, inline style objects, a small Flex subset, and nested scroll clipping
 - Time-based smooth wheel scrolling, draggable scrollbar thumbs with pressed-state transitions, and pointer capture outside the window
 - Fixed-height list virtualization with overscan and stable item keys

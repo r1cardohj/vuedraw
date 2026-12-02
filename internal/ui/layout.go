@@ -434,9 +434,9 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 		textClip := intersectClip(parentClip, display.clip)
 		if textClip != nil {
 			commands = append(commands, Command{Kind: "text", Text: display.text, X: display.x, Y: box.Y + edge.top + size, Color: textColor, FontSize: size, FontWeight: fontWeight(style), Clip: textClip})
-			if box.Node.ID == focusedID && box.Node.Type == "input" {
+			if box.Node.ID == focusedID && box.Node.Type == "input" && e.caretVisible {
 				caret := e.inputCaret(box)
-				commands = append(commands, Command{Kind: "rect", X: caret.X - display.offset, Y: caret.Y, Width: 1, Height: caret.Height, Color: textColor, Clip: textClip})
+				commands = append(commands, Command{Kind: "rect", X: caret.X - display.offset, Y: caret.Y, Width: 2, Height: caret.Height, Color: "#007aff", Radius: 1, Clip: textClip})
 			}
 		}
 	}
@@ -457,6 +457,7 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 }
 
 func (e *Engine) Render(roots []*Node, focusedID int) Frame {
+	e.syncCaret(roots, focusedID)
 	e.roots = roots
 	e.focusedID = focusedID
 	boxes := make([]*Box, len(roots))

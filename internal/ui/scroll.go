@@ -135,6 +135,14 @@ func (e *Engine) advanceScroll(timestamp float64) {
 	e.frameID = 0
 	changed := false
 	for id := range e.active {
+		if id == caretFrameID {
+			active, stateChanged := e.advanceCaret(timestamp)
+			changed = changed || stateChanged
+			if !active {
+				delete(e.active, id)
+			}
+			continue
+		}
 		state := e.states[id]
 		if state == nil {
 			delete(e.active, id)

@@ -92,6 +92,10 @@ foreach ($character in [char[]]'New task') {
 Start-Sleep -Milliseconds 500
 Save-ClientScreenshot $handle $typedPath
 Assert-ScreenshotChanged $beforePath $typedPath 'typing'
+$caretBlinkPath = Join-Path $env:TEMP 'vuedraw-todo-caret-blink.png'
+Start-Sleep -Milliseconds 300
+Save-ClientScreenshot $handle $caretBlinkPath
+Assert-ScreenshotChanged $typedPath $caretBlinkPath 'caret blinking'
 
 [VueDrawTodoWin32]::PostMessage($handle, 0x0100, [UIntPtr]::new([uint32]13), [IntPtr]::Zero) | Out-Null
 [VueDrawTodoWin32]::PostMessage($handle, 0x0102, [UIntPtr]::new([uint32]13), [IntPtr]::Zero) | Out-Null
@@ -142,4 +146,4 @@ Wait-ScreenshotSettled $handle $dragActivePath
 Wait-ScreenshotSettled $handle $dragAfterPath
 Assert-ScreenshotChanged $scrollAfterPath $dragAfterPath 'dragging the scrollbar'
 
-Write-Output "screenshots: $beforePath $typedPath $addedPath $toggledPath $deletedPath $scrollBeforePath $scrollAfterPath $dragActivePath $dragAfterPath"
+Write-Output "screenshots: $beforePath $typedPath $caretBlinkPath $addedPath $toggledPath $deletedPath $scrollBeforePath $scrollAfterPath $dragActivePath $dragAfterPath"

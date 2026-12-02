@@ -1,0 +1,64 @@
+package ui
+
+import "testing"
+
+func caretCommand(frame Frame) (Command, bool) {
+	for _, command := range frame.Commands {
+		if command.Kind == "rect" && command.Color == "#007aff" {
+			return command, true
+		}
+	}
+	return Command{}, false
+}
+
+func TestCaretStyleBlinkAndReset(t *testing.T) {
+	scheduler := newTestScheduler()
+	engine := NewEngine(testMeasurer{})
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel)
+	engine.SetOnChange(func() { engine.Render(engine.roots, engine.focusedID) })
+	input := &Node{ID: 1, Type: "input", Value: "234234", Cursor: 6, Style: Style{Width: 200.0, Height: 30.0, FontSize: 16}}
+	frame := engine.Render([]*Node{input}, 1)
+	caret, ok := caretCommand(frame)
+	if !ok || caret.Width != 2 || caret.Radius != 1 {
+		t.Fatalf("visible caret = %+v, %v", caret, ok)
+	}
+	scheduler.advance(0)
+	scheduler.advance(529)
+	if _, ok := caretCommand(engine.Render([]*Node{input}, 1)); !ok {
+		t.Fatal("caret hid before a complete blink period")
+	}
+	scheduler.advance(530)
+	if _, ok := caretCommand(engine.Render([]*Node{input}, 1)); ok {
+		t.Fatal("caret did not blink off")
+	}
+	scheduler.advance(1060)
+	if _, ok := caretCommand(engine.Render([]*Node{input}, 1)); !ok {
+		t.Fatal("caret did not blink on")
+	}
+	input.Cursor = 4
+	if _, ok := caretCommand(engine.Render([]*Node{input}, 1)); !ok {
+		t.Fatal("moving the caret did not make it visible")
+	}
+	scheduler.advance(1061)
+	scheduler.advance(1590)
+	if _, ok := caretCommand(engine.Render([]*Node{input}, 1)); !ok {
+		t.Fatal("moving the caret did not restart its visible period")
+	}
+	scheduler.advance(1591)
+	if _, ok := caretCommand(engine.Render([]*Node{input}, 1)); ok {
+		t.Fatal("caret did not blink after being moved")
+	}
+	input.Value = "23423"
+	input.Cursor = 5
+	if _, ok := caretCommand(engine.Render([]*Node{input}, 1)); !ok {
+		t.Fatal("typing did not make the caret visible")
+	}
+	engine.Render([]*Node{input}, 0)
+	if len(engine.Render([]*Node{input}, 0).Commands) != 1 {
+		t.Fatal("unfocused input retained a caret")
+	}
+	scheduler.advance(2200)
+	if len(scheduler.callbacks) != 0 {
+		t.Fatal("unfocused caret kept an animation frame")
+	}
+}
