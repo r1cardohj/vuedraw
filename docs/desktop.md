@@ -17,9 +17,9 @@ App.vue
 
 ## 模块边界
 
-- `packages/cli/`：提供应用级 `dev` 和 `build` 命令，调用 Vite 并构建应用 Go 模块；读取 `vuedraw.config.json`，将初始窗口配置注入 bundle。
+- `packages/cli/`：提供应用级 `dev` 和 `build` 命令，调用 Vite 并构建应用 Go 模块；读取 `vuedraw.config.json`，将初始窗口配置注入 bundle。默认 Release 构建生成临时 `go:embed` 源文件并产出单 exe，`--split` 保留外部 `app.js`。
 - `packages/renderer-desktop/`：实现 `RenderHost`，传递视口、文本测量和绘制命令。
-- `vuedraw.go` / `bundle.go`：公开 Go 库，`NewApp`/`App.Run` 两段式 API 与 bundle 加载（外部文件、go:embed、exe 追加）。
+- `vuedraw.go` / `bundle.go`：公开 Go 库，`NewApp`/`App.Run` 两段式 API 与 bundle 加载（外部文件、go:embed、exe 追加）。应用级 CLI 的单文件构建使用 go:embed，预编译通用 Host 仍支持 exe 追加。
 - `internal/host/bridge.go`：goja 运行时与 Native Bridge。
 - `internal/host/render.go`：共享命令、字体测量和字体资源。
 - `internal/host/gpu_windows.go`：OpenGL shader、GPU 纹理和文本字形缓存。

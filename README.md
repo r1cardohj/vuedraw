@@ -43,7 +43,7 @@ Declare the initial native window in `vuedraw.config.json` at the application ro
 }
 ```
 
-The CLI validates this file and embeds its settings in `app.js`; development builds, external bundles, and `--single` executables use the same configuration. Width and height must be positive integers. Values explicitly set through `vuedraw.Options` in `main.go` take precedence. Component layout remains in Vue and CSS.
+The CLI validates this file and embeds its settings in `app.js`; development builds, split bundles, and standalone executables use the same configuration. Width and height must be positive integers. Values explicitly set through `vuedraw.Options` in `main.go` take precedence. Component layout remains in Vue and CSS.
 
 ## Run
 
@@ -67,9 +67,11 @@ npm run dev:todo
 npm run build
 ```
 
-The command builds the application's Go module and produces `counter.exe` plus an adjacent `app.js` in `apps/counter/dist/desktop`; distribute both files together.
+The command builds the application's Go module and produces one standalone `counter.exe` in `apps/counter/dist/desktop`. The default build uses `go:embed` to compile `app.js` into the executable; no adjacent bundle is required.
 
-Use `vuedraw build --single` to append the application bundle to the executable and produce one standalone file. Development builds keep `app.js` external for inspection and pass it to the application internally. The optional `-app` flag can override the default bundle path.
+Use `vuedraw build --split` to produce `counter.exe` plus an adjacent `app.js` instead. Development builds also keep `app.js` external for inspection and HMR. The optional `-app` flag can override the default bundle path. `--single` remains accepted as an explicit alias for the default behavior.
+
+When `--host` supplies a precompiled host, a standalone build cannot use `go:embed`; that path retains the appended-bundle format. Use `--host ... --split` for a precompiled host with an external bundle.
 
 To run a bundle with the generic host instead of an application module:
 

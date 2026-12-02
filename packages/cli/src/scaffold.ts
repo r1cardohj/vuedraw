@@ -15,8 +15,8 @@ function normalizePackageName(value: string): string {
 
 function templateFiles(packageName: string, version: string): Record<string, string> {
   return {
-    '.gitignore': 'node_modules/\ndist/\n',
-    'README.md': `# ${packageName}\n\nRequires Node.js 22+ and Go 1.26+.\n\n\`\`\`bash\nnpm install\nnpm run dev\n\`\`\`\n\n## Window\n\nEdit \`vuedraw.config.json\` to set the initial title and size. Explicit non-zero \`vuedraw.Options\` fields in \`main.go\` take precedence.\n\n## Native commands\n\nThe application is a Go module: \`main.go\` opens the window and \`commands.go\` registers an \`app.echo\` example command. \`npm run dev\` and \`npm run build\` compile this module with your commands. Restart \`npm run dev\` after changing Go code.\n`,
+    '.gitignore': 'node_modules/\ndist/\nvuedraw_embed_gen.go\n',
+    'README.md': `# ${packageName}\n\nRequires Node.js 22+ and Go 1.26+.\n\n\`\`\`bash\nnpm install\nnpm run dev\n\`\`\`\n\n## Build\n\n\`npm run build\` creates one standalone executable with the bundle embedded through Go. Use \`npm run build -- --split\` to keep \`app.js\` next to the executable.\n\n## Window\n\nEdit \`vuedraw.config.json\` to set the initial title and size. Explicit non-zero \`vuedraw.Options\` fields in \`main.go\` take precedence.\n\n## Native commands\n\nThe application is a Go module: \`main.go\` opens the window and \`commands.go\` registers an \`app.echo\` example command. \`npm run dev\` and \`npm run build\` compile this module with your commands. Restart \`npm run dev\` after changing Go code.\n`,
     'package.json': `${JSON.stringify({
       name: packageName,
       version: '0.0.0',
@@ -97,7 +97,7 @@ export default defineConfig(({ mode }) => ({
 }))
 `,
     'go.mod': `module ${packageName}\n\ngo 1.26.0\n`,
-    'main.go': `package main\n\nimport (\n  "flag"\n  "log"\n\n  "github.com/r1cardohj/vuedraw"\n)\n\nfunc main() {\n  bundlePath := flag.String("app", "", "path to an external application bundle")\n  watch := flag.Bool("reload", false, "reload the application when the bundle changes")\n  flag.Parse()\n  options := vuedraw.Options{}\n  if *bundlePath != "" {\n    options.Bundle = vuedraw.BundleFile(*bundlePath)\n    options.Watch = *watch\n  }\n  app, err := vuedraw.NewApp(options)\n  if err != nil {\n    log.Fatal(err)\n  }\n  if err := app.Run(); err != nil {\n    log.Fatal(err)\n  }\n}\n`,
+    'main.go': `package main\n\nimport (\n  "flag"\n  "log"\n\n  "github.com/r1cardohj/vuedraw"\n)\n\nvar applicationBundle vuedraw.Bundle\n\nfunc main() {\n  bundlePath := flag.String("app", "", "path to an external application bundle")\n  watch := flag.Bool("reload", false, "reload the application when the bundle changes")\n  flag.Parse()\n  options := vuedraw.Options{Bundle: applicationBundle}\n  if *bundlePath != "" {\n    options.Bundle = vuedraw.BundleFile(*bundlePath)\n    options.Watch = *watch\n  }\n  app, err := vuedraw.NewApp(options)\n  if err != nil {\n    log.Fatal(err)\n  }\n  if err := app.Run(); err != nil {\n    log.Fatal(err)\n  }\n}\n`,
     'commands.go': `package main\n\nimport (\n  "context"\n  "encoding/json"\n\n  "github.com/r1cardohj/vuedraw/native"\n)\n\ntype echoRequest struct {\n  Message string \`json:"message"\`\n}\n\nfunc init() {\n  native.Register("app.echo", func(ctx context.Context, payload json.RawMessage) (json.RawMessage, error) {\n    var request echoRequest\n    if err := json.Unmarshal(payload, &request); err != nil {\n      return nil, err\n    }\n    return json.Marshal(map[string]string{"message": request.Message})\n  })\n}\n`,
     'src/components.d.ts': `import type { Button, Input, Text, View } from '@vuedraw/components'
 

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { appendFile, rm } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
@@ -23,6 +23,40 @@ it('builds a generated application Go module', async () => {
     await rm(result.directory, { recursive: true, force: true })
   }
 }, 120_000)
+
+it('embeds the application bundle for a standalone build', async () => {
+  const name = `go-host-embed-${Date.now()}`
+  const result = await createNewApplication(path.join(repositoryRoot, 'apps'), name, '0.0.0')
+  try {
+    await appendFile(
+      path.join(result.directory, 'go.mod'),
+      `\nreplace github.com/r1cardohj/vuedraw => ${repositoryRoot.replace(/\\/g, '/')}\n`,
+    )
+    const bundle = path.join(result.directory, 'dist', 'desktop', 'app.js')
+    await mkdir(path.dirname(bundle), { recursive: true })
+    const marker = 'vuedraw-go-embed-test-marker'
+    await writeFile(bundle, `globalThis.embeddedBundleTest = "${marker}";`)
+    const executable = path.join(result.directory, 'node_modules', '.vuedraw', 'go-host-embed-test.exe')
+    await buildGoHost(result.directory, executable, true, true)
+    expect(existsSync(executable)).toBe(true)
+    expect((await readFile(executable)).includes(marker)).toBe(true)
+    expect(existsSync(path.join(result.directory, 'vuedraw_embed_gen.go'))).toBe(false)
+  } finally {
+    await rm(result.directory, { recursive: true, force: true })
+  }
+}, 120_000)
+
+it('requires an application bundle before embedding', async () => {
+  const name = `go-host-embed-missing-${Date.now()}`
+  const result = await createNewApplication(path.join(repositoryRoot, 'apps'), name, '0.0.0')
+  try {
+    await expect(buildGoHost(result.directory, path.join(result.directory, 'out.exe'), true, true))
+      .rejects.toThrow('Embedding requires dist/desktop/app.js')
+    expect(existsSync(path.join(result.directory, 'vuedraw_embed_gen.go'))).toBe(false)
+  } finally {
+    await rm(result.directory, { recursive: true, force: true })
+  }
+})
 
 it('rejects go mode without a root go.mod', async () => {
   const name = `go-host-missing-${Date.now()}`

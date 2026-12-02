@@ -1,5 +1,6 @@
 node_modules/
 dist/
+vuedraw_embed_gen.go
 .vite/
 *.log
 target/

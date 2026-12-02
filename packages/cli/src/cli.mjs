@@ -107,9 +107,11 @@ async function main() {
     throw new Error('Usage: vuedraw <new|init|dev|build> [options]')
   }
   const hostFlag = args.indexOf('--host')
+  const split = args.includes('--split')
+  if (split && args.includes('--single')) throw new Error('--split and --single cannot be used together')
   const options = {
     hostPath: hostFlag >= 0 ? args[hostFlag + 1] : null,
-    single: args.includes('--single'),
+    split,
   }
   if (hostFlag >= 0 && !options.hostPath) throw new Error('--host requires a path')
 
@@ -134,15 +136,16 @@ async function main() {
     const hostName = process.platform === 'win32' ? `${appName}-host.exe` : `${appName}-host`
     hostPath = path.join(appDirectory, 'node_modules', '.vuedraw', hostName)
     await mkdir(path.dirname(hostPath), { recursive: true })
-    await buildGoHost(appDirectory, hostPath, true)
+    await buildGoHost(appDirectory, hostPath, true, !options.split)
   }
   if (!existsSync(hostPath)) throw new Error(`Host executable does not exist: ${hostPath}`)
-  if (options.single) {
-    await appendApplicationBundle(hostPath, bundlePath, executablePath)
-    await rm(bundlePath)
-  } else {
+  if (options.split) {
     await copyFile(hostPath, executablePath)
     console.log(`Application bundle: ${bundlePath}`)
+  } else {
+    if (options.hostPath) await appendApplicationBundle(hostPath, bundlePath, executablePath)
+    else await copyFile(hostPath, executablePath)
+    await rm(bundlePath)
   }
   console.log(`Desktop application: ${executablePath}`)
 }
