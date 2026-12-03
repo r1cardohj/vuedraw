@@ -238,6 +238,31 @@ func TestUTF16Prefix(t *testing.T) {
 	}
 }
 
+func TestInputSelectionHighlight(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	input := &Node{
+		ID: 1, Type: "input", Value: "A😀B", Cursor: 3, SelectionStart: 1, SelectionEnd: 3,
+		Style: Style{Width: 200.0, Height: 30.0, FontSize: 16},
+	}
+	commands := engine.Render([]*Node{input}, 1).Commands
+	if len(commands) != 2 {
+		t.Fatalf("selected input commands = %+v, want highlight and text without caret", commands)
+	}
+	highlight := commands[0]
+	if highlight.Kind != "rect" || highlight.Color != "#007aff66" {
+		t.Fatalf("selection highlight = %+v", highlight)
+	}
+	if highlight.X != 8 || highlight.Width != 8 || highlight.Height != 19.2 {
+		t.Fatalf("selection geometry = x %v width %v height %v", highlight.X, highlight.Width, highlight.Height)
+	}
+	if highlight.Clip == nil || highlight.Clip.Width != 200 {
+		t.Fatalf("selection clip = %+v", highlight.Clip)
+	}
+	if commands := engine.Render([]*Node{input}, 0).Commands; len(commands) != 1 || commands[0].Kind != "text" {
+		t.Fatalf("unfocused input retained selection highlight: %+v", commands)
+	}
+}
+
 func TestBackgroundWithoutClip(t *testing.T) {
 	engine := NewEngine(testMeasurer{})
 	root := &Node{ID: 1, Type: "button", Style: Style{Width: 100.0, Height: 40.0, BackgroundColor: "#2563eb"}}

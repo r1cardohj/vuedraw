@@ -52,6 +52,8 @@ export interface NativeNode {
   value: string
   placeholder: string
   cursor: number
+  selectionStart: number
+  selectionEnd: number
   scrollTop: number
   style: Style
   layout: boolean
@@ -99,6 +101,9 @@ export interface WheelEvent extends HostWheelEvent {
 export interface HostKeyEvent {
   type: 'keydown'
   key: string
+  ctrlKey: boolean
+  metaKey: boolean
+  shiftKey: boolean
 }
 
 export interface RenderHost {

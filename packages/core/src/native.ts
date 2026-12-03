@@ -32,6 +32,8 @@ export function serializeNativeFrame(
       value: typeof element.props.value === 'string' ? element.props.value : '',
       placeholder: typeof element.props.placeholder === 'string' ? element.props.placeholder : '',
       cursor: typeof element.props.cursor === 'number' ? element.props.cursor : 0,
+      selectionStart: typeof element.props.selectionStart === 'number' ? element.props.selectionStart : 0,
+      selectionEnd: typeof element.props.selectionEnd === 'number' ? element.props.selectionEnd : 0,
       scrollTop: typeof element.props.scrollTop === 'number' ? element.props.scrollTop : 0,
       style: resolveStyle(element),
       layout: hasHandler(element.props.onLayout),

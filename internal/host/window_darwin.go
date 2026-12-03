@@ -542,8 +542,49 @@ func cocoaKeyName(keyCode uint16) string {
 	}
 }
 
-func (host *nativeWindow) keyDown(key string) {
-	if _, err := host.app.keyDown(goja.Undefined(), host.app.js.ToValue(key)); err != nil {
+func writeCocoaClipboard(text string) error {
+	board := objc.ID(objc.GetClass("NSPasteboard")).Send(selector("generalPasteboard"))
+	board.Send(selector("clearContents"))
+	if !objc.Send[bool](board, selector("setString:forType:"), nsString(text), nsString("public.utf8-plain-text")) {
+		return fmt.Errorf("NSPasteboard setString:forType: failed")
+	}
+	return nil
+}
+
+func readCocoaClipboard() string {
+	board := objc.ID(objc.GetClass("NSPasteboard")).Send(selector("generalPasteboard"))
+	return goString(board.Send(selector("stringForType:"), nsString("public.utf8-plain-text")))
+}
+
+func (host *nativeWindow) clipboardShortcut(keyCode uint16) bool {
+	switch keyCode {
+	case 8, 7:
+		text := host.app.nativeUI.SelectedText()
+		if text != "" {
+			if err := writeCocoaClipboard(text); err != nil {
+				log.Printf("write clipboard: %v", err)
+				return true
+			}
+			if keyCode == 7 {
+				host.keyDown("Backspace", false, false, false)
+			}
+		}
+	case 9:
+		if err := dispatchTextInput(host.app, readCocoaClipboard()); err != nil {
+			host.fatal("dispatch JavaScript paste event", err)
+		}
+		host.invalidate()
+	default:
+		return false
+	}
+	return true
+}
+
+func (host *nativeWindow) keyDown(key string, ctrl, meta, shift bool) {
+	if _, err := host.app.keyDown(
+		goja.Undefined(), host.app.js.ToValue(key), host.app.js.ToValue(ctrl),
+		host.app.js.ToValue(meta), host.app.js.ToValue(shift),
+	); err != nil {
 		host.fatal("dispatch JavaScript key event", err)
 	}
 }
@@ -588,9 +629,20 @@ func cocoaKeyDown(self objc.ID, _ objc.SEL, event objc.ID) {
 	if host == nil {
 		return
 	}
-	key := cocoaKeyName(objc.Send[uint16](event, selector("keyCode")))
+	keyCode := objc.Send[uint16](event, selector("keyCode"))
+	flags := objc.Send[uint](event, selector("modifierFlags"))
+	ctrl := flags&(1<<18) != 0
+	meta := flags&(1<<20) != 0
+	shift := flags&(1<<17) != 0
+	if host.composition == "" && (ctrl || meta) && host.clipboardShortcut(keyCode) {
+		return
+	}
+	key := cocoaKeyName(keyCode)
+	if key == "" && (ctrl || meta) && keyCode == 0 {
+		key = "a"
+	}
 	if host.composition == "" && key != "" {
-		host.keyDown(key)
+		host.keyDown(key, ctrl, meta, shift)
 		return
 	}
 	array := objc.ID(objc.GetClass("NSArray")).Send(selector("arrayWithObject:"), event)

@@ -30,52 +30,87 @@ export const Input = defineComponent({
   setup(props, { attrs, emit }) {
     const value = ref(props.modelValue)
     const cursor = ref(value.value.length)
+    const selectionAnchor = ref<number | null>(null)
 
     watch(() => props.modelValue, (nextValue) => {
       if (nextValue === value.value) return
       value.value = nextValue
       cursor.value = nextValue.length
+      selectionAnchor.value = null
     })
+
+    function selectionStart(): number {
+      return selectionAnchor.value === null ? cursor.value : Math.min(selectionAnchor.value, cursor.value)
+    }
+
+    function selectionEnd(): number {
+      return selectionAnchor.value === null ? cursor.value : Math.max(selectionAnchor.value, cursor.value)
+    }
 
     function update(nextValue: string, nextCursor: number): void {
       value.value = nextValue
       cursor.value = nextCursor
+      selectionAnchor.value = null
       emit('update:modelValue', nextValue)
       emit('input', nextValue)
     }
 
+    function removeSelection(): boolean {
+      const start = selectionStart()
+      const end = selectionEnd()
+      if (start === end) return false
+      update(value.value.slice(0, start) + value.value.slice(end), start)
+      return true
+    }
+
+    function moveCursor(nextCursor: number, extendSelection: boolean): void {
+      if (extendSelection && selectionAnchor.value === null) selectionAnchor.value = cursor.value
+      if (!extendSelection) selectionAnchor.value = null
+      cursor.value = nextCursor
+    }
+
     function insertText(text: string): void {
       if (/[\u0000-\u001f\u007f]/.test(text)) return
-      const offset = cursor.value
-      update(value.value.slice(0, offset) + text + value.value.slice(offset), offset + text.length)
+      const start = selectionStart()
+      const end = selectionEnd()
+      update(value.value.slice(0, start) + text + value.value.slice(end), start + text.length)
     }
 
     function keyDown(event: HostKeyEvent): void {
       const offset = cursor.value
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+        selectionAnchor.value = 0
+        cursor.value = value.value.length
+        return
+      }
       switch (event.key) {
         case 'Backspace': {
+          if (removeSelection()) return
           if (offset === 0) return
           const start = previousCharacterOffset(value.value, offset)
           update(value.value.slice(0, start) + value.value.slice(offset), start)
           return
         }
         case 'Delete': {
+          if (removeSelection()) return
           if (offset >= value.value.length) return
           const end = nextCharacterOffset(value.value, offset)
           update(value.value.slice(0, offset) + value.value.slice(end), offset)
           return
         }
         case 'ArrowLeft':
-          cursor.value = previousCharacterOffset(value.value, offset)
+          if (!event.shiftKey && selectionStart() !== selectionEnd()) moveCursor(selectionStart(), false)
+          else moveCursor(previousCharacterOffset(value.value, offset), event.shiftKey)
           return
         case 'ArrowRight':
-          cursor.value = nextCharacterOffset(value.value, offset)
+          if (!event.shiftKey && selectionStart() !== selectionEnd()) moveCursor(selectionEnd(), false)
+          else moveCursor(nextCharacterOffset(value.value, offset), event.shiftKey)
           return
         case 'Home':
-          cursor.value = 0
+          moveCursor(0, event.shiftKey)
           return
         case 'End':
-          cursor.value = value.value.length
+          moveCursor(value.value.length, event.shiftKey)
           return
         case 'Enter':
           emit('enter', value.value)
@@ -87,6 +122,8 @@ export const Input = defineComponent({
       value: value.value,
       placeholder: props.placeholder,
       cursor: cursor.value,
+      selectionStart: selectionStart(),
+      selectionEnd: selectionEnd(),
       onTextinput: insertText,
       onKeydown: [attrs.onKeydown, keyDown],
     })

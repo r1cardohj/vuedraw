@@ -1,5 +1,19 @@
 package ui
 
+func (e *Engine) SelectedText() string {
+	input := findInput(e.roots, e.focusedID)
+	if input == nil {
+		return ""
+	}
+	start := min(input.SelectionStart, input.SelectionEnd)
+	end := max(input.SelectionStart, input.SelectionEnd)
+	if start == end {
+		return ""
+	}
+	prefix := utf16Prefix(input.Value, start)
+	return utf16Prefix(input.Value, end)[len(prefix):]
+}
+
 const (
 	caretFrameID     = -1
 	caretBlinkPeriod = 530.0

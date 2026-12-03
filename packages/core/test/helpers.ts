@@ -134,8 +134,14 @@ export class TestHost implements RenderHost {
     this.wheel(deltaY, 0, 0, id, maxScrollY, scrollTop)
   }
 
-  keyDown(key: string): void {
-    this.keyHandler?.({ type: 'keydown', key })
+  keyDown(key: string, modifiers: Partial<HostKeyEvent> = {}): void {
+    this.keyHandler?.({
+      type: 'keydown',
+      key,
+      ctrlKey: modifiers.ctrlKey ?? false,
+      metaKey: modifiers.metaKey ?? false,
+      shiftKey: modifiers.shiftKey ?? false,
+    })
   }
 
   textInput(value: string): void {

@@ -438,8 +438,18 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 		}
 		textClip := intersectClip(parentClip, display.clip)
 		if textClip != nil {
+			focusedInput := box.Node.ID == focusedID && box.Node.Type == "input"
+			selectionStart := min(box.Node.SelectionStart, box.Node.SelectionEnd)
+			selectionEnd := max(box.Node.SelectionStart, box.Node.SelectionEnd)
+			hasSelection := focusedInput && selectionStart != selectionEnd
+			if hasSelection {
+				start := e.measurer.Measure(utf16Prefix(box.Node.Value, selectionStart), size, fontWeight(style)).Width
+				end := e.measurer.Measure(utf16Prefix(box.Node.Value, selectionEnd), size, fontWeight(style)).Width
+				caret := e.inputCaret(box)
+				commands = append(commands, Command{Kind: "rect", X: box.X + edge.left + start - display.offset, Y: caret.Y, Width: end - start, Height: caret.Height, Color: "#007aff66", Clip: textClip})
+			}
 			commands = append(commands, Command{Kind: "text", Text: display.text, X: display.x, Y: box.Y + edge.top + size, Color: textColor, FontSize: size, FontWeight: fontWeight(style), Clip: textClip})
-			if box.Node.ID == focusedID && box.Node.Type == "input" && e.caretVisible {
+			if focusedInput && !hasSelection && e.caretVisible {
 				caret := e.inputCaret(box)
 				commands = append(commands, Command{Kind: "rect", X: caret.X - display.offset, Y: caret.Y, Width: 2, Height: caret.Height, Color: "#007aff", Radius: 1, Clip: textClip})
 			}

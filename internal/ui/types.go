@@ -38,6 +38,8 @@ type Node struct {
 	Value           string  `json:"value"`
 	Placeholder     string  `json:"placeholder"`
 	Cursor          int     `json:"cursor"`
+	SelectionStart  int     `json:"selectionStart"`
+	SelectionEnd    int     `json:"selectionEnd"`
 	ScrollTop       float64 `json:"scrollTop"`
 	Style           Style   `json:"style"`
 	Layout          bool    `json:"layout"`

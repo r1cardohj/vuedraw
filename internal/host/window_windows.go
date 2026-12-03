@@ -24,6 +24,12 @@ const (
 	wmEraseBkgnd               = 0x0014
 	wmKeyDown                  = 0x0100
 	wmChar                     = 0x0102
+	vkShift                    = 0x10
+	vkControl                  = 0x11
+	vkLWin                     = 0x5b
+	vkRWin                     = 0x5c
+	cfUnicodeText              = 0x000d
+	gmemMoveable               = 0x0002
 	wmTimer                    = 0x0113
 	wmIMEComposition           = 0x010f
 	wmIMEStartComposition      = 0x010d
@@ -72,11 +78,22 @@ var (
 	beginPaint               func(uintptr, *nativePaint) uintptr
 	endPaint                 func(uintptr, *nativePaint) int32
 	loadCursorW              func(uintptr, uintptr) uintptr
+	getKeyState              func(int32) int16
+	openClipboard            func(uintptr) int32
+	closeClipboard           func() int32
+	emptyClipboard           func() int32
+	setClipboardData         func(uint32, uintptr) uintptr
+	getClipboardData         func(uint32) uintptr
 	getDC                    func(uintptr) uintptr
 	choosePixelFormat        func(uintptr, *pixelFormatDescriptor) int32
 	setPixelFormat           func(uintptr, int32, *pixelFormatDescriptor) int32
 	swapBuffers              func(uintptr) int32
 	getModuleHandleW         func(*uint16) uintptr
+	globalAlloc              func(uint32, uintptr) uintptr
+	globalFree               func(uintptr) uintptr
+	globalLock               func(uintptr) uintptr
+	globalUnlock             func(uintptr) int32
+	globalSize               func(uintptr) uintptr
 	immGetContext            func(uintptr) uintptr
 	immReleaseContext        func(uintptr, uintptr) int32
 	immGetCompositionStringW func(uintptr, uint32, uintptr, uint32) int32
@@ -248,11 +265,22 @@ func registerNativeFunctions() error {
 		{"user32", &beginPaint, "BeginPaint"},
 		{"user32", &endPaint, "EndPaint"},
 		{"user32", &loadCursorW, "LoadCursorW"},
+		{"user32", &getKeyState, "GetKeyState"},
+		{"user32", &openClipboard, "OpenClipboard"},
+		{"user32", &closeClipboard, "CloseClipboard"},
+		{"user32", &emptyClipboard, "EmptyClipboard"},
+		{"user32", &setClipboardData, "SetClipboardData"},
+		{"user32", &getClipboardData, "GetClipboardData"},
 		{"user32", &getDC, "GetDC"},
 		{"gdi32", &choosePixelFormat, "ChoosePixelFormat"},
 		{"gdi32", &setPixelFormat, "SetPixelFormat"},
 		{"gdi32", &swapBuffers, "SwapBuffers"},
 		{"kernel32", &getModuleHandleW, "GetModuleHandleW"},
+		{"kernel32", &globalAlloc, "GlobalAlloc"},
+		{"kernel32", &globalFree, "GlobalFree"},
+		{"kernel32", &globalLock, "GlobalLock"},
+		{"kernel32", &globalUnlock, "GlobalUnlock"},
+		{"kernel32", &globalSize, "GlobalSize"},
 		{"imm32", &immGetContext, "ImmGetContext"},
 		{"imm32", &immReleaseContext, "ImmReleaseContext"},
 		{"imm32", &immGetCompositionStringW, "ImmGetCompositionStringW"},
@@ -364,6 +392,100 @@ func virtualKeyName(key uintptr) string {
 	}
 }
 
+func windowsKeyPressed(key int32) bool {
+	return uint16(getKeyState(key))&0x8000 != 0
+}
+
+func writeWindowsClipboard(hwnd uintptr, text string) error {
+	if openClipboard(hwnd) == 0 {
+		return fmt.Errorf("OpenClipboard: %w", syscall.GetLastError())
+	}
+	defer closeClipboard()
+	if emptyClipboard() == 0 {
+		return fmt.Errorf("EmptyClipboard: %w", syscall.GetLastError())
+	}
+	units := utf16.Encode([]rune(text))
+	handle := globalAlloc(gmemMoveable, uintptr(len(units)+1)*2)
+	if handle == 0 {
+		return fmt.Errorf("GlobalAlloc: %w", syscall.GetLastError())
+	}
+	pointer := globalLock(handle)
+	if pointer == 0 {
+		globalFree(handle)
+		return fmt.Errorf("GlobalLock: %w", syscall.GetLastError())
+	}
+	buffer := unsafe.Slice((*uint16)(unsafe.Pointer(pointer)), len(units)+1)
+	copy(buffer, units)
+	buffer[len(units)] = 0
+	globalUnlock(handle)
+	if setClipboardData(cfUnicodeText, handle) == 0 {
+		globalFree(handle)
+		return fmt.Errorf("SetClipboardData: %w", syscall.GetLastError())
+	}
+	return nil
+}
+
+func readWindowsClipboard(hwnd uintptr) (string, error) {
+	if openClipboard(hwnd) == 0 {
+		return "", fmt.Errorf("OpenClipboard: %w", syscall.GetLastError())
+	}
+	defer closeClipboard()
+	handle := getClipboardData(cfUnicodeText)
+	if handle == 0 {
+		return "", nil
+	}
+	pointer := globalLock(handle)
+	if pointer == 0 {
+		return "", fmt.Errorf("GlobalLock: %w", syscall.GetLastError())
+	}
+	defer globalUnlock(handle)
+	count := int(globalSize(handle) / 2)
+	if count == 0 {
+		return "", nil
+	}
+	units := unsafe.Slice((*uint16)(unsafe.Pointer(pointer)), count)
+	length := 0
+	for length < count && units[length] != 0 {
+		length++
+	}
+	return string(utf16.Decode(units[:length])), nil
+}
+
+func (host *nativeWindow) clipboardShortcut(key uintptr) bool {
+	switch key {
+	case 0x43, 0x58:
+		text := host.app.nativeUI.SelectedText()
+		if text != "" {
+			if err := writeWindowsClipboard(host.hwnd, text); err != nil {
+				log.Printf("write clipboard: %v", err)
+				return true
+			}
+			if key == 0x58 {
+				if _, err := host.app.keyDown(goja.Undefined(), host.app.js.ToValue("Backspace"), host.app.js.ToValue(false), host.app.js.ToValue(false), host.app.js.ToValue(false)); err != nil {
+					log.Printf("dispatch JavaScript cut event: %v", err)
+					postQuitMessage(1)
+				}
+			}
+		}
+	case 0x56:
+		text, err := readWindowsClipboard(host.hwnd)
+		if err != nil {
+			log.Printf("read clipboard: %v", err)
+			return true
+		}
+		for _, unit := range utf16.Encode([]rune(text)) {
+			if _, err := host.app.textInput(goja.Undefined(), host.app.js.ToValue(unit)); err != nil {
+				log.Printf("dispatch JavaScript paste event: %v", err)
+				postQuitMessage(1)
+				return true
+			}
+		}
+	default:
+		return false
+	}
+	return true
+}
+
 func (host *nativeWindow) pointer(eventType string, lParam uintptr) {
 	x := int16(lParam & 0xffff)
 	y := int16((lParam >> 16) & 0xffff)
@@ -468,8 +590,18 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		}
 		return 0
 	case wmKeyDown:
-		if key := virtualKeyName(wParam); key != "" {
-			if _, err := host.app.keyDown(goja.Undefined(), host.app.js.ToValue(key)); err != nil {
+		ctrl := windowsKeyPressed(vkControl)
+		meta := windowsKeyPressed(vkLWin) || windowsKeyPressed(vkRWin)
+		shift := windowsKeyPressed(vkShift)
+		if (ctrl || meta) && host.clipboardShortcut(wParam) {
+			return 0
+		}
+		key := virtualKeyName(wParam)
+		if key == "" && (ctrl || meta) && wParam == 0x41 {
+			key = "a"
+		}
+		if key != "" {
+			if _, err := host.app.keyDown(goja.Undefined(), host.app.js.ToValue(key), host.app.js.ToValue(ctrl), host.app.js.ToValue(meta), host.app.js.ToValue(shift)); err != nil {
 				log.Printf("dispatch JavaScript key event: %v", err)
 				postQuitMessage(1)
 			}

@@ -2,6 +2,25 @@ package ui
 
 import "testing"
 
+func TestSelectedText(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	input := &Node{ID: 1, Type: "input", Value: "A😀B", Cursor: 1, SelectionStart: 3, SelectionEnd: 1}
+	engine.Render([]*Node{input}, 1)
+	if got := engine.SelectedText(); got != "😀" {
+		t.Fatalf("selected text = %q, want 😀", got)
+	}
+	input.SelectionEnd = input.SelectionStart
+	engine.Render([]*Node{input}, 1)
+	if got := engine.SelectedText(); got != "" {
+		t.Fatalf("collapsed selection = %q, want empty", got)
+	}
+	input.SelectionEnd = 3
+	engine.Render([]*Node{input}, 0)
+	if got := engine.SelectedText(); got != "" {
+		t.Fatalf("unfocused selection = %q, want empty", got)
+	}
+}
+
 func caretCommand(frame Frame) (Command, bool) {
 	for _, command := range frame.Commands {
 		if command.Kind == "rect" && command.Color == "#007aff" {

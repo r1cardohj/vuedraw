@@ -41,8 +41,9 @@ globalThis.__vuedrawDesktop = {
   wheel(deltaY, x, y) {
     globalThis.lastWheel = [deltaY, x, y];
   },
-  keyDown(key) {
+  keyDown(key, ctrlKey, metaKey, shiftKey) {
     globalThis.lastKey = key;
+    globalThis.lastKeyModifiers = [ctrlKey, metaKey, shiftKey];
   },
   textInput(code) {
     globalThis.lastTextCode = code;
@@ -88,6 +89,15 @@ globalThis.__vuedrawDesktop = {
 	}
 	if got := app.js.Get("lastKey").String(); got != "Enter" {
 		t.Fatalf("key callback received %q, want Enter", got)
+	}
+	if _, err := app.keyDown(
+		goja.Undefined(), app.js.ToValue("ArrowLeft"), app.js.ToValue(true),
+		app.js.ToValue(false), app.js.ToValue(true),
+	); err != nil {
+		t.Fatalf("modified keyDown: %v", err)
+	}
+	if got := app.js.Get("lastKeyModifiers").String(); got != "true,false,true" {
+		t.Fatalf("key modifiers = %q, want true,false,true", got)
 	}
 	if _, err := app.textInput(goja.Undefined(), app.js.ToValue(65)); err != nil {
 		t.Fatalf("textInput: %v", err)

@@ -20,7 +20,7 @@ declare global {
   var __vuedrawDesktop: {
     dispatchPointer(type: HostPointerEvent['type'], x: number, y: number, targetId?: number): void
     wheel(deltaY: number, x: number, y: number, targetId?: number, maxScrollY?: number, scrollTop?: number): void
-    keyDown(key: string): void
+    keyDown(key: string, ctrlKey: boolean, metaKey: boolean, shiftKey: boolean): void
     textInput(code: number): void
     resize(): void
     layout(id: number, event: string): void
@@ -71,8 +71,8 @@ class DesktopHost implements RenderHost {
     this.wheelHandler?.({ type: 'wheel', deltaY, x, y, targetId, maxScrollY, scrollTop })
   }
 
-  keyDown(key: string): void {
-    this.keyHandler?.({ type: 'keydown', key })
+  keyDown(key: string, ctrlKey: boolean, metaKey: boolean, shiftKey: boolean): void {
+    this.keyHandler?.({ type: 'keydown', key, ctrlKey, metaKey, shiftKey })
   }
 
   textInput(code: number): void {
@@ -98,7 +98,7 @@ export function createDesktopHost(): RenderHost {
   globalThis.__vuedrawDesktop = {
     dispatchPointer: (type, x, y, targetId) => host.dispatchPointer(type, x, y, targetId),
     wheel: (deltaY, x, y, targetId, maxScrollY, scrollTop) => host.wheel(deltaY, x, y, targetId, maxScrollY, scrollTop),
-    keyDown: (key) => host.keyDown(key),
+    keyDown: (key, ctrlKey, metaKey, shiftKey) => host.keyDown(key, ctrlKey, metaKey, shiftKey),
     textInput: (code) => host.textInput(code),
     resize: () => host.resize(),
     layout: (id, event) => host.layout(id, event),
