@@ -1,4 +1,4 @@
-package host
+package fs
 
 import (
 	"encoding/base64"

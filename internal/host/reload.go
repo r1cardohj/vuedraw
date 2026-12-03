@@ -79,6 +79,8 @@ func (app *application) reloadFromSource(source string) error {
 	app.nativeEnabled = fresh.nativeEnabled
 	app.nativeFocusedID = fresh.nativeFocusedID
 	app.nativeLayouts = fresh.nativeLayouts
+	app.nativeFeatures = fresh.nativeFeatures
+	app.nativeFeaturesSet = fresh.nativeFeaturesSet
 	app.js = fresh.js
 	app.dispatchPointer = fresh.dispatchPointer
 	app.wheel = fresh.wheel

@@ -1,4 +1,4 @@
-package host
+package http
 
 import (
 	"context"
@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/r1cardohj/vuedraw/native"
 )
 
 type nativeFetchRequest struct {
@@ -26,6 +28,11 @@ type nativeFetchResponse struct {
 	Headers    map[string][]string `json:"headers"`
 	BodyText   string              `json:"bodyText"`
 	BodyBase64 string              `json:"bodyBase64"`
+}
+
+// Register adds the HTTP commands to registry.
+func Register(registry *native.Registry) {
+	registry.MustRegister("http.fetch", native.StringHandler(executeNativeFetch))
 }
 
 func executeNativeFetch(payload string) (string, error) {

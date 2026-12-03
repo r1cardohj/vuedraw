@@ -39,6 +39,14 @@ it('injects window configuration before application startup', async () => {
   expect(bundle.indexOf('configureWindow(')).toBeLessThan(bundle.indexOf('applicationStarted'))
 })
 
+it('injects enabled native features', async () => {
+  const bundle = await buildBundle(JSON.stringify({ native: { features: ['fs', 'http'] } }))
+  expect(bundle).toContain('configureWindow(')
+  expect(bundle).toContain('native')
+  expect(bundle).toContain('fs')
+  expect(bundle).toContain('http')
+})
+
 it('leaves bundles unchanged when no configuration file exists', async () => {
   expect(await buildBundle()).not.toContain('configureWindow(')
 })
@@ -52,4 +60,12 @@ it('rejects invalid window dimensions', async () => {
     .rejects.toThrow('window.minWidth must be a positive integer')
   await expect(buildBundle('{"window":{"resizable":"no"}}'))
     .rejects.toThrow('window.resizable must be a boolean')
+})
+
+it('rejects invalid native feature configuration', async () => {
+  await expect(buildBundle('{"native":true}')).rejects.toThrow('native must be an object')
+  await expect(buildBundle('{"native":{"features":"fs"}}'))
+    .rejects.toThrow('native.features must be an array')
+  await expect(buildBundle('{"native":{"features":["network"]}}'))
+    .rejects.toThrow('native.features entries must be "fs" or "http"')
 })

@@ -1,4 +1,4 @@
-package host
+package fs
 
 import (
 	"encoding/base64"
@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/r1cardohj/vuedraw/native"
 )
 
 type nativeFileRequest struct {
@@ -90,6 +92,16 @@ func nativeFileBytes(request nativeFileRequest) ([]byte, error) {
 		return nil, fmt.Errorf("unknown file encoding %q", request.Encoding)
 	}
 	return []byte(request.Data), nil
+}
+
+// Register adds the filesystem commands to registry.
+func Register(registry *native.Registry) {
+	for _, method := range []string{"fs.readFile", "fs.writeFile", "fs.readDirectory", "fs.mkdir", "fs.remove", "fs.exists"} {
+		method := method
+		registry.MustRegister(method, native.StringHandler(func(payload string) (string, error) {
+			return executeNativeFileMethod(method, payload)
+		}))
+	}
 }
 
 func executeNativeFileMethod(method, payload string) (string, error) {

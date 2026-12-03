@@ -15,8 +15,8 @@ function normalizePackageName(value: string): string {
 
 function templateFiles(packageName: string, version: string): Record<string, string> {
   return {
-    '.gitignore': 'node_modules/\ndist/\nvuedraw_embed_gen.go\n',
-    'README.md': `# ${packageName}\n\nRequires Node.js 22+ and Go 1.26+.\n\n\`\`\`bash\nnpm install\nnpm run dev\n\`\`\`\n\n## Build\n\n\`npm run build\` creates one standalone executable with the bundle embedded through Go. Use \`npm run build -- --split\` to keep \`app.js\` next to the executable.\n\n## Window\n\nEdit \`vuedraw.config.json\` to set the initial title and size. Explicit non-zero \`vuedraw.Options\` fields in \`main.go\` take precedence.\n\n## Native commands\n\nThe application is a Go module: \`main.go\` opens the window and \`commands.go\` registers an \`app.echo\` example command. \`npm run dev\` and \`npm run build\` compile this module with your commands. Restart \`npm run dev\` after changing Go code.\n`,
+    '.gitignore': 'node_modules/\ndist/\nvuedraw_embed_gen.go\nvuedraw_native_gen.go\n',
+    'README.md': `# ${packageName}\n\nRequires Node.js 22+ and Go 1.26+.\n\n\`\`\`bash\nnpm install\nnpm run dev\n\`\`\`\n\n## Build\n\n\`npm run build\` creates one standalone executable with the bundle embedded through Go. Use \`npm run build -- --split\` to keep \`app.js\` next to the executable.\n\n## Window\n\nEdit \`vuedraw.config.json\` to set the initial title and size. Explicit non-zero \`vuedraw.Options\` fields in \`main.go\` take precedence.\n\n## Native commands\n\nEnable the optional \`fs\` and \`http\` APIs through \`native.features\` in \`vuedraw.config.json\`; both are disabled by default. Changing them requires restarting \`npm run dev\` so the Go host can be rebuilt. The application is a Go module: \`main.go\` opens the window and \`commands.go\` registers an \`app.echo\` example command. \`npm run dev\` and \`npm run build\` compile this module with your commands. Restart \`npm run dev\` after changing Go code.\n`,
     'package.json': `${JSON.stringify({
       name: packageName,
       version: '0.0.0',
@@ -46,6 +46,7 @@ function templateFiles(packageName: string, version: string): Record<string, str
     }, null, 2)}\n`,
     'vuedraw.config.json': `${JSON.stringify({
       window: { title: packageName, width: 800, height: 600, minWidth: 480, minHeight: 360, resizable: true },
+      native: { features: [] },
     }, null, 2)}\n`,
     'tsconfig.json': `${JSON.stringify({
       compilerOptions: {

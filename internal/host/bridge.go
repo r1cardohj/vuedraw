@@ -18,6 +18,9 @@ type windowConfiguration struct {
 	MinWidth  *int    `json:"minWidth"`
 	MinHeight *int    `json:"minHeight"`
 	Resizable *bool   `json:"resizable"`
+	Native    *struct {
+		Features []string `json:"features"`
+	} `json:"native"`
 }
 
 type application struct {
@@ -45,6 +48,8 @@ type application struct {
 	nativeFocusedID       int
 	nativeLayouts         map[int]nativeLayoutSignature
 	nativeAnimationFrames map[int]func(float64)
+	nativeFeatures        map[string]bool
+	nativeFeaturesSet     bool
 }
 
 func newApplication(bundlePath string) (*application, error) {
@@ -70,6 +75,13 @@ func newApplicationConfigured(bundleName, bundle string, config Config) (*applic
 	}
 	app.nativeLayouts = make(map[int]nativeLayoutSignature)
 	app.nativeAnimationFrames = make(map[int]func(float64))
+	app.nativeFeatures = make(map[string]bool)
+	if config.NativeFeatures != nil {
+		app.nativeFeaturesSet = true
+		if err := app.setNativeFeatures(config.NativeFeatures); err != nil {
+			return nil, err
+		}
+	}
 	app.nativeUI = ui.NewEngine(nativeMeasurer{renderer: renderer})
 	app.nativeUI.SetFrameScheduler(app.requestNativeAnimationFrame, app.cancelAnimationFrame)
 	app.nativeUI.SetOnChange(func() {
@@ -127,6 +139,27 @@ func (app *application) configureWindow(source string) error {
 	}
 	if config.Title != nil && app.config.Title == "" {
 		app.config.Title = *config.Title
+	}
+	if config.Native != nil && !app.nativeFeaturesSet {
+		if err := app.setNativeFeatures(config.Native.Features); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (app *application) setNativeFeatures(features []string) error {
+	if app.nativeFeatures == nil {
+		app.nativeFeatures = make(map[string]bool)
+	}
+	clear(app.nativeFeatures)
+	for _, feature := range features {
+		switch feature {
+		case "fs", "http":
+			app.nativeFeatures[feature] = true
+		default:
+			return fmt.Errorf("unknown native feature %q", feature)
+		}
 	}
 	return nil
 }

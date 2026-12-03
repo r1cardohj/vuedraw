@@ -34,6 +34,9 @@ type Options struct {
 	// Commands supplies application native commands.
 	// Nil uses native.Default, which init-registered commands populate.
 	Commands *native.Registry
+	// NativeFeatures enables built-in fs and http commands. Nil uses the
+	// application bundle's configuration; an empty non-nil slice disables both.
+	NativeFeatures []string
 	// Watch reloads the application when the external bundle file changes.
 	// It requires a file-based Bundle and returns an error otherwise.
 	Watch bool
@@ -56,14 +59,15 @@ func NewApp(options Options) (*App, error) {
 		return nil, err
 	}
 	loaded, err := host.NewApp(name, source, host.Config{
-		Title:     options.Title,
-		Width:     options.Width,
-		Height:    options.Height,
-		MinWidth:  options.MinWidth,
-		MinHeight: options.MinHeight,
-		Resizable: options.Resizable,
-		Commands:  options.Commands,
-		WatchPath: watchPath,
+		Title:          options.Title,
+		Width:          options.Width,
+		Height:         options.Height,
+		MinWidth:       options.MinWidth,
+		MinHeight:      options.MinHeight,
+		Resizable:      options.Resizable,
+		Commands:       options.Commands,
+		NativeFeatures: options.NativeFeatures,
+		WatchPath:      watchPath,
 	})
 	if err != nil {
 		return nil, err

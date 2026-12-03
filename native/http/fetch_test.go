@@ -1,4 +1,4 @@
-package host
+package http
 
 import (
 	"encoding/json"
@@ -9,6 +9,15 @@ import (
 	"testing"
 	"time"
 )
+
+func nativeFilePayload(t *testing.T, value any) string {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(encoded)
+}
 
 func TestNativeFetch(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {

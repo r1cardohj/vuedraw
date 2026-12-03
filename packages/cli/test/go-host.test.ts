@@ -3,10 +3,18 @@ import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
-import { buildGoHost } from '../src/go-host'
+import { buildGoHost, nativeFeatureSource } from '../src/go-host'
 import { createNewApplication } from '../src/scaffold'
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
+
+it('generates only selected native feature imports', () => {
+  expect(nativeFeatureSource([])).toBe('package main\n')
+  const source = nativeFeatureSource(['fs', 'http'])
+  expect(source).toContain('nativefs.Register(native.Default)')
+  expect(source).toContain('nativehttp.Register(native.Default)')
+  expect(nativeFeatureSource(['http'])).not.toContain('native/fs')
+})
 
 it('builds a generated application Go module', async () => {
   const name = `go-host-test-${Date.now()}`
@@ -19,6 +27,7 @@ it('builds a generated application Go module', async () => {
     const executable = path.join(result.directory, 'node_modules', '.vuedraw', 'go-host-test.exe')
     await buildGoHost(result.directory, executable, true)
     expect(existsSync(executable)).toBe(true)
+    expect(existsSync(path.join(result.directory, 'vuedraw_native_gen.go'))).toBe(false)
   } finally {
     await rm(result.directory, { recursive: true, force: true })
   }
@@ -34,6 +43,10 @@ it('embeds the application bundle for a standalone build', async () => {
     )
     const bundle = path.join(result.directory, 'dist', 'desktop', 'app.js')
     await mkdir(path.dirname(bundle), { recursive: true })
+    const configPath = path.join(result.directory, 'vuedraw.config.json')
+    const config = JSON.parse(await readFile(configPath, 'utf-8'))
+    config.native = { features: ['fs', 'http'] }
+    await writeFile(configPath, JSON.stringify(config), 'utf-8')
     const marker = 'vuedraw-go-embed-test-marker'
     await writeFile(bundle, `globalThis.embeddedBundleTest = "${marker}";`)
     const executable = path.join(result.directory, 'node_modules', '.vuedraw', 'go-host-embed-test.exe')
@@ -41,6 +54,7 @@ it('embeds the application bundle for a standalone build', async () => {
     expect(existsSync(executable)).toBe(true)
     expect((await readFile(executable)).includes(marker)).toBe(true)
     expect(existsSync(path.join(result.directory, 'vuedraw_embed_gen.go'))).toBe(false)
+    expect(existsSync(path.join(result.directory, 'vuedraw_native_gen.go'))).toBe(false)
   } finally {
     await rm(result.directory, { recursive: true, force: true })
   }

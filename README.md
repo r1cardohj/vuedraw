@@ -45,11 +45,16 @@ Declare the initial native window in `vuedraw.config.json` at the application ro
     "minWidth": 480,
     "minHeight": 360,
     "resizable": true
+  },
+  "native": {
+    "features": ["fs", "http"]
   }
 }
 ```
 
 The CLI validates this file and embeds its settings in `app.js`; development builds, split bundles, and standalone executables use the same configuration. Width, height, and minimum dimensions must be positive integers. `resizable` defaults to true. Values explicitly set through `vuedraw.Options` in `main.go` take precedence. Component layout remains in Vue and CSS.
+
+The optional `fs` and `http` native features are disabled by default. Application builds import and compile only the enabled feature packages, so disabled implementations do not enter the executable. Generic or precompiled hosts contain both implementations but enforce the same feature allowlist at runtime. After changing `native.features`, restart `npm run dev` to rebuild the Go host.
 
 ## Run
 
@@ -133,6 +138,8 @@ powershell -ExecutionPolicy Bypass -File scripts/todo-smoke.ps1
 
 ## Native APIs
 
+Enable `fs` and/or `http` in `vuedraw.config.json` before using these APIs. Calls to disabled features reject their Promise.
+
 ```ts
 import { fetch, readFile, writeFile } from '@vuedraw/native'
 
@@ -153,6 +160,7 @@ Applications are Go modules: `main.go` calls `vuedraw.NewApp`/`App.Run` from `gi
 packages/core/               Vue renderer and declaration serialization
 packages/renderer-interface/ Host, layout, and render-command interfaces
 packages/native/             Promise-based native APIs
+native/fs, native/http       Optional native command implementations
 packages/renderer-desktop/   goja RenderHost adapter
 packages/cli/                Scaffolding, Vite config, and application commands
 packages/components/         View, Text, Button, Input, ScrollView, VirtualList

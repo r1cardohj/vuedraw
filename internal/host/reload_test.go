@@ -24,6 +24,33 @@ func TestHotReloadRequested(t *testing.T) {
 	}
 }
 
+func TestFullReloadUpdatesNativeFeatures(t *testing.T) {
+	app, err := newApplicationFromSource("app.js", `
+globalThis.__vuedrawNative.configureWindow("{\"native\":{\"features\":[\"fs\"]}}");
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
+};
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !app.nativeFeatures["fs"] {
+		t.Fatal("initial native feature was not enabled")
+	}
+	err = app.reloadFromSource(`
+globalThis.__vuedrawNative.configureWindow("{\"native\":{\"features\":[\"http\"]}}");
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
+};
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if app.nativeFeatures["fs"] || !app.nativeFeatures["http"] {
+		t.Fatalf("reloaded native features = %+v", app.nativeFeatures)
+	}
+}
+
 func TestHotReloadPreservesJavaScriptRuntime(t *testing.T) {
 	app, err := newApplicationFromSource("app.js", `
 globalThis.evaluations = 1;

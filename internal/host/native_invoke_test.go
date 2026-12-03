@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/r1cardohj/vuedraw/native"
+	nativefs "github.com/r1cardohj/vuedraw/native/fs"
 )
 
 func newNativeInvokeTestApplication(t *testing.T, method string) *application {
@@ -57,6 +60,23 @@ func TestNativeInvokeResolvesPromise(t *testing.T) {
 	}
 	if got := app.js.Get("nativeError").String(); got != "" {
 		t.Fatalf("unexpected native error: %q", got)
+	}
+}
+
+func TestNativeInvokeRejectsDisabledFeature(t *testing.T) {
+	commands := native.NewRegistry()
+	nativefs.Register(commands)
+	app, err := newApplicationConfigured("app.js", `
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
+};
+`, Config{Commands: commands})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = app.executeNativeMethod("fs.exists", `{"path":"unused"}`)
+	if err == nil || !strings.Contains(err.Error(), `native feature "fs" is disabled`) {
+		t.Fatalf("disabled feature error = %v", err)
 	}
 }
 

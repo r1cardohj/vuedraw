@@ -170,6 +170,25 @@ func TestConfigureWindow(t *testing.T) {
 	}
 }
 
+func TestConfigureNativeFeatures(t *testing.T) {
+	app := &application{}
+	if err := app.configureWindow(`{"native":{"features":["fs","http"]}}`); err != nil {
+		t.Fatal(err)
+	}
+	if !app.nativeFeatures["fs"] || !app.nativeFeatures["http"] {
+		t.Fatalf("native features = %+v", app.nativeFeatures)
+	}
+	if err := app.configureWindow(`{"native":{"features":["http"]}}`); err != nil {
+		t.Fatal(err)
+	}
+	if app.nativeFeatures["fs"] || !app.nativeFeatures["http"] {
+		t.Fatalf("updated native features = %+v", app.nativeFeatures)
+	}
+	if err := app.configureWindow(`{"native":{"features":["unknown"]}}`); err == nil {
+		t.Fatal("unknown native feature was accepted")
+	}
+}
+
 func TestConfigureWindowPreservesGoOptions(t *testing.T) {
 	resizable := true
 	app := &application{config: Config{Title: "Go title", Width: 700, MinWidth: 500, Resizable: &resizable}}

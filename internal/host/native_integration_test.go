@@ -1,6 +1,7 @@
 package host
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -8,19 +9,32 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/r1cardohj/vuedraw/native"
+	nativefs "github.com/r1cardohj/vuedraw/native/fs"
+	nativehttp "github.com/r1cardohj/vuedraw/native/http"
 )
+
+func nativeIntegrationPayload(t *testing.T, value any) string {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(encoded)
+}
 
 func TestNativeFsAndFetchThroughAsyncBridge(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	writePayload := nativeFilePayload(t, map[string]any{
+	writePayload := nativeIntegrationPayload(t, map[string]any{
 		"path": path, "base": "absolute", "data": "persisted",
 	})
-	readPayload := nativeFilePayload(t, map[string]any{"path": path, "base": "absolute"})
+	readPayload := nativeIntegrationPayload(t, map[string]any{"path": path, "base": "absolute"})
 	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
 		_, _ = response.Write([]byte("from-http"))
 	}))
 	defer server.Close()
-	fetchPayload := nativeFilePayload(t, map[string]any{"url": server.URL})
+	fetchPayload := nativeIntegrationPayload(t, map[string]any{"url": server.URL})
 
 	source := fmt.Sprintf(`
 globalThis.fileText = "";
@@ -34,7 +48,12 @@ globalThis.__vuedrawNative.invoke("fs.writeFile", %s)
 globalThis.__vuedrawNative.invoke("http.fetch", %s)
   .then(value => { globalThis.fetchText = JSON.parse(value).bodyText; });
 `, strconv.Quote(writePayload), strconv.Quote(readPayload), strconv.Quote(fetchPayload))
-	app, err := newApplicationFromSource("app.js", source)
+	commands := native.NewRegistry()
+	nativefs.Register(commands)
+	nativehttp.Register(commands)
+	app, err := newApplicationConfigured("app.js", source, Config{
+		Commands: commands, NativeFeatures: []string{"fs", "http"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

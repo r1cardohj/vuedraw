@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { loadVuedrawConfig, type NativeFeature } from './window-config.ts'
 
 function runGo(cwd: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -30,6 +31,21 @@ func init() {
 }
 `
 
+export function nativeFeatureSource(features: NativeFeature[]): string {
+  if (features.length === 0) return 'package main\n'
+  const imports = ['  "github.com/r1cardohj/vuedraw/native"']
+  const registrations: string[] = []
+  if (features.includes('fs')) {
+    imports.push('  nativefs "github.com/r1cardohj/vuedraw/native/fs"')
+    registrations.push('  nativefs.Register(native.Default)')
+  }
+  if (features.includes('http')) {
+    imports.push('  nativehttp "github.com/r1cardohj/vuedraw/native/http"')
+    registrations.push('  nativehttp.Register(native.Default)')
+  }
+  return `package main\n\nimport (\n${imports.join('\n')}\n)\n\nfunc init() {\n${registrations.join('\n')}\n}\n`
+}
+
 export async function buildGoHost(
   appDirectory: string,
   executablePath: string,
@@ -40,12 +56,15 @@ export async function buildGoHost(
     throw new Error('Building requires a go.mod in the application root (see the scaffolded main.go and commands.go)')
   }
   const generatedFile = path.join(appDirectory, 'vuedraw_embed_gen.go')
+  const nativeGeneratedFile = path.join(appDirectory, 'vuedraw_native_gen.go')
+  const config = await loadVuedrawConfig(path.join(appDirectory, 'vuedraw.config.json'))
   if (embedBundle) {
     if (!existsSync(path.join(appDirectory, 'dist', 'desktop', 'app.js'))) {
       throw new Error('Embedding requires dist/desktop/app.js; run the Vite build first')
     }
     await writeFile(generatedFile, embeddedBundleSource, 'utf-8')
   }
+  await writeFile(nativeGeneratedFile, nativeFeatureSource(config?.native?.features ?? []), 'utf-8')
   try {
     await runGo(appDirectory, ['mod', 'tidy'])
     const args = ['build']
@@ -56,6 +75,7 @@ export async function buildGoHost(
     args.push('-o', executablePath, '.')
     await runGo(appDirectory, args)
   } finally {
+    await rm(nativeGeneratedFile, { force: true })
     if (embedBundle) await rm(generatedFile, { force: true })
   }
 }

@@ -6,5 +6,10 @@
   },
   "files": ["src"],
   "type": "module",
-  "exports": "./src/index.ts"
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./fs": "./src/fs.ts",
+    "./http": "./src/fetch.ts"
+  }
 }

@@ -52,6 +52,7 @@ describe('application scaffolding', () => {
     expect(windowConfig.window).toEqual({
       title: 'sample-app', width: 800, height: 600, minWidth: 480, minHeight: 360, resizable: true,
     })
+    expect(windowConfig.native).toEqual({ features: [] })
   })
 
   it('rejects nonempty new targets without changing them', async () => {

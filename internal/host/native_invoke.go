@@ -3,7 +3,9 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"runtime"
+	"strings"
 
 	"github.com/dop251/goja"
 	vuedrawnative "github.com/r1cardohj/vuedraw/native"
@@ -74,31 +76,14 @@ func (app *application) processNativeResults() error {
 	}
 }
 
-func nativeStringCommand(handler func(string) (string, error)) vuedrawnative.Handler {
-	return func(ctx context.Context, payload json.RawMessage) (json.RawMessage, error) {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		result, err := handler(string(payload))
-		return json.RawMessage(result), err
-	}
-}
-
 func (app *application) registerNativeCommands() {
-	app.commands.MustRegister("os.getInfo", nativeStringCommand(func(string) (string, error) {
+	app.commands.MustRegister("os.getInfo", vuedrawnative.StringHandler(func(string) (string, error) {
 		encoded, err := json.Marshal(map[string]string{
 			"platform":     runtime.GOOS,
 			"architecture": runtime.GOARCH,
 		})
 		return string(encoded), err
 	}))
-	for _, method := range []string{"fs.readFile", "fs.writeFile", "fs.readDirectory", "fs.mkdir", "fs.remove", "fs.exists"} {
-		method := method
-		app.commands.MustRegister(method, nativeStringCommand(func(payload string) (string, error) {
-			return executeNativeFileMethod(method, payload)
-		}))
-	}
-	app.commands.MustRegister("http.fetch", nativeStringCommand(executeNativeFetch))
 	commands := app.config.Commands
 	if commands == nil {
 		commands = vuedrawnative.Default
@@ -108,7 +93,20 @@ func (app *application) registerNativeCommands() {
 	}
 }
 
+func nativeMethodFeature(method string) string {
+	for _, feature := range []string{"fs", "http"} {
+		if strings.HasPrefix(method, feature+".") {
+			return feature
+		}
+	}
+	return ""
+}
+
 func (app *application) executeNativeMethod(method, payload string) (string, error) {
+	feature := nativeMethodFeature(method)
+	if feature != "" && !app.nativeFeatures[feature] {
+		return "", fmt.Errorf("native feature %q is disabled", feature)
+	}
 	result, err := app.commands.Invoke(context.Background(), method, json.RawMessage(payload))
 	return string(result), err
 }

@@ -3,14 +3,15 @@ package host
 import vuedrawnative "github.com/r1cardohj/vuedraw/native"
 
 type Config struct {
-	Title     string
-	Width     int
-	Height    int
-	MinWidth  int
-	MinHeight int
-	Resizable *bool
-	Commands  *vuedrawnative.Registry
-	WatchPath string
+	Title          string
+	Width          int
+	Height         int
+	MinWidth       int
+	MinHeight      int
+	Resizable      *bool
+	Commands       *vuedrawnative.Registry
+	NativeFeatures []string
+	WatchPath      string
 }
 
 type App struct {

@@ -9,6 +9,17 @@ import (
 
 type Handler func(context.Context, json.RawMessage) (json.RawMessage, error)
 
+// StringHandler adapts a JSON string command to a Handler.
+func StringHandler(handler func(string) (string, error)) Handler {
+	return func(ctx context.Context, payload json.RawMessage) (json.RawMessage, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		result, err := handler(string(payload))
+		return json.RawMessage(result), err
+	}
+}
+
 type Registry struct {
 	mu       sync.RWMutex
 	commands map[string]Handler

@@ -11,48 +11,75 @@ export interface WindowConfig {
   resizable?: boolean
 }
 
+export type NativeFeature = 'fs' | 'http'
+
+export interface ApplicationConfig {
+  window?: WindowConfig
+  native?: { features: NativeFeature[] }
+}
+
 function invalidConfig(message: string): Error {
   return new Error(`Invalid vuedraw.config.json: ${message}`)
 }
 
-function parseWindowConfig(source: string): WindowConfig | undefined {
-  let config: unknown
-  try {
-    config = JSON.parse(source)
-  } catch (error) {
-    throw invalidConfig(error instanceof Error ? error.message : String(error))
+function object(value: unknown, name: string): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw invalidConfig(`${name} must be an object`)
   }
-  if (typeof config !== 'object' || config === null || Array.isArray(config)) {
-    throw invalidConfig('the root value must be an object')
-  }
-  const window = (config as { window?: unknown }).window
-  if (window === undefined) return undefined
-  if (typeof window !== 'object' || window === null || Array.isArray(window)) {
-    throw invalidConfig('window must be an object')
-  }
+  return value as Record<string, unknown>
+}
 
-  const value = window as Record<string, unknown>
+function parseWindowConfig(value: unknown): WindowConfig {
+  const window = object(value, 'window')
   const result: WindowConfig = {}
-  if (value.title !== undefined) {
-    if (typeof value.title !== 'string') throw invalidConfig('window.title must be a string')
-    result.title = value.title
+  if (window.title !== undefined) {
+    if (typeof window.title !== 'string') throw invalidConfig('window.title must be a string')
+    result.title = window.title
   }
   for (const key of ['width', 'height', 'minWidth', 'minHeight'] as const) {
-    const size = value[key]
+    const size = window[key]
     if (size === undefined) continue
     if (typeof size !== 'number' || !Number.isInteger(size) || size <= 0) {
       throw invalidConfig(`window.${key} must be a positive integer`)
     }
     result[key] = size
   }
-  if (value.resizable !== undefined) {
-    if (typeof value.resizable !== 'boolean') throw invalidConfig('window.resizable must be a boolean')
-    result.resizable = value.resizable
+  if (window.resizable !== undefined) {
+    if (typeof window.resizable !== 'boolean') throw invalidConfig('window.resizable must be a boolean')
+    result.resizable = window.resizable
   }
   return result
 }
 
-async function loadWindowConfig(filename: string): Promise<WindowConfig | undefined> {
+function parseNativeConfig(value: unknown): ApplicationConfig['native'] {
+  const native = object(value, 'native')
+  if (native.features === undefined) return { features: [] }
+  if (!Array.isArray(native.features)) throw invalidConfig('native.features must be an array')
+  const features: NativeFeature[] = []
+  for (const feature of native.features) {
+    if (feature !== 'fs' && feature !== 'http') {
+      throw invalidConfig('native.features entries must be "fs" or "http"')
+    }
+    features.push(feature)
+  }
+  return { features }
+}
+
+function parseApplicationConfig(source: string): ApplicationConfig | undefined {
+  let config: unknown
+  try {
+    config = JSON.parse(source)
+  } catch (error) {
+    throw invalidConfig(error instanceof Error ? error.message : String(error))
+  }
+  const value = object(config, 'the root value')
+  const result: ApplicationConfig = {}
+  if (value.window !== undefined) result.window = parseWindowConfig(value.window)
+  if (value.native !== undefined) result.native = parseNativeConfig(value.native)
+  return result.window === undefined && result.native === undefined ? undefined : result
+}
+
+export async function loadVuedrawConfig(filename: string): Promise<ApplicationConfig | undefined> {
   let source: string
   try {
     source = await readFile(filename, 'utf-8')
@@ -60,12 +87,12 @@ async function loadWindowConfig(filename: string): Promise<WindowConfig | undefi
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
   }
-  return parseWindowConfig(source)
+  return parseApplicationConfig(source)
 }
 
 export function vuedrawWindowConfig(): Plugin {
   let root = process.cwd()
-  let config: WindowConfig | undefined
+  let config: ApplicationConfig | undefined
 
   return {
     name: 'vuedraw-window-config',
@@ -75,11 +102,11 @@ export function vuedrawWindowConfig(): Plugin {
     async buildStart() {
       const filename = path.resolve(root, 'vuedraw.config.json')
       this.addWatchFile(filename)
-      config = await loadWindowConfig(filename)
+      config = await loadVuedrawConfig(filename)
     },
     generateBundle(_options, bundle) {
       if (!config) return
-      const configuration = JSON.stringify(JSON.stringify(config))
+      const configuration = JSON.stringify(JSON.stringify({ ...config.window, native: config.native }))
       for (const output of Object.values(bundle)) {
         if (output.type !== 'chunk' || !output.isEntry) continue
         output.code = `globalThis.__vuedrawNative.configureWindow(${configuration});\n${output.code}`
