@@ -50,14 +50,29 @@ func TestWheelDelta(t *testing.T) {
 }
 
 func TestWindowsFrameDelayCompensatesRenderingTime(t *testing.T) {
-	if got := windowsFrameDelay(0); got != 16 {
+	if got := windowsFrameDelay(0, windowsFrameInterval); got != 16 {
 		t.Fatalf("idle frame delay = %d, want 16", got)
 	}
-	if got := windowsFrameDelay(5 * time.Millisecond); got != 11 {
+	if got := windowsFrameDelay(5*time.Millisecond, windowsFrameInterval); got != 11 {
 		t.Fatalf("rendering-compensated delay = %d, want 11", got)
 	}
-	if got := windowsFrameDelay(20 * time.Millisecond); got != 0 {
+	if got := windowsFrameDelay(20*time.Millisecond, windowsFrameInterval); got != 0 {
 		t.Fatalf("overdue frame delay = %d, want 0", got)
+	}
+}
+
+func TestFrameIntervalForFrequency(t *testing.T) {
+	if got := frameIntervalForFrequency(0); got != windowsFrameInterval {
+		t.Fatalf("unknown refresh interval = %v, want %v", got, windowsFrameInterval)
+	}
+	if got := frameIntervalForFrequency(120); got != time.Second/120 {
+		t.Fatalf("120Hz interval = %v, want %v", got, time.Second/120)
+	}
+	if got := windowsFrameDelay(0, frameIntervalForFrequency(120)); got != 9 {
+		t.Fatalf("120Hz frame delay = %d, want 9", got)
+	}
+	if got := windowsFrameDelay(4*time.Millisecond, frameIntervalForFrequency(144)); got != 3 {
+		t.Fatalf("144Hz compensated delay = %d, want 3", got)
 	}
 }
 

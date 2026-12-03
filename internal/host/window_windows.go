@@ -30,13 +30,13 @@ const (
 	vkRWin                     = 0x5c
 	cfUnicodeText              = 0x000d
 	gmemMoveable               = 0x0002
-	wmTimer                    = 0x0113
 	wmIMEComposition           = 0x010f
 	wmIMEStartComposition      = 0x010d
 	wmIMEEndComposition        = 0x010e
 	wmIMESetContext            = 0x0281
 	wmAppReload                = 0x8000
 	wmAppNativeResult          = 0x8001
+	wmAppFrame                 = 0x8002
 	gcsResultStr               = 0x0800
 	gcsCompStr                 = 0x0008
 	iscShowUICompositionWindow = 0x80000000
@@ -49,6 +49,10 @@ const (
 	wmLButtonUp                = 0x0202
 	wmLButtonDblClk            = 0x0203
 	wmMouseWheel               = 0x020a
+	wmDisplayChange            = 0x007e
+	wmExitSizeMove             = 0x0232
+	monitorDefaultToNearest    = 2
+	enumCurrentSettings        = 0xffffffff
 	wsCaption                  = 0x00c00000
 	wsSysMenu                  = 0x00080000
 	wsThickFrame               = 0x00040000
@@ -74,8 +78,6 @@ var (
 	postMessageW             func(uintptr, uintptr, uintptr, uintptr) int32
 	setCapture               func(uintptr) uintptr
 	releaseCapture           func() int32
-	setTimer                 func(uintptr, uintptr, uint32, uintptr) uintptr
-	killTimer                func(uintptr, uintptr) int32
 	screenToClient           func(uintptr, *nativePoint) int32
 	invalidateRect           func(uintptr, uintptr, int32) int32
 	beginPaint               func(uintptr, *nativePaint) uintptr
@@ -83,6 +85,9 @@ var (
 	loadCursorW              func(uintptr, uintptr) uintptr
 	getKeyState              func(int32) int16
 	systemParametersInfoW    func(uint32, uint32, uintptr, uint32) int32
+	monitorFromWindow        func(uintptr, uint32) uintptr
+	getMonitorInfoW          func(uintptr, *nativeMonitorInfo) int32
+	enumDisplaySettingsW     func(*uint16, uint32, *nativeDevMode) int32
 	openClipboard            func(uintptr) int32
 	closeClipboard           func() int32
 	emptyClipboard           func() int32
@@ -115,6 +120,46 @@ type nativeRect struct {
 type nativePoint struct {
 	X int32
 	Y int32
+}
+
+type nativeMonitorInfo struct {
+	Size    uint32
+	Monitor nativeRect
+	Work    nativeRect
+	Flags   uint32
+	Device  [32]uint16
+}
+
+type nativeDevMode struct {
+	DeviceName         [32]uint16
+	SpecVersion        uint16
+	DriverVersion      uint16
+	Size               uint16
+	DriverExtra        uint16
+	Fields             uint32
+	Position           nativePoint
+	DisplayOrientation uint32
+	DisplayFixedOutput uint32
+	Color              int16
+	Duplex             int16
+	YResolution        int16
+	TTOption           int16
+	Collate            int16
+	FormName           [32]uint16
+	LogPixels          uint16
+	BitsPerPel         uint32
+	PelsWidth          uint32
+	PelsHeight         uint32
+	DisplayFlags       uint32
+	DisplayFrequency   uint32
+	ICMMethod          uint32
+	ICMIntent          uint32
+	MediaType          uint32
+	DitherType         uint32
+	Reserved1          uint32
+	Reserved2          uint32
+	PanningWidth       uint32
+	PanningHeight      uint32
 }
 
 type nativeMinMaxInfo struct {
@@ -180,6 +225,8 @@ type nativeWindow struct {
 	reloadPending  chan string
 	started        time.Time
 	lastFrameStart time.Time
+	frameInterval  time.Duration
+	frameTimers    map[int]*time.Timer
 }
 
 var _ platformWindow = (*nativeWindow)(nil)
@@ -214,7 +261,7 @@ func applyMinimumWindowSize(info *nativeMinMaxInfo, config Config) {
 }
 
 func runNativeWindow(app *application) error {
-	host := &nativeWindow{app: app, started: time.Now()}
+	host := &nativeWindow{app: app, started: time.Now(), frameInterval: windowsFrameInterval}
 	app.invalidate = host.invalidate
 	app.scheduleFrame = host.scheduleFrame
 	app.cancelFrame = host.cancelFrame
@@ -263,8 +310,6 @@ func registerNativeFunctions() error {
 		{"user32", &postMessageW, "PostMessageW"},
 		{"user32", &setCapture, "SetCapture"},
 		{"user32", &releaseCapture, "ReleaseCapture"},
-		{"user32", &setTimer, "SetTimer"},
-		{"user32", &killTimer, "KillTimer"},
 		{"user32", &screenToClient, "ScreenToClient"},
 		{"user32", &invalidateRect, "InvalidateRect"},
 		{"user32", &beginPaint, "BeginPaint"},
@@ -272,6 +317,9 @@ func registerNativeFunctions() error {
 		{"user32", &loadCursorW, "LoadCursorW"},
 		{"user32", &getKeyState, "GetKeyState"},
 		{"user32", &systemParametersInfoW, "SystemParametersInfoW"},
+		{"user32", &monitorFromWindow, "MonitorFromWindow"},
+		{"user32", &getMonitorInfoW, "GetMonitorInfoW"},
+		{"user32", &enumDisplaySettingsW, "EnumDisplaySettingsW"},
 		{"user32", &openClipboard, "OpenClipboard"},
 		{"user32", &closeClipboard, "CloseClipboard"},
 		{"user32", &emptyClipboard, "EmptyClipboard"},
@@ -342,6 +390,7 @@ func (host *nativeWindow) run() error {
 		return fmt.Errorf("CreateWindowExW: %w", syscall.GetLastError())
 	}
 	host.hwnd = hwnd
+	host.frameInterval = host.displayFrameInterval()
 	host.app.native.notify()
 	showWindow(hwnd, swShow)
 	updateWindow(hwnd)
@@ -520,24 +569,58 @@ func (host *nativeWindow) pointerClickCount(eventType string, lParam uintptr, cl
 	}
 }
 
-func windowsFrameDelay(elapsed time.Duration) uint32 {
-	remaining := windowsFrameInterval - elapsed
+func windowsFrameDelay(elapsed, interval time.Duration) uint32 {
+	remaining := interval - elapsed
 	if remaining <= 0 {
 		return 0
 	}
 	return uint32((remaining + time.Millisecond - 1) / time.Millisecond)
 }
 
+func frameIntervalForFrequency(hertz uint32) time.Duration {
+	if hertz <= 1 {
+		return windowsFrameInterval
+	}
+	return time.Second / time.Duration(hertz)
+}
+
+func (host *nativeWindow) displayFrameInterval() time.Duration {
+	monitor := monitorFromWindow(host.hwnd, monitorDefaultToNearest)
+	if monitor == 0 {
+		return windowsFrameInterval
+	}
+	var info nativeMonitorInfo
+	info.Size = uint32(unsafe.Sizeof(info))
+	if getMonitorInfoW(monitor, &info) == 0 {
+		return windowsFrameInterval
+	}
+	var mode nativeDevMode
+	mode.Size = uint16(unsafe.Sizeof(mode))
+	if enumDisplaySettingsW(&info.Device[0], enumCurrentSettings, &mode) == 0 {
+		return windowsFrameInterval
+	}
+	return frameIntervalForFrequency(mode.DisplayFrequency)
+}
+
 func (host *nativeWindow) scheduleFrame(id int) {
-	elapsed := windowsFrameInterval
+	elapsed := host.frameInterval
 	if !host.lastFrameStart.IsZero() {
 		elapsed = time.Since(host.lastFrameStart)
 	}
-	setTimer(host.hwnd, uintptr(id), windowsFrameDelay(elapsed), 0)
+	delay := time.Duration(windowsFrameDelay(elapsed, host.frameInterval)) * time.Millisecond
+	if host.frameTimers == nil {
+		host.frameTimers = make(map[int]*time.Timer)
+	}
+	host.frameTimers[id] = time.AfterFunc(delay, func() {
+		postMessageW(host.hwnd, wmAppFrame, uintptr(id), 0)
+	})
 }
 
 func (host *nativeWindow) cancelFrame(id int) {
-	killTimer(host.hwnd, uintptr(id))
+	if timer := host.frameTimers[id]; timer != nil {
+		timer.Stop()
+		delete(host.frameTimers, id)
+	}
 }
 
 func (host *nativeWindow) frameTimestamp() float64 {
@@ -632,9 +715,12 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 	case wmMouseWheel:
 		host.wheel(hwnd, wParam, lParam)
 		return 0
-	case wmTimer:
+	case wmDisplayChange, wmExitSizeMove:
+		host.frameInterval = host.displayFrameInterval()
+		return 0
+	case wmAppFrame:
+		delete(host.frameTimers, int(wParam))
 		host.lastFrameStart = time.Now()
-		killTimer(hwnd, wParam)
 		if err := host.app.runAnimationFrame(int(wParam)); err != nil {
 			log.Printf("dispatch animation frame: %v", err)
 			postQuitMessage(1)
@@ -808,7 +894,6 @@ func (host *nativeWindow) present(_ uintptr) {
 func (host *nativeWindow) invalidate() {
 	if host.hwnd != 0 {
 		invalidateRect(host.hwnd, 0, 0)
-		updateWindow(host.hwnd)
 	}
 }
 
