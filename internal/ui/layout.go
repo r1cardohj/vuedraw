@@ -335,6 +335,8 @@ func (e *Engine) inputCaret(box *Box) Caret {
 	}
 }
 
+const inputCaretWidth = 2.0
+
 type inputDisplay struct {
 	text   string
 	x      float64
@@ -354,10 +356,10 @@ func (e *Engine) inputDisplay(box *Box) inputDisplay {
 	}
 	cursor := utf16Prefix(box.Node.Value, box.Node.Cursor)
 	caretWidth := e.measurer.Measure(cursor, fontSize(box.Node.Style), fontWeight(box.Node.Style)).Width
-	maxOffset := total - contentWidth
-	offset := math.Min(math.Max(caretWidth-contentWidth+2, 0), maxOffset)
+	maxOffset := math.Max(0, total-contentWidth+inputCaretWidth)
+	offset := math.Min(math.Max(caretWidth-contentWidth+inputCaretWidth, 0), maxOffset)
 	if caretWidth < offset {
-		offset = math.Max(0, caretWidth-2)
+		offset = math.Max(0, caretWidth-inputCaretWidth)
 	}
 	accumulated := 0.0
 	windowStart := 0.0
@@ -381,7 +383,7 @@ func (e *Engine) inputDisplay(box *Box) inputDisplay {
 	if start >= 0 {
 		text = full[start:end]
 	}
-	return inputDisplay{text: text, x: originX - (windowStart - offset), clip: clip, offset: offset}
+	return inputDisplay{text: text, x: originX - (offset - windowStart), clip: clip, offset: offset}
 }
 
 func intersectClip(parent *ClipRect, clip ClipRect) *ClipRect {
@@ -451,7 +453,7 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 			commands = append(commands, Command{Kind: "text", Text: display.text, X: display.x, Y: box.Y + edge.top + size, Color: textColor, FontSize: size, FontWeight: fontWeight(style), Clip: textClip})
 			if focusedInput && !hasSelection && e.caretVisible {
 				caret := e.inputCaret(box)
-				commands = append(commands, Command{Kind: "rect", X: caret.X - display.offset, Y: caret.Y, Width: 2, Height: caret.Height, Color: "#007aff", Radius: 1, Clip: textClip})
+				commands = append(commands, Command{Kind: "rect", X: caret.X - display.offset, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: "#007aff", Radius: 1, Clip: textClip})
 			}
 		}
 	}

@@ -1,6 +1,9 @@
 package ui
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestInputPointerOffsetAndCapture(t *testing.T) {
 	engine := NewEngine(testMeasurer{})
@@ -22,6 +25,38 @@ func TestInputPointerOffsetAndCapture(t *testing.T) {
 	}
 	if _, ok := engine.InputPointerOffset(nil, "pointermove", 20); ok {
 		t.Fatal("released input retained pointer capture")
+	}
+}
+
+func TestInputCaretVisibleAtEndOfLongText(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	input := &Node{ID: 1, Type: "input", Value: "AAAAAAAAAA", Cursor: 10, Style: Style{Width: 40.0, Height: 30.0, FontSize: 16}}
+	frame := engine.Render([]*Node{input}, 1)
+	var caret, text *Command
+	for index := range frame.Commands {
+		command := &frame.Commands[index]
+		if command.Kind == "rect" && command.Color == "#007aff" {
+			caret = command
+		}
+		if command.Kind == "text" {
+			text = command
+		}
+	}
+	if caret == nil || text == nil || caret.Clip == nil {
+		t.Fatalf("long input commands = %+v, want caret and text", frame.Commands)
+	}
+	clip := caret.Clip
+	if caret.X < clip.X || caret.X+caret.Width > clip.X+clip.Width {
+		t.Fatalf("caret outside visible clip: caret %+v clip %+v", caret, clip)
+	}
+	if text.X > clip.X {
+		t.Fatalf("scrolled text shifted past left clip edge: x %v clip %v", text.X, clip.X)
+	}
+	if !strings.HasSuffix(text.Text, "A") {
+		t.Fatalf("visible text lost the last character: %q", text.Text)
+	}
+	if text.X+engine.measurer.Measure(text.Text, 16, 400).Width < caret.X {
+		t.Fatalf("visible text does not reach the caret: text %+v caret %+v", text, caret)
 	}
 }
 
