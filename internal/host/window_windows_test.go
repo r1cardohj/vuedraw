@@ -2,7 +2,10 @@
 
 package host
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestInitialWindowSize(t *testing.T) {
 	width, height := initialWindowSize(Config{})
@@ -35,11 +38,26 @@ func TestApplyMinimumWindowSize(t *testing.T) {
 }
 
 func TestWheelDelta(t *testing.T) {
-	if got := wheelDelta(uintptr(120) << 16); got != -120 {
-		t.Fatalf("wheel up delta = %d, want -120", got)
+	if got, precise := wheelDelta(uintptr(120)<<16, 3); got != -99 || precise {
+		t.Fatalf("wheel up delta = %v, precise = %v; want -99, false", got, precise)
 	}
-	if got := wheelDelta(uintptr(0xff88) << 16); got != 120 {
-		t.Fatalf("wheel down delta = %d, want 120", got)
+	if got, precise := wheelDelta(uintptr(0xff88)<<16, 3); got != 99 || precise {
+		t.Fatalf("wheel down delta = %v, precise = %v; want 99, false", got, precise)
+	}
+	if got, precise := wheelDelta(uintptr(30)<<16, 3); got != -24.75 || !precise {
+		t.Fatalf("touchpad delta = %v, precise = %v; want -24.75, true", got, precise)
+	}
+}
+
+func TestWindowsFrameDelayCompensatesRenderingTime(t *testing.T) {
+	if got := windowsFrameDelay(0); got != 16 {
+		t.Fatalf("idle frame delay = %d, want 16", got)
+	}
+	if got := windowsFrameDelay(5 * time.Millisecond); got != 11 {
+		t.Fatalf("rendering-compensated delay = %d, want 11", got)
+	}
+	if got := windowsFrameDelay(20 * time.Millisecond); got != 0 {
+		t.Fatalf("overdue frame delay = %d, want 0", got)
 	}
 }
 

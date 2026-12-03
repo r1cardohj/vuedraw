@@ -12,7 +12,7 @@ func buttonFixture() *Node {
 func TestButtonHoverPressAndReleaseTransitions(t *testing.T) {
 	scheduler := newTestScheduler()
 	engine := NewEngine(testMeasurer{})
-	engine.SetFrameScheduler(scheduler.request, scheduler.cancel)
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel, scheduler.now)
 	engine.SetOnChange(func() { engine.Render(engine.roots, engine.focusedID) })
 	engine.Render([]*Node{buttonFixture()}, 0)
 	if got := len(engine.Render([]*Node{buttonFixture()}, 0).Commands); got != 2 {
@@ -60,7 +60,7 @@ func TestButtonHoverPressAndReleaseTransitions(t *testing.T) {
 func TestButtonPressLeavesAndReenters(t *testing.T) {
 	scheduler := newTestScheduler()
 	engine := NewEngine(testMeasurer{})
-	engine.SetFrameScheduler(scheduler.request, scheduler.cancel)
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel, scheduler.now)
 	engine.SetOnChange(func() { engine.Render(engine.roots, engine.focusedID) })
 	engine.Render([]*Node{buttonFixture()}, 0)
 

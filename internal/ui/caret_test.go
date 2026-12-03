@@ -33,7 +33,7 @@ func caretCommand(frame Frame) (Command, bool) {
 func TestCaretStyleBlinkAndReset(t *testing.T) {
 	scheduler := newTestScheduler()
 	engine := NewEngine(testMeasurer{})
-	engine.SetFrameScheduler(scheduler.request, scheduler.cancel)
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel, scheduler.now)
 	engine.SetOnChange(func() { engine.Render(engine.roots, engine.focusedID) })
 	input := &Node{ID: 1, Type: "input", Value: "234234", Cursor: 6, Style: Style{Width: 200.0, Height: 30.0, FontSize: 16}}
 	frame := engine.Render([]*Node{input}, 1)

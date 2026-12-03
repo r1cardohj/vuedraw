@@ -83,7 +83,12 @@ func newApplicationConfigured(bundleName, bundle string, config Config) (*applic
 		}
 	}
 	app.nativeUI = ui.NewEngine(nativeMeasurer{renderer: renderer})
-	app.nativeUI.SetFrameScheduler(app.requestNativeAnimationFrame, app.cancelAnimationFrame)
+	app.nativeUI.SetFrameScheduler(app.requestNativeAnimationFrame, app.cancelAnimationFrame, func() float64 {
+		if app.frameTimestamp == nil {
+			return 0
+		}
+		return app.frameTimestamp()
+	})
 	app.nativeUI.SetOnChange(func() {
 		if err := app.renderNative(); err != nil {
 			log.Printf("render native UI: %v", err)

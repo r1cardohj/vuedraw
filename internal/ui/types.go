@@ -120,6 +120,7 @@ type Engine struct {
 	active              map[int]bool
 	requestFrame        func(func(float64)) (int, error)
 	cancelFrame         func(int)
+	now                 func() float64
 	frameID             int
 	framePending        bool
 	onChange            func()
@@ -148,9 +149,10 @@ func (e *Engine) SetViewport(viewport Size) {
 	e.viewport = viewport
 }
 
-func (e *Engine) SetFrameScheduler(request func(func(float64)) (int, error), cancel func(int)) {
+func (e *Engine) SetFrameScheduler(request func(func(float64)) (int, error), cancel func(int), now func() float64) {
 	e.requestFrame = request
 	e.cancelFrame = cancel
+	e.now = now
 }
 
 func (e *Engine) SetOnChange(callback func()) {

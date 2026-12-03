@@ -11,6 +11,7 @@ func (testMeasurer) Measure(text string, size float64, _ any) Size {
 type testScheduler struct {
 	callbacks map[int]func(float64)
 	nextID    int
+	current   float64
 }
 
 func newTestScheduler() *testScheduler {
@@ -28,7 +29,12 @@ func (s *testScheduler) cancel(id int) {
 	delete(s.callbacks, id)
 }
 
+func (s *testScheduler) now() float64 {
+	return s.current
+}
+
 func (s *testScheduler) advance(timestamp float64) {
+	s.current = timestamp
 	callbacks := s.callbacks
 	s.callbacks = make(map[int]func(float64))
 	for _, callback := range callbacks {
@@ -65,13 +71,14 @@ func TestFlexLayout(t *testing.T) {
 func TestScrollAnimationAndReverse(t *testing.T) {
 	scheduler := newTestScheduler()
 	engine := NewEngine(testMeasurer{})
-	engine.SetFrameScheduler(scheduler.request, scheduler.cancel)
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel, scheduler.now)
 	changes := 0
 	engine.SetOnChange(func() {
 		changes++
 		engine.Render(engine.roots, engine.focusedID)
 	})
 	engine.Render([]*Node{scrollFixture()}, 0)
+	scheduler.current = 1000
 	box := engine.FindBox(1)
 	if box.MaxScrollY != 40 {
 		t.Fatalf("max scroll = %v, want 40", box.MaxScrollY)
@@ -102,10 +109,24 @@ func TestScrollAnimationAndReverse(t *testing.T) {
 	}
 }
 
+func TestWheelStartsAtEventTimestamp(t *testing.T) {
+	scheduler := newTestScheduler()
+	engine := NewEngine(testMeasurer{})
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel, scheduler.now)
+	engine.SetOnChange(func() { engine.Render(engine.roots, engine.focusedID) })
+	engine.Render([]*Node{scrollFixture()}, 0)
+	scheduler.current = 500
+	engine.Wheel(engine.FindBox(1), 120)
+	scheduler.advance(516)
+	if got := engine.FindBox(1).ScrollTop; got <= 0 {
+		t.Fatalf("first wheel frame scroll = %v, want visible movement", got)
+	}
+}
+
 func TestImmediateScrollTracksContinuousDeltas(t *testing.T) {
 	scheduler := newTestScheduler()
 	engine := NewEngine(testMeasurer{})
-	engine.SetFrameScheduler(scheduler.request, scheduler.cancel)
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel, scheduler.now)
 	changes := 0
 	engine.SetOnChange(func() {
 		changes++
@@ -140,7 +161,7 @@ func TestImmediateScrollTracksContinuousDeltas(t *testing.T) {
 func TestImmediateScrollInterruptsWheelAnimation(t *testing.T) {
 	scheduler := newTestScheduler()
 	engine := NewEngine(testMeasurer{})
-	engine.SetFrameScheduler(scheduler.request, scheduler.cancel)
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel, scheduler.now)
 	engine.SetOnChange(func() { engine.Render(engine.roots, engine.focusedID) })
 	engine.Render([]*Node{scrollFixture()}, 0)
 
@@ -181,7 +202,7 @@ func TestImmediateScrollFallsThroughAtInnerBoundary(t *testing.T) {
 func TestWheelFallsThroughAtInnerBoundary(t *testing.T) {
 	scheduler := newTestScheduler()
 	engine := NewEngine(testMeasurer{})
-	engine.SetFrameScheduler(scheduler.request, scheduler.cancel)
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel, scheduler.now)
 	engine.SetOnChange(func() { engine.Render(engine.roots, engine.focusedID) })
 	root := nestedScrollFixture()
 	root.Children[0].ScrollTop = 20
@@ -201,7 +222,7 @@ func TestWheelFallsThroughAtInnerBoundary(t *testing.T) {
 func TestScrollbarTrackAndDrag(t *testing.T) {
 	scheduler := newTestScheduler()
 	engine := NewEngine(testMeasurer{})
-	engine.SetFrameScheduler(scheduler.request, scheduler.cancel)
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel, scheduler.now)
 	engine.SetOnChange(func() { engine.Render(engine.roots, engine.focusedID) })
 	root := scrollFixture()
 	root.ScrollTop = 20
@@ -275,7 +296,7 @@ func TestBackgroundWithoutClip(t *testing.T) {
 func TestScrollbarPressFeedback(t *testing.T) {
 	scheduler := newTestScheduler()
 	engine := NewEngine(testMeasurer{})
-	engine.SetFrameScheduler(scheduler.request, scheduler.cancel)
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel, scheduler.now)
 	engine.SetOnChange(func() { engine.Render(engine.roots, engine.focusedID) })
 	root := scrollFixture()
 	engine.Render([]*Node{root}, 0)

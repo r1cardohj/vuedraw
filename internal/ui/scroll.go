@@ -25,6 +25,13 @@ func clampScroll(value, maximum float64) float64 {
 	return math.Min(math.Max(0, value), maximum)
 }
 
+func (e *Engine) currentTime() float64 {
+	if e.now == nil {
+		return 0
+	}
+	return e.now()
+}
+
 func (e *Engine) scrollState(id int) *scrollState {
 	state := e.states[id]
 	if state == nil {
@@ -204,6 +211,8 @@ func (e *Engine) Wheel(box *Box, deltaY float64) {
 		state.target = clampScroll(base+deltaY, state.maximum)
 		state.started = nil
 		if state.target != state.current {
+			started := e.currentTime()
+			state.started = &started
 			e.requestScrollFrame(box.Node.ID)
 			return
 		}

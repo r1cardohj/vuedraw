@@ -40,6 +40,8 @@ const (
 	gcsResultStr               = 0x0800
 	gcsCompStr                 = 0x0008
 	iscShowUICompositionWindow = 0x80000000
+	spiGetWheelScrollLines     = 0x0068
+	windowsFrameInterval       = 16 * time.Millisecond
 	cfsPoint                   = 0x0002
 	cfsExclude                 = 0x0080
 	wmMouseMove                = 0x0200
@@ -80,6 +82,7 @@ var (
 	endPaint                 func(uintptr, *nativePaint) int32
 	loadCursorW              func(uintptr, uintptr) uintptr
 	getKeyState              func(int32) int16
+	systemParametersInfoW    func(uint32, uint32, uintptr, uint32) int32
 	openClipboard            func(uintptr) int32
 	closeClipboard           func() int32
 	emptyClipboard           func() int32
@@ -170,12 +173,13 @@ type nativeWindowClass struct {
 }
 
 type nativeWindow struct {
-	app           *application
-	hwnd          uintptr
-	gpu           *gpuContext
-	composition   string
-	reloadPending chan string
-	started       time.Time
+	app            *application
+	hwnd           uintptr
+	gpu            *gpuContext
+	composition    string
+	reloadPending  chan string
+	started        time.Time
+	lastFrameStart time.Time
 }
 
 var _ platformWindow = (*nativeWindow)(nil)
@@ -267,6 +271,7 @@ func registerNativeFunctions() error {
 		{"user32", &endPaint, "EndPaint"},
 		{"user32", &loadCursorW, "LoadCursorW"},
 		{"user32", &getKeyState, "GetKeyState"},
+		{"user32", &systemParametersInfoW, "SystemParametersInfoW"},
 		{"user32", &openClipboard, "OpenClipboard"},
 		{"user32", &closeClipboard, "CloseClipboard"},
 		{"user32", &emptyClipboard, "EmptyClipboard"},
@@ -515,8 +520,20 @@ func (host *nativeWindow) pointerClickCount(eventType string, lParam uintptr, cl
 	}
 }
 
+func windowsFrameDelay(elapsed time.Duration) uint32 {
+	remaining := windowsFrameInterval - elapsed
+	if remaining <= 0 {
+		return 0
+	}
+	return uint32((remaining + time.Millisecond - 1) / time.Millisecond)
+}
+
 func (host *nativeWindow) scheduleFrame(id int) {
-	setTimer(host.hwnd, uintptr(id), 16, 0)
+	elapsed := windowsFrameInterval
+	if !host.lastFrameStart.IsZero() {
+		elapsed = time.Since(host.lastFrameStart)
+	}
+	setTimer(host.hwnd, uintptr(id), windowsFrameDelay(elapsed), 0)
 }
 
 func (host *nativeWindow) cancelFrame(id int) {
@@ -527,13 +544,26 @@ func (host *nativeWindow) frameTimestamp() float64 {
 	return float64(time.Since(host.started).Microseconds()) / 1000
 }
 
-func wheelDelta(wParam uintptr) int {
-	return -int(int16((wParam >> 16) & 0xffff))
+func wheelDelta(wParam uintptr, lines int) (float64, bool) {
+	delta := float64(int16((wParam >> 16) & 0xffff))
+	if lines <= 0 {
+		lines = 3
+	}
+	return -delta / 120 * float64(lines) * 33, int(delta)%120 != 0
+}
+
+func windowsWheelLines() int {
+	lines := uint32(3)
+	if systemParametersInfoW(spiGetWheelScrollLines, 0, uintptr(unsafe.Pointer(&lines)), 0) == 0 {
+		return 3
+	}
+	return int(lines)
 }
 
 func (host *nativeWindow) wheel(hwnd uintptr, wParam, lParam uintptr) {
 	point := nativePoint{X: int32(int16(lParam & 0xffff)), Y: int32(int16((lParam >> 16) & 0xffff))}
 	screenToClient(hwnd, &point)
+	delta, precise := wheelDelta(wParam, windowsWheelLines())
 	target := 0
 	maximum := 0.0
 	current := 0.0
@@ -543,10 +573,14 @@ func (host *nativeWindow) wheel(hwnd uintptr, wParam, lParam uintptr) {
 			target = box.Node.ID
 			maximum = box.MaxScrollY
 			current = box.ScrollTop
-			host.app.nativeUI.Wheel(box, float64(wheelDelta(wParam)))
+			if precise {
+				host.app.nativeUI.WheelImmediate(box, delta)
+			} else {
+				host.app.nativeUI.Wheel(box, delta)
+			}
 		}
 	}
-	if _, err := host.app.wheel(goja.Undefined(), host.app.js.ToValue(wheelDelta(wParam)), host.app.js.ToValue(point.X), host.app.js.ToValue(point.Y), host.app.js.ToValue(target), host.app.js.ToValue(maximum), host.app.js.ToValue(current)); err != nil {
+	if _, err := host.app.wheel(goja.Undefined(), host.app.js.ToValue(delta), host.app.js.ToValue(point.X), host.app.js.ToValue(point.Y), host.app.js.ToValue(target), host.app.js.ToValue(maximum), host.app.js.ToValue(current)); err != nil {
 		log.Printf("dispatch JavaScript wheel event: %v", err)
 		postQuitMessage(1)
 	}
@@ -599,6 +633,7 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		host.wheel(hwnd, wParam, lParam)
 		return 0
 	case wmTimer:
+		host.lastFrameStart = time.Now()
 		killTimer(hwnd, wParam)
 		if err := host.app.runAnimationFrame(int(wParam)); err != nil {
 			log.Printf("dispatch animation frame: %v", err)
