@@ -34,6 +34,7 @@ const (
 	wmIMEStartComposition      = 0x010d
 	wmIMEEndComposition        = 0x010e
 	wmIMESetContext            = 0x0281
+	wmIMEChar                  = 0x0286
 	wmAppReload                = 0x8000
 	wmAppNativeResult          = 0x8001
 	wmAppFrame                 = 0x8002
@@ -222,6 +223,7 @@ type nativeWindow struct {
 	hwnd           uintptr
 	gpu            *gpuContext
 	composition    string
+	high           uint16
 	reloadPending  chan string
 	started        time.Time
 	lastFrameStart time.Time
@@ -528,13 +530,7 @@ func (host *nativeWindow) clipboardShortcut(key uintptr) bool {
 			log.Printf("read clipboard: %v", err)
 			return true
 		}
-		for _, unit := range utf16.Encode([]rune(text)) {
-			if _, err := host.app.textInput(goja.Undefined(), host.app.js.ToValue(unit)); err != nil {
-				log.Printf("dispatch JavaScript paste event: %v", err)
-				postQuitMessage(1)
-				return true
-			}
-		}
+		host.dispatchText(text)
 	default:
 		return false
 	}
@@ -752,16 +748,15 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		}
 		return 0
 	case wmChar:
-		if _, err := host.app.textInput(goja.Undefined(), host.app.js.ToValue(uint16(wParam))); err != nil {
-			log.Printf("dispatch JavaScript text input: %v", err)
-			postQuitMessage(1)
+		if text := host.charText(uint16(wParam)); text != "" {
+			host.dispatchText(text)
 		}
 		return 0
 	case wmIMESetContext:
 		return defWindowProcW(hwnd, message, wParam, lParam&^iscShowUICompositionWindow)
 	case wmIMEStartComposition:
 		host.positionIME(hwnd)
-		return defWindowProcW(hwnd, message, wParam, lParam)
+		return 0
 	case wmIMEComposition:
 		host.positionIME(hwnd)
 		if lParam&gcsResultStr != 0 {
@@ -776,6 +771,8 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 	case wmIMEEndComposition:
 		host.composition = ""
 		host.invalidate()
+		return 0
+	case wmIMEChar:
 		return 0
 	case wmPaint:
 		var paint nativePaint
@@ -857,13 +854,34 @@ func (host *nativeWindow) imeString(hwnd uintptr, index uint32) []uint16 {
 	return buf[:end]
 }
 
+// charText pairs surrogates across WM_CHAR messages and drops control
+// characters, which arrive as keys: it returns the text to dispatch, or ""
+// for a stored high surrogate and for what keys already carry.
+func (host *nativeWindow) charText(c uint16) string {
+	switch {
+	case utf16.IsSurrogate(rune(c)) && c < 0xDC00:
+		host.high = c
+		return ""
+	case utf16.IsSurrogate(rune(c)):
+		r := utf16.DecodeRune(rune(host.high), rune(c))
+		host.high = 0
+		return string(r)
+	case c < 0x20 || c == 0x7F:
+		return ""
+	}
+	return string(rune(c))
+}
+
+func (host *nativeWindow) dispatchText(text string) {
+	if _, err := host.app.textInput(goja.Undefined(), host.app.js.ToValue(text)); err != nil {
+		log.Printf("dispatch JavaScript text input: %v", err)
+		postQuitMessage(1)
+	}
+}
+
 func (host *nativeWindow) imeResult(hwnd uintptr) {
-	for _, unit := range host.imeString(hwnd, gcsResultStr) {
-		if _, err := host.app.textInput(goja.Undefined(), host.app.js.ToValue(unit)); err != nil {
-			log.Printf("dispatch JavaScript IME text input: %v", err)
-			postQuitMessage(1)
-			return
-		}
+	if text := string(utf16.Decode(host.imeString(hwnd, gcsResultStr))); text != "" {
+		host.dispatchText(text)
 	}
 }
 

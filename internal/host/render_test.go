@@ -59,6 +59,7 @@ func TestMeasureTextAndCacheFaces(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newRenderer: %v", err)
 	}
+	renderer.native = nil
 
 	var narrow size
 	if err := json.Unmarshal([]byte(renderer.measureText("Hi", 16, 400)), &narrow); err != nil {
@@ -91,6 +92,7 @@ func TestMeasureTextFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newRenderer: %v", err)
 	}
+	renderer.native = nil
 	renderer.loadFallbacks()
 	if len(renderer.fallbackRegular) == 0 {
 		t.Skip("no system fallback font available")
@@ -118,6 +120,7 @@ func TestRasterizeTextFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newRenderer: %v", err)
 	}
+	renderer.native = nil
 	renderer.loadFallbacks()
 	if len(renderer.fallbackRegular) == 0 {
 		t.Skip("no system fallback font available")

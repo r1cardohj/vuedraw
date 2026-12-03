@@ -11,6 +11,7 @@ interface NativeBridge {
   requestAnimationFrame(callback: (timestamp: number) => void): number
   cancelAnimationFrame(id: number): void
   renderTree(frame: string): void
+  graphemeBoundaries(value: string): string
   log(level: string, message: string): void
   invoke(method: string, payload: string): Promise<string>
 }
@@ -21,7 +22,7 @@ declare global {
     dispatchPointer(type: HostPointerEvent['type'], x: number, y: number, targetId?: number, textOffset?: number, clickCount?: number): void
     wheel(deltaY: number, x: number, y: number, targetId?: number, maxScrollY?: number, scrollTop?: number): void
     keyDown(key: string, ctrlKey: boolean, metaKey: boolean, shiftKey: boolean): void
-    textInput(code: number): void
+    textInput(text: string): void
     resize(): void
     layout(id: number, event: string): void
   }
@@ -82,8 +83,8 @@ class DesktopHost implements RenderHost {
     this.keyHandler?.({ type: 'keydown', key, ctrlKey, metaKey, shiftKey })
   }
 
-  textInput(code: number): void {
-    this.textInputHandler?.(String.fromCharCode(code))
+  textInput(text: string): void {
+    this.textInputHandler?.(text)
   }
 
   resize(): void {
@@ -106,7 +107,7 @@ export function createDesktopHost(): RenderHost {
     dispatchPointer: (type, x, y, targetId, textOffset, clickCount) => host.dispatchPointer(type, x, y, targetId, textOffset, clickCount),
     wheel: (deltaY, x, y, targetId, maxScrollY, scrollTop) => host.wheel(deltaY, x, y, targetId, maxScrollY, scrollTop),
     keyDown: (key, ctrlKey, metaKey, shiftKey) => host.keyDown(key, ctrlKey, metaKey, shiftKey),
-    textInput: (code) => host.textInput(code),
+    textInput: (text) => host.textInput(text),
     resize: () => host.resize(),
     layout: (id, event) => host.layout(id, event),
   }

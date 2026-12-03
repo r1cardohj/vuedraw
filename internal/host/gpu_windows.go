@@ -10,6 +10,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/r1cardohj/vuedraw/internal/text"
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
 )
@@ -39,8 +40,12 @@ const (
 	glLinear           = 0x2601
 	glR8               = 0x8229
 	glRed              = 0x1903
+	glRGBA             = 0x1907
+	glRGBA8            = 0x8058
+	glBGRA             = 0x80e1
 	glUnsignedByte     = 0x1401
 	glUnpackAlignment  = 0x0cf5
+	glUnpackRowLength  = 0x0cf2
 )
 
 var openGLLibrary uintptr
@@ -64,11 +69,17 @@ var (
 	glAttachShader             func(uint32, uint32)
 	glLinkProgram              func(uint32)
 	glGetProgramiv             func(uint32, uint32, *int32)
+	glGenFramebuffers        func(int32, *uint32)
+	glBindFramebuffer        func(uint32, uint32)
+	glFramebufferTexture2D   func(uint32, uint32, uint32, uint32, int32)
+	glReadPixels             func(int32, int32, int32, int32, uint32, uint32, uintptr)
 	glGetProgramInfoLog        func(uint32, int32, *int32, *byte)
 	glDeleteShader             func(uint32)
 	glUseProgram               func(uint32)
 	glGetUniformLocation       func(uint32, *byte) int32
 	glUniform2f                func(int32, float32, float32)
+	glUniform1f                func(int32, float32)
+	glUniform4f                func(int32, float32, float32, float32, float32)
 	glGenVertexArrays          func(int32, *uint32)
 	glBindVertexArray          func(uint32)
 	glGenBuffers               func(int32, *uint32)
@@ -127,6 +138,8 @@ type gpuContext struct {
 	vao             uint32
 	vbo             uint32
 	viewportUniform int32
+	textContrastUniform int32
+	textGammaUniform  int32
 	glyphs          *glyphCache
 	renderer        *renderer
 }
@@ -205,11 +218,17 @@ func newGPUContext(dc uintptr, renderer *renderer) (*gpuContext, error) {
 		{&glAttachShader, "glAttachShader"},
 		{&glLinkProgram, "glLinkProgram"},
 		{&glGetProgramiv, "glGetProgramiv"},
+		{&glGenFramebuffers, "glGenFramebuffers"},
+		{&glBindFramebuffer, "glBindFramebuffer"},
+		{&glFramebufferTexture2D, "glFramebufferTexture2D"},
+		{&glReadPixels, "glReadPixels"},
 		{&glGetProgramInfoLog, "glGetProgramInfoLog"},
 		{&glDeleteShader, "glDeleteShader"},
 		{&glUseProgram, "glUseProgram"},
 		{&glGetUniformLocation, "glGetUniformLocation"},
 		{&glUniform2f, "glUniform2f"},
+		{&glUniform1f, "glUniform1f"},
+		{&glUniform4f, "glUniform4f"},
 		{&glGenVertexArrays, "glGenVertexArrays"},
 		{&glBindVertexArray, "glBindVertexArray"},
 		{&glGenBuffers, "glGenBuffers"},
@@ -275,6 +294,8 @@ func (gpu *gpuContext) initialize() error {
 	}
 	gpu.program = program
 	gpu.viewportUniform = glGetUniformLocation(program, cString("viewport"))
+	gpu.textContrastUniform = glGetUniformLocation(program, cString("textContrast"))
+	gpu.textGammaUniform = glGetUniformLocation(program, cString("textGamma"))
 	glGenVertexArrays(1, &gpu.vao)
 	glBindVertexArray(gpu.vao)
 	glGenBuffers(1, &gpu.vbo)
@@ -364,11 +385,19 @@ func programLog(program uint32) string {
 func (gpu *gpuContext) render(frame renderFrame) error {
 	width := max(1, int(math.Ceil(frame.Viewport.Width)))
 	height := max(1, int(math.Ceil(frame.Viewport.Height)))
+	if gpu.renderer.native != nil {
+		gpu.renderer.native.BeginFrame()
+	}
 	glViewport(0, 0, int32(width), int32(height))
 	glClearColor(243.0/255, 244.0/255, 246.0/255, 1)
 	glClear(glColorBufferBit)
 	glUseProgram(gpu.program)
 	glUniform2f(gpu.viewportUniform, float32(width), float32(height))
+	if gpu.renderer.native != nil {
+		tp := gpu.renderer.native.TextParams()
+		glUniform1f(gpu.textContrastUniform, tp.Contrast)
+		glUniform4f(gpu.textGammaUniform, tp.GammaRatios[0], tp.GammaRatios[1], tp.GammaRatios[2], tp.GammaRatios[3])
+	}
 	glBindVertexArray(gpu.vao)
 	glBindBuffer(glArrayBuffer, gpu.vbo)
 
@@ -376,8 +405,10 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 		if command.Kind != "text" {
 			continue
 		}
-		for _, char := range command.Text {
-			gpu.ensureGlyph(command, char)
+		if gpu.renderer.native == nil {
+			for _, char := range command.Text {
+				gpu.ensureGlyph(command, char)
+			}
 		}
 	}
 	vertices := make([]gpuVertex, 0, len(frame.Commands)*6)
@@ -389,6 +420,10 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 			vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, command.Radius)...)
 			ranges = appendDrawRange(ranges, first, 0, command.Clip)
 		case "text":
+			if gpu.renderer.native != nil {
+				vertices, ranges = gpu.appendNativeText(vertices, ranges, command)
+				continue
+			}
 			penX := command.X
 			for _, char := range command.Text {
 				entry := gpu.glyphs.entries[gpu.glyphKeyFor(command, char)]
@@ -438,6 +473,11 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 			}
 		}
 	}
+	if gpu.renderer.native != nil {
+		if gpu.renderer.native.Full() {
+			gpu.renderer.native.MakeRoom()
+		}
+	}
 	swapBuffers(gpu.dc)
 	return nil
 }
@@ -478,7 +518,7 @@ func (gpu *gpuContext) ensureGlyph(command renderCommand, char rune) bool {
 			empty = false
 		}
 	}
-	page, region, ok := gpu.glyphs.place(width, height)
+	page, region, ok := gpu.glyphs.place(width, height, false)
 	if !ok {
 		return false
 	}
@@ -563,10 +603,23 @@ in vec4 fillColor;
 in vec4 rectBounds;
 in float cornerRadius;
 uniform sampler2D glyphTexture;
+uniform float textContrast;
+uniform vec4 textGamma;
 out vec4 outputColor;
+float textCoverage(float a, vec3 c, float contrast, vec4 g) {
+  float k = contrast * clamp(3.0 - 4.0 * dot(c, vec3(0.30, 0.59, 0.11)), 0.0, 1.0);
+  a = a * (k + 1.0) / (a * k + 1.0);
+  float f = dot(c, vec3(0.25, 0.5, 0.25));
+  return clamp(a + a * (1.0 - a) * ((g.x * f + g.y) * a + (g.z * f + g.w)), 0.0, 1.0);
+}
 void main() {
   if (cornerRadius < 0.0) {
-    outputColor = vec4(fillColor.rgb, fillColor.a * texture(glyphTexture, textureUV).r);
+    vec4 texel = texture(glyphTexture, textureUV);
+    if (cornerRadius < -1.5) {
+      outputColor = vec4(texel.rgb / max(texel.a, 0.004), texel.a);
+    } else {
+      outputColor = vec4(fillColor.rgb, fillColor.a * textCoverage(texel.r, fillColor.rgb, textContrast, textGamma));
+    }
     return;
   }
   vec2 center = rectBounds.xy + rectBounds.zw * 0.5;
@@ -577,3 +630,147 @@ void main() {
   outputColor = vec4(fillColor.rgb, fillColor.a * alpha);
 }
 `
+
+func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi text.GlyphImage) *glyphEntry {
+	key := nativeGlyphKey(command, g, 1)
+	if entry, ok := gpu.glyphs.entries[key]; ok {
+		gpu.glyphs.touch(entry)
+		return entry
+	}
+	pix, colored := nativeGlyphPixels(gpu.renderer, gi)
+	if len(pix) == 0 {
+		entry := &glyphEntry{empty: true, advance: float64(g.Advance)}
+		gpu.glyphs.entries[key] = entry
+		return entry
+	}
+	w, h := int(gi.W), int(gi.H)
+	var page *atlasPage
+	var region atlasRegion
+	if colored {
+		// Color glyphs get their own texture, created with their pixels:
+		// atlas sub-rect uploads of RGBA shear on some Windows GL stacks.
+		page = &atlasPage{color: true, penX: atlasSize, shelfY: atlasSize}
+		region = atlasRegion{x: 0, y: 0, w: w, h: h}
+		glGenTextures(1, &page.texture)
+		glBindTexture(glTexture2D, page.texture)
+		glTexParameteri(glTexture2D, glTextureMinFilter, glLinear)
+		glTexParameteri(glTexture2D, glTextureMagFilter, glLinear)
+		glTexParameteri(glTexture2D, glTextureWrapS, glClampToEdge)
+		glTexParameteri(glTexture2D, glTextureWrapT, glClampToEdge)
+		for i := 0; i+3 < len(pix); i += 4 {
+			pix[i], pix[i+2] = pix[i+2], pix[i]
+		}
+		unpackPixels(w*4, 4)
+		glTexImage2D(glTexture2D, 0, glRGBA8, int32(w), int32(h), 0, glBGRA, glUnsignedByte, uintptr(unsafe.Pointer(&pix[0])))
+		unpackReset()
+		gpu.glyphs.pages = append(gpu.glyphs.pages, page)
+	} else {
+		var ok bool
+		page, region, ok = gpu.glyphs.place(w, h, false)
+		if !ok {
+			return nil
+		}
+		if page.texture == 0 {
+			glGenTextures(1, &page.texture)
+			glBindTexture(glTexture2D, page.texture)
+			glTexParameteri(glTexture2D, glTextureMinFilter, glLinear)
+			glTexParameteri(glTexture2D, glTextureMagFilter, glLinear)
+			glTexParameteri(glTexture2D, glTextureWrapS, glClampToEdge)
+			glTexParameteri(glTexture2D, glTextureWrapT, glClampToEdge)
+			glPixelStorei(glUnpackAlignment, 1)
+			glTexImage2D(glTexture2D, 0, glR8, atlasSize, atlasSize, 0, glRed, glUnsignedByte, 0)
+		}
+		glBindTexture(glTexture2D, page.texture)
+		unpackPixels(w, 1)
+		glTexSubImage2D(
+			glTexture2D,
+			0,
+			int32(region.x),
+			int32(region.y),
+			int32(w),
+			int32(h),
+			glRed,
+			glUnsignedByte,
+			uintptr(unsafe.Pointer(&pix[0])),
+		)
+		unpackReset()
+	}
+	entry := &glyphEntry{
+		page:    page,
+		region:  region,
+		advance: float64(g.Advance),
+		offsetX: float64(gi.Left),
+		offsetY: float64(gi.Top),
+		colored: colored,
+	}
+	gpu.glyphs.entries[key] = entry
+	gpu.glyphs.bytes += len(pix)
+	gpu.glyphs.touch(entry)
+	for gpu.glyphs.bytes > glyphBudget {
+		victim := gpu.glyphs.evictLRU()
+		if victim == nil {
+			break
+		}
+		glDeleteTextures(1, &victim.texture)
+	}
+	return entry
+}
+
+func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange, command renderCommand) ([]gpuVertex, []drawRange) {
+	r := gpu.renderer
+	layout := r.native.Layout(text.Params{Text: command.Text, Style: textStyle(command.FontSize, command.FontWeight), KeepSpaces: true})
+	if len(layout.Lines) == 0 {
+		return vertices, ranges
+	}
+	clr := parseColor(command.Color)
+	shade := text.ShadeOf(clr.R, clr.G, clr.B)
+	offsetY := command.Y - float64(layout.Lines[0].Baseline)
+	for li := range layout.Lines {
+		line := &layout.Lines[li]
+		baseline := float64(r.native.Baseline(float32(offsetY + float64(line.Baseline))))
+		for _, g := range line.Glyphs {
+			if g.Object {
+				continue
+			}
+			pen := command.X + float64(g.X)
+			gi := r.native.Glyph(g.Font, g.ID, 1, float32(pen), shade, false)
+			entry := gpu.ensureNativeGlyph(command, g, gi)
+			if entry == nil || entry.empty {
+				continue
+			}
+			gpu.glyphs.touch(entry)
+			quad := renderCommand{
+				X:      math.Floor(pen) + entry.offsetX,
+				Y:      baseline + entry.offsetY,
+				Width:  float64(entry.region.w),
+				Height: float64(entry.region.h),
+				Color:  command.Color,
+			}
+			u0, v0, u1, v1 := 0.0, 0.0, 1.0, 1.0
+			if !entry.colored {
+				u0 = float64(entry.region.x) / atlasSize
+				v0 = float64(entry.region.y) / atlasSize
+				u1 = float64(entry.region.x+entry.region.w) / atlasSize
+				v1 = float64(entry.region.y+entry.region.h) / atlasSize
+			}
+			radius := -1.0
+			if entry.colored {
+				radius = -2.0
+			}
+			vertices = append(vertices, quadVertices(quad, u0, v0, u1, v1, radius)...)
+			ranges = appendDrawRange(ranges, int32(len(vertices)-6), entry.page.texture, command.Clip)
+		}
+	}
+	return vertices, ranges
+}
+
+// unpackPixels sets the layout pixel uploads read: rows of stride bytes.
+func unpackPixels(stride, bpp int) {
+	glPixelStorei(glUnpackAlignment, 1)
+	glPixelStorei(glUnpackRowLength, int32(stride/bpp))
+}
+
+func unpackReset() {
+	glPixelStorei(glUnpackAlignment, 4)
+	glPixelStorei(glUnpackRowLength, 0)
+}

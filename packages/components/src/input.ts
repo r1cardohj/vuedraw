@@ -1,22 +1,53 @@
 import { defineComponent, h, ref, watch } from '@vue/runtime-core'
 import type { HostKeyEvent, HostPointerEvent } from '@vuedraw/renderer-interface'
 
-function previousCharacterOffset(value: string, offset: number): number {
-  if (offset >= 2) {
-    const low = value.charCodeAt(offset - 1)
-    const high = value.charCodeAt(offset - 2)
-    if (low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff) return offset - 2
+interface GraphemeBridge {
+  graphemeBoundaries?: (value: string) => string
+}
+
+let graphemeCacheValue: string | null = null
+let graphemeCache: number[] = []
+
+function graphemeOffsets(value: string): number[] {
+  if (value === graphemeCacheValue) return graphemeCache
+  const native = (globalThis as { __vuedrawNative?: GraphemeBridge }).__vuedrawNative
+  let offsets: number[]
+  if (typeof native?.graphemeBoundaries === 'function') {
+    offsets = JSON.parse(native.graphemeBoundaries(value)) as number[]
+  } else if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    offsets = []
+    for (const part of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(value)) {
+      offsets.push(part.index)
+    }
+    offsets.push(value.length)
+  } else {
+    offsets = []
+    for (let i = 0; i < value.length;) {
+      offsets.push(i)
+      const high = value.charCodeAt(i)
+      i += high >= 0xd800 && high <= 0xdbff && i + 1 < value.length ? 2 : 1
+    }
+    offsets.push(value.length)
   }
-  return Math.max(0, offset - 1)
+  graphemeCacheValue = value
+  graphemeCache = offsets
+  return offsets
+}
+
+function previousCharacterOffset(value: string, offset: number): number {
+  let previous = 0
+  for (const boundary of graphemeOffsets(value)) {
+    if (boundary >= offset) return previous
+    previous = boundary
+  }
+  return previous
 }
 
 function nextCharacterOffset(value: string, offset: number): number {
-  if (offset + 1 < value.length) {
-    const high = value.charCodeAt(offset)
-    const low = value.charCodeAt(offset + 1)
-    if (high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff) return offset + 2
+  for (const boundary of graphemeOffsets(value)) {
+    if (boundary > offset) return boundary
   }
-  return Math.min(value.length, offset + 1)
+  return value.length
 }
 
 function characterCategory(character: string): number {

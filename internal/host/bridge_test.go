@@ -45,8 +45,8 @@ globalThis.__vuedrawDesktop = {
     globalThis.lastKey = key;
     globalThis.lastKeyModifiers = [ctrlKey, metaKey, shiftKey];
   },
-  textInput(code) {
-    globalThis.lastTextCode = code;
+  textInput(text) {
+    globalThis.lastText = text;
   },
   resize() {
     globalThis.resizeCalled = true;
@@ -99,11 +99,11 @@ globalThis.__vuedrawDesktop = {
 	if got := app.js.Get("lastKeyModifiers").String(); got != "true,false,true" {
 		t.Fatalf("key modifiers = %q, want true,false,true", got)
 	}
-	if _, err := app.textInput(goja.Undefined(), app.js.ToValue(65)); err != nil {
+	if _, err := app.textInput(goja.Undefined(), app.js.ToValue("A")); err != nil {
 		t.Fatalf("textInput: %v", err)
 	}
-	if got := app.js.Get("lastTextCode").ToInteger(); got != 65 {
-		t.Fatalf("text input callback received %d, want 65", got)
+	if got := app.js.Get("lastText").String(); got != "A" {
+		t.Fatalf("text input callback received %q, want A", got)
 	}
 
 	if _, err := app.resize(goja.Undefined()); err != nil {

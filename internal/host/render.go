@@ -13,6 +13,8 @@ import (
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
+
+	"github.com/r1cardohj/vuedraw/internal/text"
 )
 
 //go:embed assets/Inter_400Regular.ttf
@@ -79,6 +81,7 @@ type renderer struct {
 	fallbacksLoaded bool
 	fallbackData    [][]byte
 	measurements    map[measurementKey]size
+	native          *text.System
 }
 
 type measurementKey struct {
@@ -96,7 +99,7 @@ func newRenderer() (*renderer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse semibold font: %w", err)
 	}
-	return &renderer{
+	r := &renderer{
 		viewport:      size{Width: 800, Height: 600},
 		regular:       regular,
 		semiBold:      semiBold,
@@ -104,7 +107,9 @@ func newRenderer() (*renderer, error) {
 		semiBoldFaces: make(map[int]font.Face),
 		fallbackFaces: make(map[*opentype.Font]map[int]font.Face),
 		measurements:  make(map[measurementKey]size),
-	}, nil
+	}
+	r.initNativeText()
+	return r, nil
 }
 
 func fontWeightValue(value any) float64 {
@@ -152,6 +157,14 @@ func (r *renderer) measureSize(content string, fontSize float64, weight any) siz
 	if cached, ok := r.measurements[key]; ok {
 		return cached
 	}
+	if r.native != nil {
+		measured := r.measureSizeNative(content, fontSize, weight)
+		if len(r.measurements) >= 8192 {
+			clear(r.measurements)
+		}
+		r.measurements[key] = measured
+		return measured
+	}
 	runs := r.textRuns(content, fontSize, weight)
 	width, ascent, descent := measureRuns(runs)
 	if len(runs) == 0 {
@@ -178,6 +191,9 @@ func (r *renderer) measureText(content string, fontSize float64, weight any) str
 func (r *renderer) rasterize() frameBuffer {
 	width := max(1, int(math.Ceil(r.viewport.Width)))
 	height := max(1, int(math.Ceil(r.viewport.Height)))
+	if r.native != nil {
+		r.native.BeginFrame()
+	}
 	target := image.NewRGBA(image.Rect(0, 0, width, height))
 	draw.Draw(target, target.Bounds(), image.NewUniform(color.NRGBA{R: 243, G: 244, B: 246, A: 255}), image.Point{}, draw.Src)
 
@@ -188,6 +204,9 @@ func (r *renderer) rasterize() frameBuffer {
 		case "text":
 			r.drawText(target, command)
 		}
+	}
+	if r.native != nil && r.native.Full() {
+		r.native.MakeRoom()
 	}
 
 	pixels := make([]byte, len(target.Pix))
@@ -252,6 +271,10 @@ func blendPixel(target *image.RGBA, x, y int, source color.NRGBA, alpha float64)
 }
 
 func (r *renderer) drawText(target *image.RGBA, command renderCommand) {
+	if r.native != nil {
+		r.drawTextNative(target, command)
+		return
+	}
 	runs := r.textRuns(command.Text, command.FontSize, command.FontWeight)
 	dot := fixed.Point26_6{
 		X: fixed.Int26_6(math.Round(command.X * 64)),

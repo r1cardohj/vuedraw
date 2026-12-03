@@ -68,6 +68,7 @@ func (app *application) renderNativeTree(source string) error {
 	if err := json.Unmarshal([]byte(source), &input); err != nil {
 		return fmt.Errorf("parse native UI tree: %w", err)
 	}
+
 	app.nativeEnabled = true
 	app.nativeRoots = input.Roots
 	app.nativeFocusedID = input.FocusedID

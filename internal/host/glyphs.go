@@ -1,6 +1,10 @@
 package host
 
-import "golang.org/x/image/font"
+import (
+	"golang.org/x/image/font"
+
+	"github.com/r1cardohj/vuedraw/internal/text"
+)
 
 const (
 	glyphPad    = 1
@@ -14,6 +18,7 @@ type atlasRegion struct {
 
 type atlasPage struct {
 	texture  uint32
+	color    bool
 	penX     int
 	shelfY   int
 	shelfH   int
@@ -41,9 +46,11 @@ func (p *atlasPage) allocate(w, h int) (atlasRegion, bool) {
 }
 
 type glyphKey struct {
-	char rune
-	size int
-	face font.Face
+	char       rune
+	size       int
+	face       font.Face
+	nativeFont *text.Font
+	nativeID   uint32
 }
 
 type glyphEntry struct {
@@ -53,6 +60,7 @@ type glyphEntry struct {
 	offsetX  float64
 	offsetY  float64
 	empty    bool
+	colored  bool
 	lastUsed uint64
 }
 
@@ -70,16 +78,21 @@ func newGlyphCache() *glyphCache {
 func (c *glyphCache) touch(entry *glyphEntry) {
 	c.clock++
 	entry.lastUsed = c.clock
-	entry.page.lastUsed = c.clock
+	if entry.page != nil {
+		entry.page.lastUsed = c.clock
+	}
 }
 
-func (c *glyphCache) place(w, h int) (*atlasPage, atlasRegion, bool) {
+func (c *glyphCache) place(w, h int, color bool) (*atlasPage, atlasRegion, bool) {
 	for _, page := range c.pages {
+		if page.color != color {
+			continue
+		}
 		if region, ok := page.allocate(w, h); ok {
 			return page, region, true
 		}
 	}
-	page := &atlasPage{}
+	page := &atlasPage{color: color}
 	region, ok := page.allocate(w, h)
 	if !ok {
 		return nil, atlasRegion{}, false

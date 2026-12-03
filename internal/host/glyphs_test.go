@@ -35,14 +35,14 @@ func TestAtlasAllocateFullPage(t *testing.T) {
 
 func TestGlyphCachePlaceSpillsToNewPage(t *testing.T) {
 	cache := newGlyphCache()
-	first, _, ok := cache.place(atlasSize, 20)
+	first, _, ok := cache.place(atlasSize, 20, false)
 	if !ok {
 		t.Fatal("first place failed")
 	}
 	for i := 0; i < atlasSize/20; i++ {
-		cache.place(atlasSize, 20)
+		cache.place(atlasSize, 20, false)
 	}
-	next, _, ok := cache.place(10, 10)
+	next, _, ok := cache.place(10, 10, false)
 	if !ok || next == first {
 		t.Fatalf("expected spill to a new page, got %p (first %p)", next, first)
 	}

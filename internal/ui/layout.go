@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/r1cardohj/vuedraw/internal/text"
 )
 
 type edges struct {
@@ -365,16 +367,23 @@ func (e *Engine) inputDisplay(box *Box) inputDisplay {
 	windowStart := 0.0
 	start := -1
 	end := 0
-	for index, char := range full {
-		width := e.measurer.Measure(string(char), fontSize(box.Node.Style), fontWeight(box.Node.Style)).Width
+	runes := []rune(full)
+	var boundaries text.Boundaries
+	boundaries.Reset(runes)
+	offsets := boundaries.GraphemeOffsets()
+	bytePos := 0
+	for k := 0; k+1 < len(offsets); k++ {
+		cluster := string(runes[offsets[k]:offsets[k+1]])
+		width := e.measurer.Measure(cluster, fontSize(box.Node.Style), fontWeight(box.Node.Style)).Width
 		if accumulated+width > offset && accumulated < offset+contentWidth {
 			if start < 0 {
-				start = index
+				start = bytePos
 				windowStart = accumulated
 			}
-			end = index + len(string(char))
+			end = bytePos + len(cluster)
 		}
 		accumulated += width
+		bytePos += len(cluster)
 		if accumulated >= offset+contentWidth {
 			break
 		}

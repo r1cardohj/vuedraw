@@ -275,6 +275,12 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	}); err != nil {
 		return err
 	}
+	if err := native.Set("graphemeBoundaries", func(call goja.FunctionCall) goja.Value {
+		encoded, _ := json.Marshal(graphemeBoundaries(call.Argument(0).String()))
+		return runtime.ToValue(string(encoded))
+	}); err != nil {
+		return err
+	}
 	if err := native.Set("render", func(call goja.FunctionCall) goja.Value {
 		var frame renderFrame
 		if err := json.Unmarshal([]byte(call.Argument(0).String()), &frame); err != nil {

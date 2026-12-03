@@ -258,4 +258,43 @@ describe('Input', () => {
 
     app.unmount()
   })
+
+  it('navigates and deletes whole grapheme clusters', async () => {
+    const host = new TestHost()
+    const value = ref('A👨‍👩‍👧B')
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h(Input, {
+          modelValue: value.value,
+          'onUpdate:modelValue': (nextValue: string) => { value.value = nextValue },
+        })
+      },
+    }), host)
+    app.mount()
+
+    const input = findNativeText(host.frames.at(-1), 'A👨‍👩‍👧B')
+    host.clickElement(input!.id)
+    host.keyDown('End')
+    await flushRender()
+    expect(findNativeNode(host.frames.at(-1), input!.id)).toMatchObject({ cursor: 10 })
+
+    host.keyDown('ArrowLeft')
+    await flushRender()
+    expect(findNativeNode(host.frames.at(-1), input!.id)).toMatchObject({ cursor: 9 })
+
+    host.keyDown('ArrowLeft')
+    await flushRender()
+    expect(findNativeNode(host.frames.at(-1), input!.id)).toMatchObject({ cursor: 1 })
+
+    host.keyDown('Delete')
+    await flushRender()
+    expect(value.value).toBe('AB')
+
+    host.keyDown('ArrowRight')
+    host.keyDown('Backspace')
+    await flushRender()
+    expect(value.value).toBe('A')
+
+    app.unmount()
+  })
 })

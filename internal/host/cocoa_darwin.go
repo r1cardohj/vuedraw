@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"structs"
 	"sync"
-	"unicode/utf16"
 	"unsafe"
 
 	"github.com/dop251/goja"
@@ -119,10 +118,6 @@ func metalFramework() (uintptr, error) {
 }
 
 func dispatchTextInput(app *application, text string) error {
-	for _, unit := range utf16.Encode([]rune(text)) {
-		if _, err := app.textInput(goja.Undefined(), app.js.ToValue(unit)); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := app.textInput(goja.Undefined(), app.js.ToValue(text))
+	return err
 }

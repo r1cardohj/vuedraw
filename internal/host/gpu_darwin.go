@@ -12,12 +12,14 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/r1cardohj/vuedraw/internal/text"
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
 )
 
 const (
 	mtlPixelFormatR8Unorm             = 10
+	mtlPixelFormatRGBA8Unorm          = 70
 	mtlPixelFormatBGRA8Unorm          = 80
 	mtlPrimitiveTriangle              = 3
 	mtlLoadActionClear                = 2
@@ -64,9 +66,14 @@ type mtlClearColor struct {
 }
 
 type metalViewport struct {
-	_      structs.HostLayout
-	Width  float32
-	Height float32
+	_        structs.HostLayout
+	Width    float32
+	Height   float32
+	Contrast float32
+	GammaX   float32
+	GammaY   float32
+	GammaZ   float32
+	GammaW   float32
 }
 
 type gpuContext struct {
@@ -169,9 +176,13 @@ func newGPUContext(layer objc.ID, renderer *renderer, scale float64, wake func()
 }
 
 func (gpu *gpuContext) newTexture(width, height int) objc.ID {
+	return gpu.newTextureFormat(width, height, mtlPixelFormatR8Unorm)
+}
+
+func (gpu *gpuContext) newTextureFormat(width, height int, format uint) objc.ID {
 	descriptor := objc.ID(objc.GetClass("MTLTextureDescriptor")).Send(
 		selector("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"),
-		uint(mtlPixelFormatR8Unorm), uint(width), uint(height), false,
+		format, uint(width), uint(height), false,
 	)
 	descriptor.Send(selector("setUsage:"), uint(mtlResourceUsageShaderRead))
 	return gpu.device.Send(selector("newTextureWithDescriptor:"), descriptor)
@@ -190,12 +201,17 @@ func (gpu *gpuContext) texture(id uint32) objc.ID {
 func (gpu *gpuContext) render(frame renderFrame) error {
 	width := max(1, int(math.Ceil(frame.Viewport.Width)))
 	height := max(1, int(math.Ceil(frame.Viewport.Height)))
+	if gpu.renderer.native != nil {
+		gpu.renderer.native.BeginFrame()
+	}
 	for _, command := range frame.Commands {
 		if command.Kind != "text" {
 			continue
 		}
-		for _, char := range command.Text {
-			gpu.ensureGlyph(command, char)
+		if gpu.renderer.native == nil {
+			for _, char := range command.Text {
+				gpu.ensureGlyph(command, char)
+			}
 		}
 	}
 	vertices := make([]gpuVertex, 0, len(frame.Commands)*6)
@@ -207,6 +223,10 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 			vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, command.Radius)...)
 			ranges = appendDrawRange(ranges, first, 0, command.Clip)
 		case "text":
+			if gpu.renderer.native != nil {
+				vertices, ranges = gpu.appendNativeText(vertices, ranges, command)
+				continue
+			}
 			penX := command.X
 			for _, char := range command.Text {
 				entry := gpu.glyphs.entries[gpu.glyphKeyFor(command, char)]
@@ -231,6 +251,9 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 		}
 	}
 
+	if gpu.renderer.native != nil && gpu.renderer.native.Full() {
+		gpu.renderer.native.MakeRoom()
+	}
 	drawable := gpu.presenter.take()
 	if drawable == 0 {
 		gpu.awaitingDrawable.Store(true)
@@ -255,8 +278,16 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 	}
 	encoder.Send(selector("setRenderPipelineState:"), gpu.pipeline)
 	viewport := metalViewport{Width: float32(width), Height: float32(height)}
+	if gpu.renderer.native != nil {
+		tp := gpu.renderer.native.TextParams()
+		viewport.Contrast = tp.Contrast
+		viewport.GammaX, viewport.GammaY, viewport.GammaZ, viewport.GammaW = tp.GammaRatios[0], tp.GammaRatios[1], tp.GammaRatios[2], tp.GammaRatios[3]
+	}
 	encoder.Send(
 		selector("setVertexBytes:length:atIndex:"), unsafe.Pointer(&viewport), uint(unsafe.Sizeof(viewport)), uint(1),
+	)
+	encoder.Send(
+		selector("setFragmentBytes:length:atIndex:"), unsafe.Pointer(&viewport), uint(unsafe.Sizeof(viewport)), uint(1),
 	)
 	var vertexBuffer objc.ID
 	if len(vertices) > 0 {
@@ -339,7 +370,7 @@ func (gpu *gpuContext) ensureGlyph(command renderCommand, char rune) bool {
 			empty = false
 		}
 	}
-	page, region, ok := gpu.glyphs.place(width, height)
+	page, region, ok := gpu.glyphs.place(width, height, false)
 	if !ok {
 		return false
 	}
@@ -413,6 +444,11 @@ typedef struct {
 typedef struct {
   float width;
   float height;
+  float contrast;
+  float gammaX;
+  float gammaY;
+  float gammaZ;
+  float gammaW;
 } Viewport;
 
 struct VertexOutput {
@@ -441,14 +477,26 @@ vertex VertexOutput vuedrawVertex(
   return output;
 }
 
+float textCoverage(float a, float3 c, float contrast, float4 g) {
+  float k = contrast * clamp(3.0 - 4.0 * dot(c, float3(0.30, 0.59, 0.11)), 0.0, 1.0);
+  a = a * (k + 1.0) / (a * k + 1.0);
+  float f = dot(c, float3(0.25, 0.5, 0.25));
+  return clamp(a + a * (1.0 - a) * ((g.x * f + g.y) * a + (g.z * f + g.w)), 0.0, 1.0);
+}
+
 fragment float4 vuedrawFragment(
   VertexOutput input [[stage_in]],
-  texture2d<float> glyphTexture [[texture(0)]]
+  texture2d<float> glyphTexture [[texture(0)]],
+  constant Viewport &viewport [[buffer(1)]]
 ) {
   if (input.cornerRadius < 0.0) {
     constexpr sampler glyphSampler(filter::linear, address::clamp_to_edge);
-    float coverage = glyphTexture.sample(glyphSampler, input.textureUV).r;
-    return float4(input.fillColor.rgb, input.fillColor.a * coverage);
+    float4 texel = glyphTexture.sample(glyphSampler, input.textureUV);
+    if (input.cornerRadius < -1.5) {
+      return float4(texel.rgb / max(texel.a, 0.004), texel.a);
+    }
+    float cov = textCoverage(texel.r, input.fillColor.rgb, viewport.contrast, float4(viewport.gammaX, viewport.gammaY, viewport.gammaZ, viewport.gammaW));
+    return float4(input.fillColor.rgb, input.fillColor.a * cov);
   }
   float2 center = input.rectBounds.xy + input.rectBounds.zw * 0.5;
   float radius = min(input.cornerRadius, min(input.rectBounds.z, input.rectBounds.w) * 0.5);
@@ -458,3 +506,129 @@ fragment float4 vuedrawFragment(
   return float4(input.fillColor.rgb, input.fillColor.a * alpha);
 }
 `
+
+func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi text.GlyphImage) *glyphEntry {
+	key := nativeGlyphKey(command, g, gpu.scale)
+	if entry, ok := gpu.glyphs.entries[key]; ok {
+		gpu.glyphs.touch(entry)
+		return entry
+	}
+	pix, colored := nativeGlyphPixels(gpu.renderer, gi)
+	if len(pix) == 0 {
+		entry := &glyphEntry{empty: true, advance: float64(g.Advance) / gpu.scale}
+		gpu.glyphs.entries[key] = entry
+		return entry
+	}
+	w, h := int(gi.W), int(gi.H)
+	var page *atlasPage
+	var region atlasRegion
+	if colored {
+		page = &atlasPage{color: true, penX: atlasSize, shelfY: atlasSize}
+		region = atlasRegion{x: 0, y: 0, w: w, h: h}
+		texture := gpu.newTextureFormat(w, h, mtlPixelFormatRGBA8Unorm)
+		if texture == 0 {
+			return nil
+		}
+		page.texture = gpu.nextTexture
+		gpu.nextTexture++
+		gpu.textures[page.texture] = texture
+		texture.Send(
+			selector("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"),
+			mtlRegion{Size: mtlSize{Width: uint(w), Height: uint(h), Depth: 1}},
+			uint(0), unsafe.Pointer(&pix[0]), uint(w*4),
+		)
+		gpu.glyphs.pages = append(gpu.glyphs.pages, page)
+	} else {
+		var ok bool
+		page, region, ok = gpu.glyphs.place(w, h, false)
+		if !ok {
+			return nil
+		}
+		if page.texture == 0 {
+			texture := gpu.newTexture(atlasSize, atlasSize)
+			if texture == 0 {
+				return nil
+			}
+			page.texture = gpu.nextTexture
+			gpu.nextTexture++
+			gpu.textures[page.texture] = texture
+		}
+		gpu.textures[page.texture].Send(
+			selector("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"),
+			mtlRegion{
+				Origin: mtlOrigin{X: uint(region.x), Y: uint(region.y)},
+				Size:   mtlSize{Width: uint(region.w), Height: uint(region.h), Depth: 1},
+			},
+			uint(0), unsafe.Pointer(&pix[0]), uint(region.w),
+		)
+	}
+	entry := &glyphEntry{
+		page:    page,
+		region:  region,
+		advance: float64(g.Advance) / gpu.scale,
+		offsetX: float64(gi.Left) / gpu.scale,
+		offsetY: float64(gi.Top) / gpu.scale,
+		colored: colored,
+	}
+	gpu.glyphs.entries[key] = entry
+	gpu.glyphs.bytes += len(pix)
+	gpu.glyphs.touch(entry)
+	for gpu.glyphs.bytes > glyphBudget {
+		victim := gpu.glyphs.evictLRU()
+		if victim == nil {
+			break
+		}
+		if texture := gpu.textures[victim.texture]; texture != 0 {
+			texture.Send(selector("release"))
+			delete(gpu.textures, victim.texture)
+		}
+	}
+	return entry
+}
+
+func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange, command renderCommand) ([]gpuVertex, []drawRange) {
+	r := gpu.renderer
+	layout := r.native.Layout(text.Params{Text: command.Text, Style: textStyle(command.FontSize, command.FontWeight), KeepSpaces: true})
+	if len(layout.Lines) == 0 {
+		return vertices, ranges
+	}
+	clr := parseColor(command.Color)
+	shade := text.ShadeOf(clr.R, clr.G, clr.B)
+	offsetY := command.Y - float64(layout.Lines[0].Baseline)
+	for li := range layout.Lines {
+		line := &layout.Lines[li]
+		baseline := float64(r.native.Baseline(float32((offsetY + float64(line.Baseline)) * gpu.scale)))
+		for _, g := range line.Glyphs {
+			if g.Object {
+				continue
+			}
+			pen := (command.X + float64(g.X)) * gpu.scale
+			gi := r.native.Glyph(g.Font, g.ID, float32(gpu.scale), float32(pen), shade, false)
+			entry := gpu.ensureNativeGlyph(command, g, gi)
+			if entry == nil || entry.empty {
+				continue
+			}
+			gpu.glyphs.touch(entry)
+			quad := renderCommand{
+				X:      math.Floor(pen)/gpu.scale + entry.offsetX,
+				Y:      baseline/gpu.scale + entry.offsetY,
+				Width:  float64(entry.region.w) / gpu.scale,
+				Height: float64(entry.region.h) / gpu.scale,
+				Color:  command.Color,
+			}
+			radius := -1.0
+			u0, v0, u1, v1 := 0.0, 0.0, 1.0, 1.0
+			if entry.colored {
+				radius = -2.0
+			} else {
+				u0 = float64(entry.region.x) / atlasSize
+				v0 = float64(entry.region.y) / atlasSize
+				u1 = float64(entry.region.x+entry.region.w) / atlasSize
+				v1 = float64(entry.region.y+entry.region.h) / atlasSize
+			}
+			vertices = append(vertices, quadVertices(quad, u0, v0, u1, v1, radius)...)
+			ranges = appendDrawRange(ranges, int32(len(vertices)-6), entry.page.texture, command.Clip)
+		}
+	}
+	return vertices, ranges
+}

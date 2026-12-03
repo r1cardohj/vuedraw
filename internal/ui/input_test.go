@@ -5,6 +5,26 @@ import (
 	"testing"
 )
 
+func TestInputPointerOffsetSnapsToGraphemes(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	input := &Node{ID: 1, Type: "input", Value: "A👨‍👩‍👧B", Cursor: 0, Style: Style{Width: 200.0, Height: 30.0, FontSize: 16}}
+	engine.Render([]*Node{input}, 1)
+	box := engine.FindBox(1)
+
+	for _, test := range []struct {
+		x    float64
+		want int
+	}{
+		{x: 20, want: 1},
+		{x: 30, want: 9},
+		{x: 100, want: 10},
+	} {
+		if offset, ok := engine.InputPointerOffset(box, "pointerdown", test.x); !ok || offset != test.want {
+			t.Fatalf("pointerdown at %v offset = %d, %v; want %d, true", test.x, offset, ok, test.want)
+		}
+	}
+}
+
 func TestInputPointerOffsetAndCapture(t *testing.T) {
 	engine := NewEngine(testMeasurer{})
 	input := &Node{ID: 1, Type: "input", Value: "A😀B", Cursor: 0, Style: Style{Width: 200.0, Height: 30.0, FontSize: 16}}

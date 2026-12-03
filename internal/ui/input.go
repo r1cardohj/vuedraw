@@ -1,5 +1,9 @@
 package ui
 
+import (
+	"github.com/r1cardohj/vuedraw/internal/text"
+)
+
 func (e *Engine) InputPointerOffset(box *Box, eventType string, x float64) (int, bool) {
 	if eventType == "pointerdown" {
 		e.inputPointerCapture = 0
@@ -30,18 +34,28 @@ func (e *Engine) InputPointerOffset(box *Box, eventType string, x float64) (int,
 
 	size := fontSize(box.Node.Style)
 	weight := fontWeight(box.Node.Style)
+	runes := []rune(box.Node.Value)
+	var boundaries text.Boundaries
+	boundaries.Reset(runes)
+	offsets := boundaries.GraphemeOffsets()
 	offset := 0
+	units := 0
+	ri := 0
 	previousWidth := 0.0
-	for _, char := range box.Node.Value {
-		next := offset + 1
-		if char > 0xffff {
-			next++
+	for k := 0; k+1 < len(offsets); k++ {
+		for ri < offsets[k+1] {
+			if runes[ri] > 0xffff {
+				units += 2
+			} else {
+				units++
+			}
+			ri++
 		}
-		width := e.measurer.Measure(utf16Prefix(box.Node.Value, next), size, weight).Width
+		width := e.measurer.Measure(utf16Prefix(box.Node.Value, units), size, weight).Width
 		if target < (previousWidth+width)/2 {
 			return offset, true
 		}
-		offset = next
+		offset = units
 		previousWidth = width
 	}
 	return offset, true
