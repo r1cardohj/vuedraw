@@ -351,6 +351,13 @@ func (s *System) Origin(f *Font, scale, x float32, opaque bool) float32 {
 // place returns where the system's text stack draws a glyph of f whose pen
 // is at x: at position q of the n within a pixel, carry pixels right of
 // the pixel x is in.
+// SubX returns the horizontal placement index glyphs of f at scale take for
+// a pen at x, which keys rasterized glyphs apart by their subpixel phase.
+func (s *System) SubX(f *Font, scale, x float32) int {
+	q, _, _ := s.place(f, scale, false, x)
+	return q
+}
+
 func (s *System) place(f *Font, scale float32, subpixel bool, x float32) (q, n int, carry float32) {
 	pk := placeKey{f, uint32(scale*256 + 0.5), subpixel}
 	pl, ok := s.places[pk]

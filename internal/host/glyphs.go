@@ -51,6 +51,7 @@ type glyphKey struct {
 	face       font.Face
 	nativeFont *text.Font
 	nativeID   uint32
+	nativeSubX int
 }
 
 type glyphEntry struct {

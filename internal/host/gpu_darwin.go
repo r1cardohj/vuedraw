@@ -507,8 +507,8 @@ fragment float4 vuedrawFragment(
 }
 `
 
-func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi text.GlyphImage) *glyphEntry {
-	key := nativeGlyphKey(command, g, gpu.scale)
+func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi text.GlyphImage, subX int) *glyphEntry {
+	key := nativeGlyphKey(command, g, gpu.scale, subX)
 	if entry, ok := gpu.glyphs.entries[key]; ok {
 		gpu.glyphs.touch(entry)
 		return entry
@@ -604,13 +604,13 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 			}
 			pen := (command.X + float64(g.X)) * gpu.scale
 			gi := r.native.Glyph(g.Font, g.ID, float32(gpu.scale), float32(pen), shade, false)
-			entry := gpu.ensureNativeGlyph(command, g, gi)
+			entry := gpu.ensureNativeGlyph(command, g, gi, r.native.SubX(g.Font, float32(gpu.scale), float32(pen)))
 			if entry == nil || entry.empty {
 				continue
 			}
 			gpu.glyphs.touch(entry)
 			quad := renderCommand{
-				X:      math.Floor(pen)/gpu.scale + entry.offsetX,
+				X:      math.Floor(pen)/gpu.scale + float64(gi.Left)/gpu.scale,
 				Y:      baseline/gpu.scale + entry.offsetY,
 				Width:  float64(entry.region.w) / gpu.scale,
 				Height: float64(entry.region.h) / gpu.scale,

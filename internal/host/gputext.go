@@ -6,11 +6,12 @@ import (
 	"github.com/r1cardohj/vuedraw/internal/text"
 )
 
-func nativeGlyphKey(command renderCommand, g text.Glyph, scale float64) glyphKey {
+func nativeGlyphKey(command renderCommand, g text.Glyph, scale float64, subX int) glyphKey {
 	return glyphKey{
 		size:       int(math.Round(command.FontSize * 64 * scale)),
 		nativeFont: g.Font,
 		nativeID:   g.ID,
+		nativeSubX: subX,
 	}
 }
 

@@ -631,8 +631,8 @@ void main() {
 }
 `
 
-func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi text.GlyphImage) *glyphEntry {
-	key := nativeGlyphKey(command, g, 1)
+func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi text.GlyphImage, subX int) *glyphEntry {
+	key := nativeGlyphKey(command, g, 1, subX)
 	if entry, ok := gpu.glyphs.entries[key]; ok {
 		gpu.glyphs.touch(entry)
 		return entry
@@ -734,13 +734,13 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 			}
 			pen := command.X + float64(g.X)
 			gi := r.native.Glyph(g.Font, g.ID, 1, float32(pen), shade, false)
-			entry := gpu.ensureNativeGlyph(command, g, gi)
+			entry := gpu.ensureNativeGlyph(command, g, gi, r.native.SubX(g.Font, float32(1), float32(pen)))
 			if entry == nil || entry.empty {
 				continue
 			}
 			gpu.glyphs.touch(entry)
 			quad := renderCommand{
-				X:      math.Floor(pen) + entry.offsetX,
+				X:      math.Floor(pen) + float64(gi.Left),
 				Y:      baseline + entry.offsetY,
 				Width:  float64(entry.region.w),
 				Height: float64(entry.region.h),
