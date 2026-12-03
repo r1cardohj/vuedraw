@@ -137,4 +137,65 @@ describe('Input', () => {
 
     app.unmount()
   })
+
+  it('selects with pointer drags and double-click word gestures', async () => {
+    const host = new TestHost()
+    const value = ref('hello brave world')
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h(Input, {
+          modelValue: value.value,
+          'onUpdate:modelValue': (nextValue: string) => { value.value = nextValue },
+        })
+      },
+    }), host)
+    app.mount()
+
+    const input = findNativeText(host.frames.at(-1), 'hello brave world')
+    host.pointer('pointerdown', 0, 0, input!.id, { textOffset: 0, clickCount: 1 })
+    host.pointer('pointermove', 20, 0, undefined, { textOffset: 11 })
+    host.pointer('pointerup', 20, 0, undefined, { textOffset: 11 })
+    host.pointer('click', 20, 0, input!.id)
+    await flushRender()
+    expect(findNativeNode(host.frames.at(-1), input!.id)).toMatchObject({
+      cursor: 11,
+      selectionStart: 0,
+      selectionEnd: 11,
+    })
+
+    host.pointer('pointerdown', 20, 0, input!.id, { textOffset: 8, clickCount: 2 })
+    await flushRender()
+    expect(findNativeNode(host.frames.at(-1), input!.id)).toMatchObject({
+      cursor: 11,
+      selectionStart: 6,
+      selectionEnd: 11,
+    })
+
+    host.pointer('pointermove', 40, 0, undefined, { textOffset: 14 })
+    await flushRender()
+    expect(findNativeNode(host.frames.at(-1), input!.id)).toMatchObject({
+      cursor: 17,
+      selectionStart: 6,
+      selectionEnd: 17,
+    })
+    host.pointer('pointermove', 5, 0, undefined, { textOffset: 2 })
+    host.pointer('pointerup', 5, 0, undefined, { textOffset: 2 })
+    await flushRender()
+    expect(findNativeNode(host.frames.at(-1), input!.id)).toMatchObject({
+      cursor: 0,
+      selectionStart: 0,
+      selectionEnd: 11,
+    })
+
+    host.pointer('pointerdown', 5, 0, input!.id, { textOffset: 2, clickCount: 3 })
+    host.pointer('pointerup', 5, 0, input!.id, { textOffset: 2, clickCount: 3 })
+    await flushRender()
+    expect(findNativeNode(host.frames.at(-1), input!.id)).toMatchObject({
+      cursor: 17,
+      selectionStart: 0,
+      selectionEnd: 17,
+    })
+
+    app.unmount()
+  })
 })

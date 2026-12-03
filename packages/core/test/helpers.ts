@@ -112,8 +112,8 @@ export class TestHost implements RenderHost {
     this.layoutHandler = handler
   }
 
-  pointer(type: HostPointerEvent['type'], x: number, y: number, targetId?: number): void {
-    this.pointerHandler?.({ type, x, y, targetId })
+  pointer(type: HostPointerEvent['type'], x: number, y: number, targetId?: number, details: Partial<HostPointerEvent> = {}): void {
+    this.pointerHandler?.({ ...details, type, x, y, targetId })
   }
 
   click(x: number, y: number, targetId?: number): void {

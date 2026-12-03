@@ -18,7 +18,7 @@ interface NativeBridge {
 declare global {
   var __vuedrawNative: NativeBridge
   var __vuedrawDesktop: {
-    dispatchPointer(type: HostPointerEvent['type'], x: number, y: number, targetId?: number): void
+    dispatchPointer(type: HostPointerEvent['type'], x: number, y: number, targetId?: number, textOffset?: number, clickCount?: number): void
     wheel(deltaY: number, x: number, y: number, targetId?: number, maxScrollY?: number, scrollTop?: number): void
     keyDown(key: string, ctrlKey: boolean, metaKey: boolean, shiftKey: boolean): void
     textInput(code: number): void
@@ -63,8 +63,15 @@ class DesktopHost implements RenderHost {
     this.layoutHandler = handler
   }
 
-  dispatchPointer(type: HostPointerEvent['type'], x: number, y: number, targetId?: number): void {
-    this.pointerHandler?.({ type, x, y, targetId })
+  dispatchPointer(type: HostPointerEvent['type'], x: number, y: number, targetId?: number, textOffset?: number, clickCount?: number): void {
+    this.pointerHandler?.({
+      type,
+      x,
+      y,
+      targetId,
+      textOffset: textOffset !== undefined && textOffset >= 0 ? textOffset : undefined,
+      clickCount,
+    })
   }
 
   wheel(deltaY: number, x: number, y: number, targetId?: number, maxScrollY?: number, scrollTop?: number): void {
@@ -96,7 +103,7 @@ export function createDesktopHost(): RenderHost {
   globalThis.requestAnimationFrame = (callback) => globalThis.__vuedrawNative.requestAnimationFrame(callback)
   globalThis.cancelAnimationFrame = (id) => globalThis.__vuedrawNative.cancelAnimationFrame(id)
   globalThis.__vuedrawDesktop = {
-    dispatchPointer: (type, x, y, targetId) => host.dispatchPointer(type, x, y, targetId),
+    dispatchPointer: (type, x, y, targetId, textOffset, clickCount) => host.dispatchPointer(type, x, y, targetId, textOffset, clickCount),
     wheel: (deltaY, x, y, targetId, maxScrollY, scrollTop) => host.wheel(deltaY, x, y, targetId, maxScrollY, scrollTop),
     keyDown: (key, ctrlKey, metaKey, shiftKey) => host.keyDown(key, ctrlKey, metaKey, shiftKey),
     textInput: (code) => host.textInput(code),

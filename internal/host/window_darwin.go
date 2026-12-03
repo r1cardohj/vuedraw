@@ -457,16 +457,21 @@ func (host *nativeWindow) pointer(view objc.ID, event objc.ID, eventType string)
 	x := point.X
 	y := bounds.Size.Height - point.Y
 	target := 0
+	textOffset := -1
 	if host.app.nativeEnabled {
 		box := host.app.nativeUI.HitTest(x, y)
 		if box != nil {
 			target = box.Node.ID
 		}
+		if offset, ok := host.app.nativeUI.InputPointerOffset(box, eventType, x); ok {
+			textOffset = offset
+		}
 		host.app.nativeUI.Pointer(box, eventType, x, y)
 	}
+	clickCount := objc.Send[int](event, selector("clickCount"))
 	if _, err := host.app.dispatchPointer(
 		goja.Undefined(), host.app.js.ToValue(eventType), host.app.js.ToValue(x),
-		host.app.js.ToValue(y), host.app.js.ToValue(target),
+		host.app.js.ToValue(y), host.app.js.ToValue(target), host.app.js.ToValue(textOffset), host.app.js.ToValue(clickCount),
 	); err != nil {
 		host.fatal("dispatch JavaScript pointer event", err)
 	}

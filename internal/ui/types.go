@@ -109,27 +109,28 @@ type Frame struct {
 }
 
 type Engine struct {
-	measurer        Measurer
-	viewport        Size
-	roots           []*Node
-	focusedID       int
-	pointerCapture  int
-	boxes           []*Box
-	states          map[int]*scrollState
-	active          map[int]bool
-	requestFrame    func(func(float64)) (int, error)
-	cancelFrame     func(int)
-	frameID         int
-	framePending    bool
-	onChange        func()
-	caretFocusedID  int
-	caretValue      string
-	caretCursor     int
-	caretPhaseStart *float64
-	caretVisible    bool
-	buttonStates    map[int]*buttonState
-	buttonHoverID   int
-	buttonPressID   int
+	measurer            Measurer
+	viewport            Size
+	roots               []*Node
+	focusedID           int
+	pointerCapture      int
+	inputPointerCapture int
+	boxes               []*Box
+	states              map[int]*scrollState
+	active              map[int]bool
+	requestFrame        func(func(float64)) (int, error)
+	cancelFrame         func(int)
+	frameID             int
+	framePending        bool
+	onChange            func()
+	caretFocusedID      int
+	caretValue          string
+	caretCursor         int
+	caretPhaseStart     *float64
+	caretVisible        bool
+	buttonStates        map[int]*buttonState
+	buttonHoverID       int
+	buttonPressID       int
 }
 
 func NewEngine(measurer Measurer) *Engine {

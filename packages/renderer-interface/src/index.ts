@@ -81,6 +81,8 @@ export interface HostPointerEvent {
   x: number
   y: number
   targetId?: number
+  textOffset?: number
+  clickCount?: number
 }
 
 export interface HostWheelEvent {

@@ -45,6 +45,7 @@ const (
 	wmMouseMove                = 0x0200
 	wmLButtonDown              = 0x0201
 	wmLButtonUp                = 0x0202
+	wmLButtonDblClk            = 0x0203
 	wmMouseWheel               = 0x020a
 	wsCaption                  = 0x00c00000
 	wsSysMenu                  = 0x00080000
@@ -487,17 +488,28 @@ func (host *nativeWindow) clipboardShortcut(key uintptr) bool {
 }
 
 func (host *nativeWindow) pointer(eventType string, lParam uintptr) {
+	host.pointerClickCount(eventType, lParam, 1)
+}
+
+func (host *nativeWindow) pointerClickCount(eventType string, lParam uintptr, clickCount int) {
 	x := int16(lParam & 0xffff)
 	y := int16((lParam >> 16) & 0xffff)
 	target := 0
+	textOffset := -1
 	if host.app.nativeEnabled {
 		box := host.app.nativeUI.HitTest(float64(x), float64(y))
 		if box != nil {
 			target = box.Node.ID
 		}
+		if offset, ok := host.app.nativeUI.InputPointerOffset(box, eventType, float64(x)); ok {
+			textOffset = offset
+		}
 		host.app.nativeUI.Pointer(box, eventType, float64(x), float64(y))
 	}
-	if _, err := host.app.dispatchPointer(goja.Undefined(), host.app.js.ToValue(eventType), host.app.js.ToValue(x), host.app.js.ToValue(y), host.app.js.ToValue(target)); err != nil {
+	if _, err := host.app.dispatchPointer(
+		goja.Undefined(), host.app.js.ToValue(eventType), host.app.js.ToValue(x),
+		host.app.js.ToValue(y), host.app.js.ToValue(target), host.app.js.ToValue(textOffset), host.app.js.ToValue(clickCount),
+	); err != nil {
 		log.Printf("dispatch JavaScript pointer event: %v", err)
 		postQuitMessage(1)
 	}
@@ -573,6 +585,10 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 	case wmLButtonDown:
 		setCapture(hwnd)
 		host.pointer("pointerdown", lParam)
+		return 0
+	case wmLButtonDblClk:
+		setCapture(hwnd)
+		host.pointerClickCount("pointerdown", lParam, 2)
 		return 0
 	case wmLButtonUp:
 		host.pointer("pointerup", lParam)

@@ -313,6 +313,9 @@ func (e *Engine) prune(seen map[int]bool) {
 	if !seen[e.buttonPressID] {
 		e.buttonPressID = 0
 	}
+	if !seen[e.inputPointerCapture] {
+		e.inputPointerCapture = 0
+	}
 }
 
 func (e *Engine) Close() {
