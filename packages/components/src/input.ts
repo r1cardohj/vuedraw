@@ -54,15 +54,28 @@ export const Input = defineComponent({
   },
   emits: ['update:modelValue', 'input', 'enter'],
   setup(props, { attrs, emit }) {
+    interface HistorySnapshot {
+      value: string
+      cursor: number
+      selectionAnchor: number | null
+    }
+
     const value = ref(props.modelValue)
     const cursor = ref(value.value.length)
     const selectionAnchor = ref<number | null>(null)
+    const undoStack: HistorySnapshot[] = []
+    const redoStack: HistorySnapshot[] = []
+    let coalesceTyping = false
+    let lastEdit = 0
 
     watch(() => props.modelValue, (nextValue) => {
       if (nextValue === value.value) return
       value.value = nextValue
       cursor.value = nextValue.length
       selectionAnchor.value = null
+      undoStack.length = 0
+      redoStack.length = 0
+      coalesceTyping = false
     })
 
     function selectionStart(): number {
@@ -73,12 +86,50 @@ export const Input = defineComponent({
       return selectionAnchor.value === null ? cursor.value : Math.max(selectionAnchor.value, cursor.value)
     }
 
-    function update(nextValue: string, nextCursor: number): void {
-      value.value = nextValue
-      cursor.value = nextCursor
-      selectionAnchor.value = null
-      emit('update:modelValue', nextValue)
-      emit('input', nextValue)
+    function snapshot(): HistorySnapshot {
+      return { value: value.value, cursor: cursor.value, selectionAnchor: selectionAnchor.value }
+    }
+
+    function recordHistory(coalesce: boolean): void {
+      const now = Date.now()
+      if (coalesce && coalesceTyping && now - lastEdit < 1000 && undoStack.length > 0) {
+        lastEdit = now
+        return
+      }
+      undoStack.push(snapshot())
+      if (undoStack.length > 200) undoStack.shift()
+      redoStack.length = 0
+      coalesceTyping = coalesce
+      lastEdit = now
+    }
+
+    function publish(snapshot: HistorySnapshot): void {
+      value.value = snapshot.value
+      cursor.value = snapshot.cursor
+      selectionAnchor.value = snapshot.selectionAnchor
+      emit('update:modelValue', snapshot.value)
+      emit('input', snapshot.value)
+    }
+
+    function update(nextValue: string, nextCursor: number, coalesce = false): void {
+      recordHistory(coalesce)
+      publish({ value: nextValue, cursor: nextCursor, selectionAnchor: null })
+    }
+
+    function undo(): void {
+      const previous = undoStack.pop()
+      if (!previous) return
+      redoStack.push(snapshot())
+      coalesceTyping = false
+      publish(previous)
+    }
+
+    function redo(): void {
+      const next = redoStack.pop()
+      if (!next) return
+      undoStack.push(snapshot())
+      coalesceTyping = false
+      publish(next)
     }
 
     function removeSelection(): boolean {
@@ -90,6 +141,7 @@ export const Input = defineComponent({
     }
 
     function moveCursor(nextCursor: number, extendSelection: boolean): void {
+      coalesceTyping = false
       if (extendSelection && selectionAnchor.value === null) selectionAnchor.value = cursor.value
       if (!extendSelection) selectionAnchor.value = null
       cursor.value = nextCursor
@@ -99,7 +151,8 @@ export const Input = defineComponent({
       if (/[\u0000-\u001f\u007f]/.test(text)) return
       const start = selectionStart()
       const end = selectionEnd()
-      update(value.value.slice(0, start) + text + value.value.slice(end), start + text.length)
+      const typing = start === end && Array.from(text).length === 1
+      update(value.value.slice(0, start) + text + value.value.slice(end), start + text.length, typing)
     }
 
     let pointerDragging = false
@@ -108,6 +161,7 @@ export const Input = defineComponent({
 
     function pointerDown(event: HostPointerEvent): void {
       if (event.textOffset === undefined) return
+      coalesceTyping = false
       pointerDragging = true
       pointerDragUnit = Math.min(event.clickCount ?? 1, 3)
       if (pointerDragUnit === 1) {
@@ -146,10 +200,21 @@ export const Input = defineComponent({
 
     function keyDown(event: HostKeyEvent): void {
       const offset = cursor.value
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
-        selectionAnchor.value = 0
-        cursor.value = value.value.length
-        return
+      if (event.ctrlKey || event.metaKey) {
+        switch (event.key.toLowerCase()) {
+          case 'a':
+            coalesceTyping = false
+            selectionAnchor.value = 0
+            cursor.value = value.value.length
+            return
+          case 'z':
+            if (event.shiftKey) redo()
+            else undo()
+            return
+          case 'y':
+            redo()
+            return
+        }
       }
       switch (event.key) {
         case 'Backspace': {
@@ -181,6 +246,7 @@ export const Input = defineComponent({
           moveCursor(value.value.length, event.shiftKey)
           return
         case 'Enter':
+          coalesceTyping = false
           emit('enter', value.value)
       }
     }

@@ -643,8 +643,15 @@ func cocoaKeyDown(self objc.ID, _ objc.SEL, event objc.ID) {
 		return
 	}
 	key := cocoaKeyName(keyCode)
-	if key == "" && (ctrl || meta) && keyCode == 0 {
-		key = "a"
+	if key == "" && (ctrl || meta) {
+		switch keyCode {
+		case 0:
+			key = "a"
+		case 6:
+			key = "z"
+		case 16:
+			key = "y"
+		}
 	}
 	if host.composition == "" && key != "" {
 		host.keyDown(key, ctrl, meta, shift)

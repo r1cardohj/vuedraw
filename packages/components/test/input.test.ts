@@ -198,4 +198,64 @@ describe('Input', () => {
 
     app.unmount()
   })
+
+  it('undoes and redoes typing, deletion, and selection replacement', async () => {
+    const host = new TestHost()
+    const value = ref('')
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h(Input, {
+          modelValue: value.value,
+          'onUpdate:modelValue': (nextValue: string) => { value.value = nextValue },
+        })
+      },
+    }), host)
+    app.mount()
+
+    const input = findNativeText(host.frames.at(-1), '')
+    host.clickElement(input!.id)
+    host.textInput('A')
+    host.textInput('😀')
+    await flushRender()
+    expect(value.value).toBe('A😀')
+
+    host.keyDown('z', { ctrlKey: true })
+    await flushRender()
+    expect(value.value).toBe('')
+    host.keyDown('z', { ctrlKey: true, shiftKey: true })
+    await flushRender()
+    expect(value.value).toBe('A😀')
+    expect(findNativeNode(host.frames.at(-1), input!.id)?.cursor).toBe(3)
+
+    host.keyDown('Backspace')
+    await flushRender()
+    expect(value.value).toBe('A')
+    host.keyDown('z', { metaKey: true })
+    await flushRender()
+    expect(value.value).toBe('A😀')
+
+    host.keyDown('a', { ctrlKey: true })
+    host.textInput('C')
+    await flushRender()
+    expect(value.value).toBe('C')
+    host.keyDown('z', { ctrlKey: true })
+    await flushRender()
+    expect(value.value).toBe('A😀')
+    expect(findNativeNode(host.frames.at(-1), input!.id)).toMatchObject({
+      cursor: 3,
+      selectionStart: 0,
+      selectionEnd: 3,
+    })
+
+    host.keyDown('y', { ctrlKey: true })
+    await flushRender()
+    expect(value.value).toBe('C')
+    expect(findNativeNode(host.frames.at(-1), input!.id)).toMatchObject({
+      cursor: 1,
+      selectionStart: 1,
+      selectionEnd: 1,
+    })
+
+    app.unmount()
+  })
 })

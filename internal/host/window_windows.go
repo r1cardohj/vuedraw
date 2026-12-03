@@ -613,8 +613,15 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 			return 0
 		}
 		key := virtualKeyName(wParam)
-		if key == "" && (ctrl || meta) && wParam == 0x41 {
-			key = "a"
+		if key == "" && (ctrl || meta) {
+			switch wParam {
+			case 0x41:
+				key = "a"
+			case 0x59:
+				key = "y"
+			case 0x5a:
+				key = "z"
+			}
 		}
 		if key != "" {
 			if _, err := host.app.keyDown(goja.Undefined(), host.app.js.ToValue(key), host.app.js.ToValue(ctrl), host.app.js.ToValue(meta), host.app.js.ToValue(shift)); err != nil {
