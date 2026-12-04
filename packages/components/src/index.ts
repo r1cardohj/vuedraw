@@ -1,9 +1,11 @@
 import { defineComponent, h, type Plugin } from '@vue/runtime-core'
+import { CheckBox } from './checkbox'
 import { Input } from './input'
 import { ScrollView } from './scroll-view'
 import { TextArea } from './textarea'
 import { VirtualList } from './virtual-list'
 
+export { CheckBox } from './checkbox'
 export { Input } from './input'
 export { ScrollView } from './scroll-view'
 export { TextArea } from './textarea'
@@ -42,6 +44,7 @@ export const VuedrawComponents: Plugin = {
     app.component('View', View)
     app.component('Text', Text)
     app.component('Button', Button)
+    app.component('CheckBox', CheckBox)
     app.component('Input', Input)
     app.component('ScrollView', ScrollView)
     app.component('TextArea', TextArea)

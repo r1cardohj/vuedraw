@@ -1,4 +1,5 @@
 import { defineComponent, h, type PropType, type VNode } from '@vue/runtime-core'
+import { CheckBox } from '@vuedraw/components'
 
 export interface MdNode {
   kind: string
@@ -86,10 +87,12 @@ function findCheckbox(node: MdNode): MdNode | undefined {
 }
 
 function listItemPrefix(node: MdNode, index: number, ordered: boolean, start: number): string {
-  const checkbox = findCheckbox(node)
-  if (checkbox) return checkbox.checked ? '[x] ' : '[ ] '
   return ordered ? `${start + index}. ` : '• '
 }
+
+// 16px Segoe UI ink centers ~3px below the line box center (internal
+// leading above the caps); canceling paddings move ink, not the box.
+const taskTextLift = 3
 
 function renderBlock(node: MdNode, key: number | string): VNode {
   const children = (node.children ?? []).map((child, index) => renderBlock(child, index))
@@ -119,8 +122,15 @@ function renderBlock(node: MdNode, key: number | string): VNode {
       ])
     case 'list':
       return h('view', { key, style: { gap: 4, paddingLeft: 16 } }, (node.children ?? []).map((item, index) => {
-        const prefix = listItemPrefix(item, index, !!node.ordered, node.start ?? 1)
         const inline = inlineContent(item)
+        const checkbox = findCheckbox(item)
+        if (checkbox) {
+          return h('view', { key: index, style: { flexDirection: 'row', gap: 8, alignItems: 'center', width: '100%' } }, [
+            h(CheckBox, { checked: !!checkbox.checked, disabled: true }),
+            h('text', { style: { wrap: true, flexGrow: 1, paddingTop: -taskTextLift, paddingBottom: taskTextLift }, spans: spansProp(inline.spans) }, inline.text),
+          ])
+        }
+        const prefix = listItemPrefix(item, index, !!node.ordered, node.start ?? 1)
         const offset = Array.from(prefix).length
         const spans = inline.spans.map((span) => ({ ...span, end: span.end + offset }))
         return h('text', { key: index, style: { wrap: true, width: '100%' }, spans: spansProp(spans) }, prefix + inline.text)
