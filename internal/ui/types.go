@@ -71,6 +71,9 @@ type Command struct {
 	FontWeight any       `json:"fontWeight"`
 	Opaque     bool      `json:"opaque"`
 	Background string    `json:"background"`
+	SelectionBackground string `json:"selectionBackground"`
+	SelStart   int       `json:"selStart"`
+	SelEnd     int       `json:"selEnd"`
 	Clip       *ClipRect `json:"clip"`
 }
 

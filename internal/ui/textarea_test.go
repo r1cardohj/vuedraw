@@ -92,6 +92,23 @@ func TestTextareaSelectionAndWrapCommands(t *testing.T) {
 	}
 }
 
+func TestTextareaSelectionBlendsBackground(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	root := &Node{ID: 1, Type: "view", Style: Style{BackgroundColor: "#ffffff", Width: 200.0, Height: 100.0}, Children: []*Node{
+		{ID: 2, Type: "textarea", Value: "hello\nworld", Cursor: 8, SelectionStart: 2, SelectionEnd: 8, Style: Style{FontSize: 16, Width: "100%"}},
+	}}
+	frame := engine.Render([]*Node{root}, 2)
+	var textCommand *Command
+	for i := range frame.Commands {
+		if frame.Commands[i].Kind == "text" {
+			textCommand = &frame.Commands[i]
+		}
+	}
+	if textCommand == nil || !textCommand.Opaque || textCommand.Background != "#ffffff" || textCommand.SelectionBackground != "#99caff" {
+		t.Fatalf("text command = %+v, want opaque on #ffffff with selection #99caff", textCommand)
+	}
+}
+
 func TestTextareaUTF16OffsetConversion(t *testing.T) {
 	engine := NewEngine(testMeasurer{})
 	area := &Node{ID: 1, Type: "textarea", Value: "A😀B\nC", Cursor: 3, Style: Style{FontSize: 16}}

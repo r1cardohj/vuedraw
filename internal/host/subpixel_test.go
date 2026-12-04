@@ -12,6 +12,7 @@ func TestSubpixelGlyphsAcrossPhases(t *testing.T) {
 	if renderer.native == nil {
 		t.Skip("no native text engine available")
 	}
+	renderer.native.TextParams()
 	layout := renderer.nativeLayout("hello man what can i say", 400, 16, 400)
 	pen := float32(0)
 	subpixel, total := 0, 0

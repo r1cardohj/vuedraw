@@ -157,6 +157,16 @@ func (r *renderer) measureSizeNative(content string, fontSize float64, weight an
 }
 
 func (r *renderer) drawTextNative(target *image.RGBA, command renderCommand) {
+	for pass := 0; pass < 2; pass++ {
+		r.drawTextNativePass(target, command)
+		if r.native == nil || !r.native.Full() {
+			return
+		}
+		r.native.MakeRoom()
+	}
+}
+
+func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand) {
 	params := text.Params{Text: command.Text, Style: textStyle(command.FontSize, command.FontWeight), KeepSpaces: true}
 	if command.Width > 0 {
 		params.Width = float32(command.Width)
@@ -169,7 +179,6 @@ func (r *renderer) drawTextNative(target *image.RGBA, command renderCommand) {
 	shade := text.ShadeOf(clr.R, clr.G, clr.B)
 	bounds := clipBounds(target, command.Clip)
 	tp := r.native.TextParams()
-	bg := parseColor(command.Background)
 	offsetY := command.Y - float64(layout.Lines[0].Baseline)
 	for i := range layout.Lines {
 		line := &layout.Lines[i]
@@ -185,7 +194,7 @@ func (r *renderer) drawTextNative(target *image.RGBA, command renderCommand) {
 			}
 			x := int(math.Floor(pen)) + int(gi.Left)
 			y := int(baseline) + int(gi.Top)
-			blitGlyph(target, bounds, r.native.MaskAtlas, r.native.ColorAtlas, gi, x, y, clr, bg, tp.SubpixelContrast, tp.GammaRatios)
+			blitGlyph(target, bounds, r.native.MaskAtlas, r.native.ColorAtlas, gi, x, y, clr, parseColor(glyphBackground(command, g)), tp.SubpixelContrast, tp.GammaRatios)
 		}
 	}
 }

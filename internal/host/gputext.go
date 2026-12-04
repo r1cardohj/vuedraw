@@ -16,6 +16,15 @@ func nativeGlyphKey(command renderCommand, g text.Glyph, scale float64, subX int
 	}
 }
 
+// glyphBackground picks the color a glyph lands on: the selection blend
+// inside the selected rune range, the command background elsewhere.
+func glyphBackground(command renderCommand, g text.Glyph) string {
+	if command.SelectionBackground != "" && g.Cluster >= command.SelStart && g.Cluster < command.SelEnd {
+		return command.SelectionBackground
+	}
+	return command.Background
+}
+
 func nativeGlyphPhase(r *renderer, f *text.Font, scale, pen float32, opaque bool) int {
 	origin := r.native.Origin(f, scale, pen, opaque)
 	return int((origin - float32(math.Floor(float64(origin)))) * 256)

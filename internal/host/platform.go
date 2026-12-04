@@ -17,7 +17,7 @@ func withComposition(renderer *renderer, composition string, frame renderFrame) 
 	augmented := frame
 	augmented.Commands = append(append([]renderCommand{}, frame.Commands...),
 		renderCommand{Kind: "rect", X: caret.X, Y: caret.Y, Width: compositionWidth, Height: caret.Height, Color: "#ffffff"},
-		renderCommand{Kind: "text", Text: composition, X: caret.X, Y: caret.Y + fontSize, Color: "#111827", FontSize: fontSize, FontWeight: 400},
+		renderCommand{Kind: "text", Text: composition, X: caret.X, Y: caret.Y + fontSize, Color: "#111827", FontSize: fontSize, FontWeight: 400, Opaque: true, Background: "#ffffff"},
 		renderCommand{Kind: "rect", X: caret.X, Y: caret.Y + caret.Height, Width: compositionWidth, Height: 2, Color: "#007aff"},
 	)
 	return augmented

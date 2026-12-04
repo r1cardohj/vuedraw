@@ -495,7 +495,15 @@ func (e *Engine) textareaCommands(box *Box, focusedID int, parentClip *ClipRect,
 	if len(layout.Lines) > 0 {
 		baseline = float64(layout.Lines[0].Baseline)
 	}
-	commands = append(commands, Command{Kind: "text", Text: elementText(box.Node), X: originX, Y: originY + baseline, Width: contentWidth, Color: textColor, FontSize: size, FontWeight: fontWeight(box.Node.Style), Opaque: bg != "" && start == end, Background: bg, Clip: textClip})
+	textBg := bg
+	selBg := ""
+	selStart, selEnd := 0, 0
+	if start != end {
+		selBg = selectionBackground(bg)
+		selStart = utf16ToRuneIndex(box.Node.Value, start)
+		selEnd = utf16ToRuneIndex(box.Node.Value, end)
+	}
+	commands = append(commands, Command{Kind: "text", Text: elementText(box.Node), X: originX, Y: originY + baseline, Width: contentWidth, Color: textColor, FontSize: size, FontWeight: fontWeight(box.Node.Style), Opaque: textBg != "", Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
 	if focused && start == end && e.caretVisible {
 		caret := e.inputCaret(box)
 		commands = append(commands, Command{Kind: "rect", X: caret.X, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: "#007aff", Radius: 1, Clip: textClip})
@@ -529,6 +537,25 @@ func opaqueBackground(color string) bool {
 		return color[0] == '#' && color[7:] == "ff"
 	}
 	return false
+}
+
+// selectionBackground blends the selection highlight over an opaque
+// background, the color the selected glyphs land on.
+func selectionBackground(bg string) string {
+	if !opaqueBackground(bg) || len(bg) != 7 {
+		return ""
+	}
+	const alpha = 0x66 / 255.0
+	sel := [3]uint64{0x00, 0x7a, 0xff}
+	var out [3]uint64
+	for i := range out {
+		base, err := strconv.ParseUint(bg[1+i*2:3+i*2], 16, 8)
+		if err != nil {
+			return ""
+		}
+		out[i] = uint64(math.Round(float64(base)*(1-alpha) + float64(sel[i])*alpha))
+	}
+	return fmt.Sprintf("#%02x%02x%02x", out[0], out[1], out[2])
 }
 
 func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentClipped bool, parentBg string) []Command {
@@ -583,7 +610,15 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 				caret := e.inputCaret(box)
 				commands = append(commands, Command{Kind: "rect", X: box.X + edge.left + start - display.offset, Y: caret.Y, Width: end - start, Height: caret.Height, Color: "#007aff66", Clip: textClip})
 			}
-			commands = append(commands, Command{Kind: "text", Text: display.text, X: display.x, Y: box.Y + edge.top + size, Color: textColor, FontSize: size, FontWeight: fontWeight(style), Opaque: bg != "" && !hasSelection, Background: bg, Clip: textClip})
+			textBg := bg
+			selBg := ""
+			selStart, selEnd := 0, 0
+			if hasSelection {
+				selBg = selectionBackground(bg)
+				selStart = utf16ToRuneIndex(box.Node.Value, selectionStart)
+				selEnd = utf16ToRuneIndex(box.Node.Value, selectionEnd)
+			}
+			commands = append(commands, Command{Kind: "text", Text: display.text, X: display.x, Y: box.Y + edge.top + size, Color: textColor, FontSize: size, FontWeight: fontWeight(style), Opaque: textBg != "", Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
 			if focusedInput && !hasSelection && e.caretVisible {
 				caret := e.inputCaret(box)
 				commands = append(commands, Command{Kind: "rect", X: caret.X - display.offset, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: "#007aff", Radius: 1, Clip: textClip})
