@@ -41,43 +41,43 @@ interface InlineStyle {
   family?: string
   weight?: number
   italic?: boolean
+  color?: string
 }
 
+// Spans are contiguous [previous end, end) runs in the text engine, so
+// every run, plain ones included, must close a span.
 function walkInline(node: MdNode, out: { text: string; spans: InlineSpan[] }, style: InlineStyle): void {
-  if (node.kind === 'text') {
-    out.text += node.text ?? ''
-    return
-  }
-  if (node.kind === 'softBreak') {
-    out.text += ' '
-    return
-  }
-  if (node.kind === 'hardBreak') {
-    out.text += '\n'
+  if (node.kind === 'text' || node.kind === 'softBreak' || node.kind === 'hardBreak') {
+    const piece = node.kind === 'text' ? node.text ?? '' : node.kind === 'softBreak' ? ' ' : '\n'
+    if (piece === '') return
+    out.text += piece
+    out.spans.push({ end: Array.from(out.text).length, ...style })
     return
   }
   if (node.kind === 'taskCheckBox') return
-  if (node.kind === 'link' || node.kind === 'autoLink') {
-    if (node.kind === 'autoLink') out.text += node.url ?? ''
-    for (const child of node.children ?? []) walkInline(child, out, style)
-    out.spans.push({ end: Array.from(out.text).length, color: '#0969da' })
-    return
-  }
   const next: InlineStyle = { ...style }
   if (node.kind === 'emphasis') {
     if ((node.level ?? 1) >= 2) next.weight = 700
     else next.italic = true
   }
   if (node.kind === 'codeSpan') next.family = 'monospace'
-  for (const child of node.children ?? []) walkInline(child, out, next)
-  if (node.kind === 'emphasis' || node.kind === 'codeSpan') {
-    out.spans.push({ end: Array.from(out.text).length, ...next })
+  if (node.kind === 'link' || node.kind === 'autoLink') {
+    next.color = '#0969da'
+    if (node.kind === 'autoLink') {
+      out.text += node.url ?? ''
+      out.spans.push({ end: Array.from(out.text).length, ...next })
+      return
+    }
   }
+  for (const child of node.children ?? []) walkInline(child, out, next)
 }
 
 export function inlineContent(node: MdNode): { text: string; spans: InlineSpan[] } {
   const out = { text: '', spans: [] as InlineSpan[] }
-  out.text += node.text ?? ''
+  if (node.text) {
+    out.text += node.text
+    out.spans.push({ end: Array.from(out.text).length })
+  }
   for (const child of node.children ?? []) walkInline(child, out, {})
   return out
 }
