@@ -468,7 +468,9 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 			}
 			if r.clip != nil {
 				glEnable(glScissorTest)
-				glScissor(int32(r.clip.X), int32(height)-int32(r.clip.Y+r.clip.Height), int32(r.clip.Width), int32(r.clip.Height))
+				x0, y0 := int32(r.clip.X), int32(r.clip.Y)
+				x1, y1 := int32(math.Ceil(r.clip.X+r.clip.Width)), int32(math.Ceil(r.clip.Y+r.clip.Height))
+				glScissor(x0, int32(height)-y1, x1-x0, y1-y0)
 			}
 			glDrawArrays(glTriangles, r.first, r.count)
 			if r.clip != nil {
