@@ -1,10 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { inlineContent, type MdNode } from '../src/markdown'
 
-function runs(node: MdNode): { text: string; weight?: number; italic?: boolean; family?: string; color?: string }[] {
+interface Run {
+  text: string
+  weight?: number
+  italic?: boolean
+  family?: string
+  color?: string
+  background?: string
+  backgroundRadius?: number
+  paddingX?: number
+}
+
+function runs(node: MdNode): Run[] {
   const { text, spans } = inlineContent(node)
   const runes = Array.from(text)
-  const out: { text: string; weight?: number; italic?: boolean; family?: string; color?: string }[] = []
+  const out: Run[] = []
   let from = 0
   for (const span of spans) {
     const { end, ...style } = span
@@ -35,7 +46,7 @@ describe('inlineContent', () => {
       { text: ', ' },
       { text: 'italic', italic: true },
       { text: ', and ' },
-      { text: 'inline code', family: 'monospace' },
+      { text: 'inline code', family: 'monospace', background: '#eff0f1', backgroundRadius: 6, paddingX: 4 },
       { text: ' in one paragraph.' },
     ])
   })
@@ -76,7 +87,7 @@ describe('inlineContent', () => {
       { text: 'a ', color: '#0969da' },
       { text: 'b', weight: 700, color: '#0969da' },
       { text: ' ' },
-      { text: 'c', family: 'monospace' },
+      { text: 'c', family: 'monospace', background: '#eff0f1', backgroundRadius: 6, paddingX: 4 },
     ])
   })
 })

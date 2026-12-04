@@ -204,6 +204,11 @@ type Span struct {
 	Slice bool
 	// Color is the span's text color as "#rrggbb"; "" keeps the text's.
 	Color string
+	// Background fills the span's pieces of lines with a box of that
+	// color ("#rrggbb") behind the glyphs, as an inline code's shade;
+	// "" draws none. BackgroundRadius rounds the box's corners.
+	Background       string
+	BackgroundRadius float32
 	// OpenStart and OpenEnd, with Slice, carry the span's box on past its
 	// start or end, into the span before or after it or past the text,
 	// with no padding there: runs of one box that differ in other ways
@@ -298,6 +303,10 @@ func EncodeSpans(spans []Span) string {
 		}
 		str(sp.Lang)
 		str(sp.Color)
+		str(sp.Background)
+		if sp.Background != "" {
+			b = binary.LittleEndian.AppendUint32(b, math.Float32bits(sp.BackgroundRadius))
+		}
 	}
 	return string(b)
 }
@@ -366,6 +375,10 @@ func DecodeSpans(s string) []Span {
 		}
 		sp.Lang = str()
 		sp.Color = str()
+		sp.Background = str()
+		if sp.Background != "" {
+			sp.BackgroundRadius = f32()
+		}
 		if b == nil {
 			break
 		}

@@ -7,6 +7,8 @@ import (
 	"image/draw"
 	"slices"
 	"testing"
+
+	"github.com/r1cardohj/vuedraw/internal/text"
 )
 
 func TestGraphemeBoundaries(t *testing.T) {
@@ -191,5 +193,67 @@ func TestNativeSpanColor(t *testing.T) {
 	}
 	if purple == 0 || dark == 0 {
 		t.Fatalf("span colors not drawn: purple=%d dark=%d", purple, dark)
+	}
+}
+
+func TestNativeSpanBackground(t *testing.T) {
+	renderer, err := newRenderer()
+	if err != nil {
+		t.Fatalf("newRenderer: %v", err)
+	}
+	if renderer.native == nil {
+		t.Skip("no native text engine available")
+	}
+	const spansJSON = `[{"end":5},{"end":9,"family":"monospace","background":"#eff0f1","backgroundRadius":6,"paddingX":4},{"end":14}]`
+	spans := text.DecodeSpans(spansFromJSON(spansJSON))
+	layout := renderer.native.Layout(text.Params{Text: "some code rest", Style: textStyle(16, 400, 0), KeepSpaces: true, Spans: spansFromJSON(spansJSON)})
+	if len(layout.Lines) != 1 {
+		t.Fatalf("lines = %d, want 1", len(layout.Lines))
+	}
+	line := &layout.Lines[0]
+	boxes := line.SpanBoxes(spans)
+	if len(boxes) != 1 || boxes[0].Span != 1 {
+		t.Fatalf("boxes = %v, want one for span 1", boxes)
+	}
+	first, last := -1, -1
+	for i, g := range line.Glyphs {
+		if g.Cluster >= 5 && g.Cluster < 9 {
+			if first < 0 {
+				first = i
+			}
+			last = i
+		}
+	}
+	if first < 0 {
+		t.Fatal("code glyphs missing")
+	}
+	left := line.Glyphs[first].X - 4
+	right := line.Glyphs[last].X + line.Glyphs[last].Advance + 4
+	if boxes[0].X < left-0.5 || boxes[0].X+boxes[0].Width > right+0.5 {
+		t.Fatalf("box [%v,%v] does not pad the code run [%v,%v]", boxes[0].X, boxes[0].X+boxes[0].Width, left, right)
+	}
+	target := image.NewRGBA(image.Rect(0, 0, 300, 60))
+	draw.Draw(target, target.Bounds(), image.NewUniform(color.NRGBA{R: 255, G: 255, B: 255, A: 255}), image.Point{}, draw.Src)
+	renderer.drawTextNative(target, renderCommand{
+		Kind: "text", X: 10, Y: 30, Text: "some code rest",
+		Color: "#111827", FontSize: 16, FontWeight: 400, Spans: spansJSON,
+	})
+	shade, minX, maxX := 0, 300, 0
+	for y := 0; y < 60; y++ {
+		for x := 0; x < 300; x++ {
+			i := y*target.Stride + x*4
+			r, g, b := target.Pix[i], target.Pix[i+1], target.Pix[i+2]
+			if r > 225 && r < 250 && g > 225 && g < 250 && b > 225 && b < 250 && b >= r {
+				shade++
+				minX = min(minX, x)
+				maxX = max(maxX, x)
+			}
+		}
+	}
+	if shade == 0 {
+		t.Fatal("span background not drawn")
+	}
+	if float64(minX) > 10+float64(left)+1 || float64(maxX) < 10+float64(right)-1 {
+		t.Fatalf("background pixels [%d,%d] do not cover the padded box [%v,%v]", minX, maxX, 10+left, 10+right)
 	}
 }

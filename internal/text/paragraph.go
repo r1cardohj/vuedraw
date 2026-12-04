@@ -200,6 +200,42 @@ func (line *Line) BoxEdge(spans []Span, i int, left bool) (pad float32, closed b
 	return lineBox{spans, line.Start, line.End, line.RTL}.edge(spanIndex(spans, g.Cluster), left, g.RTL)
 }
 
+// SpanBox is one span's piece of a line: the box's left and width, as the
+// line's glyph Xs are, relative to the layout's left.
+type SpanBox struct {
+	Span     int
+	X, Width float32
+}
+
+// SpanBoxes returns the boxes of the spans with a Background, in visual
+// order, one per piece of them on the line.
+func (line *Line) SpanBoxes(spans []Span) []SpanBox {
+	var out []SpanBox
+	k, first, last := -1, 0, 0
+	flush := func() {
+		if k < 0 || k >= len(spans) || spans[k].Background == "" {
+			return
+		}
+		left, _ := line.BoxEdge(spans, first, true)
+		right, _ := line.BoxEdge(spans, last, false)
+		x := line.Glyphs[first].X - left
+		out = append(out, SpanBox{Span: k, X: x, Width: line.Glyphs[last].X + line.Glyphs[last].Advance + right - x})
+	}
+	for i := range line.Glyphs {
+		g := &line.Glyphs[i]
+		if g.Cluster < 0 {
+			continue
+		}
+		if j := spanIndex(spans, g.Cluster); j != k {
+			flush()
+			k, first = j, i
+		}
+		last = i
+	}
+	flush()
+	return out
+}
+
 // paddedWidth returns the width of the glyphs of a shaped line of a
 // paragraph text, the whitespace ending it left out, and the padding of
 // its spans' pieces.

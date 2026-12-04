@@ -178,6 +178,9 @@ func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand)
 	offsetY := command.Y - float64(layout.Lines[0].Baseline)
 	for i := range layout.Lines {
 		line := &layout.Lines[i]
+		for _, box := range spanBoxCommands(command, line, spans, offsetY) {
+			drawRect(target, box)
+		}
 		baseline := float32(r.native.Baseline(float32(offsetY + float64(line.Baseline))))
 		for _, g := range line.Glyphs {
 			if g.Object {
@@ -204,12 +207,15 @@ func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand)
 }
 
 type jsonSpan struct {
-	End    int     `json:"end"`
-	Family string  `json:"family"`
-	Size   float32 `json:"size"`
-	Weight int     `json:"weight"`
-	Italic bool    `json:"italic"`
-	Color  string  `json:"color"`
+	End              int     `json:"end"`
+	Family           string  `json:"family"`
+	Size             float32 `json:"size"`
+	Weight           int     `json:"weight"`
+	Italic           bool    `json:"italic"`
+	Color            string  `json:"color"`
+	Background       string  `json:"background"`
+	BackgroundRadius float32 `json:"backgroundRadius"`
+	PaddingX         float32 `json:"paddingX"`
 }
 
 // spansFromJSON decodes the renderer's span list into the text engine's
@@ -224,9 +230,24 @@ func spansFromJSON(encoded string) string {
 	}
 	out := make([]text.Span, len(spans))
 	for i, s := range spans {
-		out[i] = text.Span{End: s.End, Family: s.Family, Size: s.Size, Weight: s.Weight, Italic: s.Italic, Color: s.Color}
+		out[i] = text.Span{End: s.End, Family: s.Family, Size: s.Size, Weight: s.Weight, Italic: s.Italic, Color: s.Color, Background: s.Background, BackgroundRadius: s.BackgroundRadius, PaddingX: s.PaddingX}
 	}
 	return text.EncodeSpans(out)
+}
+
+// spanBoxCommands turns the background boxes of a line's spans into rect
+// commands at the command's origin.
+func spanBoxCommands(command renderCommand, line *text.Line, spans []text.Span, offsetY float64) []renderCommand {
+	var out []renderCommand
+	for _, box := range line.SpanBoxes(spans) {
+		sp := spans[box.Span]
+		out = append(out, renderCommand{
+			X: command.X + float64(box.X), Y: offsetY + float64(line.Y),
+			Width: float64(box.Width), Height: float64(line.Height),
+			Color: sp.Background, Radius: float64(sp.BackgroundRadius), Clip: command.Clip,
+		})
+	}
+	return out
 }
 
 // textCoverage corrects the coverage a of a glyph of straight color c as

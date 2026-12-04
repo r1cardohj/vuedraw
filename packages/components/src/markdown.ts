@@ -35,6 +35,9 @@ export interface InlineSpan {
   weight?: number
   italic?: boolean
   color?: string
+  background?: string
+  backgroundRadius?: number
+  paddingX?: number
 }
 
 interface InlineStyle {
@@ -42,6 +45,9 @@ interface InlineStyle {
   weight?: number
   italic?: boolean
   color?: string
+  background?: string
+  backgroundRadius?: number
+  paddingX?: number
 }
 
 // Spans are contiguous [previous end, end) runs in the text engine, so
@@ -60,7 +66,12 @@ function walkInline(node: MdNode, out: { text: string; spans: InlineSpan[] }, st
     if ((node.level ?? 1) >= 2) next.weight = 700
     else next.italic = true
   }
-  if (node.kind === 'codeSpan') next.family = 'monospace'
+  if (node.kind === 'codeSpan') {
+    next.family = 'monospace'
+    next.background = '#eff0f1'
+    next.backgroundRadius = 6
+    next.paddingX = 4
+  }
   if (node.kind === 'link' || node.kind === 'autoLink') {
     next.color = '#0969da'
     if (node.kind === 'autoLink') {

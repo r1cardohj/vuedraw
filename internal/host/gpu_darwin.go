@@ -643,6 +643,10 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 	offsetY := command.Y - float64(layout.Lines[0].Baseline)
 	for li := range layout.Lines {
 		line := &layout.Lines[li]
+		for _, box := range spanBoxCommands(command, line, spans, offsetY) {
+			vertices = append(vertices, quadVertices(box, 0, 0, 1, 1, box.Radius)...)
+			ranges = appendDrawRange(ranges, int32(len(vertices)-6), 0, command.Clip)
+		}
 		baseline := float64(r.native.Baseline(float32((offsetY + float64(line.Baseline)) * gpu.scale)))
 		for _, g := range line.Glyphs {
 			if g.Object {
