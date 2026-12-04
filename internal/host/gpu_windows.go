@@ -613,14 +613,14 @@ uniform float textContrast;
 uniform float subpixelContrast;
 uniform vec4 textGamma;
 out vec4 outputColor;
-float textCoverage(float a, vec3 c, float contrast, vec4 g) {
-  float k = contrast * clamp(3.0 - 4.0 * dot(c, vec3(0.30, 0.59, 0.11)), 0.0, 1.0);
+float textCoverage(float a, vec3 c, float contrast, float boost, vec4 g) {
+  float k = contrast * clamp(3.0 - 4.0 * dot(c, vec3(0.30, 0.59, 0.11)), 0.0, 1.0) + boost;
   a = a * (k + 1.0) / (a * k + 1.0);
   float f = dot(c, vec3(0.25, 0.5, 0.25));
   return clamp(a + a * (1.0 - a) * ((g.x * f + g.y) * a + (g.z * f + g.w)), 0.0, 1.0);
 }
-vec3 subpixelCoverage(vec3 a, vec3 c, float contrast, vec4 g) {
-  float k = contrast * clamp(3.0 - 4.0 * dot(c, vec3(0.30, 0.59, 0.11)), 0.0, 1.0);
+vec3 subpixelCoverage(vec3 a, vec3 c, float contrast, float boost, vec4 g) {
+  float k = contrast * clamp(3.0 - 4.0 * dot(c, vec3(0.30, 0.59, 0.11)), 0.0, 1.0) + boost;
   vec3 v = a * (k + 1.0) / (a * k + 1.0);
   return clamp(v + v * (1.0 - v) * ((g.x * c + g.y) * v + (g.z * c + g.w)), 0.0, 1.0);
 }
@@ -628,14 +628,14 @@ void main() {
   if (cornerRadius < 0.0) {
     vec4 texel = texture(glyphTexture, textureUV);
     if (cornerRadius < -2.5) {
-      vec3 cov = subpixelCoverage(texel.rgb, fillColor.rgb, subpixelContrast, textGamma);
+      vec3 cov = subpixelCoverage(texel.rgb, fillColor.rgb, subpixelContrast, rectBounds.w, textGamma);
       outputColor = vec4(mix(rectBounds.rgb, fillColor.rgb, cov), 1.0);
       return;
     }
     if (cornerRadius < -1.5) {
       outputColor = vec4(texel.rgb / max(texel.a, 0.004), texel.a);
     } else {
-      outputColor = vec4(fillColor.rgb, fillColor.a * texel.r);
+      outputColor = vec4(fillColor.rgb, fillColor.a * textCoverage(texel.r, fillColor.rgb, textContrast, rectBounds.w, textGamma));
     }
     return;
   }
@@ -720,6 +720,7 @@ func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi
 		offsetY: float64(gi.Top),
 		colored: colored,
 		subpixel: subpixel,
+		thin: gi.Thin,
 	}
 	gpu.glyphs.entries[key] = entry
 	gpu.glyphs.bytes += len(pix)
@@ -740,6 +741,7 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 	if command.Width > 0 {
 		params.Width = float32(command.Width)
 	}
+	params.Spans = spansFromJSON(command.Spans)
 	layout := r.native.Layout(params)
 	if len(layout.Lines) == 0 {
 		return vertices, ranges
@@ -787,6 +789,13 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 				for i := range vs {
 					vs[i].Rect = [4]float32{float32(bg.R) / 255, float32(bg.G) / 255, float32(bg.B) / 255, 1}
 				}
+			}
+			boost := float32(0)
+			if entry.thin {
+				boost = 0.5
+			}
+			for i := range vs {
+				vs[i].Rect[3] = boost
 			}
 			vertices = append(vertices, vs...)
 			ranges = appendDrawRange(ranges, int32(len(vertices)-6), entry.page.texture, command.Clip)

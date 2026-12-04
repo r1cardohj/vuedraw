@@ -12,12 +12,6 @@ import (
 
 func (r *renderer) initNativeText() {
 	sys := text.New()
-	if err := sys.RegisterFont(regularFont, "Inter"); err != nil {
-			return
-	}
-	if err := sys.RegisterFont(semiBoldFont, "Inter"); err != nil {
-			return
-	}
 	if probe := sys.Layout(text.Params{Text: "A", Style: textStyle(16, 400)}); probe.Width <= 0 {
 			return
 	}
@@ -26,7 +20,7 @@ func (r *renderer) initNativeText() {
 
 func textStyle(fontSize float64, weight any) text.Style {
 	return text.Style{
-		Family: "Inter",
+		Family: "system-ui",
 		Size:   float32(fontSize),
 		Weight: int(fontWeightValue(weight)),
 	}
@@ -56,11 +50,11 @@ u := 0
 	return units
 }
 
-func (r *renderer) nativeLayout(content string, width float64, fontSize float64, weight any) *text.Layout {
+func (r *renderer) nativeLayout(content string, width float64, fontSize float64, weight any, spans string) *text.Layout {
 	if r.native == nil {
 		return &text.Layout{}
 	}
-	return r.native.Layout(text.Params{Text: content, Style: textStyle(fontSize, weight), Width: float32(width), KeepSpaces: true})
+	return r.native.Layout(text.Params{Text: content, Style: textStyle(fontSize, weight), Width: float32(width), KeepSpaces: true, Spans: spansFromJSON(spans)})
 }
 
 type textareaNavigation struct {
@@ -70,7 +64,7 @@ type textareaNavigation struct {
 
 func (r *renderer) textareaNavigate(value string, cursor int, action string, goalX float64, width float64, fontSize float64, weight any) string {
 	result := textareaNavigation{Cursor: cursor, GoalX: -1}
-	layout := r.nativeLayout(value, width, fontSize, weight)
+	layout := r.nativeLayout(value, width, fontSize, weight, "")
 	ri := utf16ToRuneIndex(value, cursor)
 	switch action {
 	case "up", "down":
@@ -171,6 +165,7 @@ func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand)
 	if command.Width > 0 {
 		params.Width = float32(command.Width)
 	}
+	params.Spans = spansFromJSON(command.Spans)
 	layout := r.native.Layout(params)
 	if len(layout.Lines) == 0 {
 		return
@@ -194,13 +189,51 @@ func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand)
 			}
 			x := int(math.Floor(pen)) + int(gi.Left)
 			y := int(baseline) + int(gi.Top)
-			blitGlyph(target, bounds, r.native.MaskAtlas, r.native.ColorAtlas, gi, x, y, clr, parseColor(glyphBackground(command, g)), tp.SubpixelContrast, tp.GammaRatios)
+			boost := float32(0)
+			if gi.Thin {
+				boost = 0.5
+			}
+			blitGlyph(target, bounds, r.native.MaskAtlas, r.native.ColorAtlas, gi, x, y, clr, parseColor(glyphBackground(command, g)), tp.Contrast, tp.SubpixelContrast, boost, tp.GammaRatios)
 		}
 	}
 }
 
-// subpixelCoverage corrects the coverage of each subpixel of a subpixel
-// glyph of straight color c, as Direct2D blends ClearType text.
+type jsonSpan struct {
+	End    int     `json:"end"`
+	Family string  `json:"family"`
+	Size   float32 `json:"size"`
+	Weight int     `json:"weight"`
+	Italic bool    `json:"italic"`
+}
+
+// spansFromJSON decodes the renderer's span list into the text engine's
+// encoded span format.
+func spansFromJSON(encoded string) string {
+	if encoded == "" {
+		return ""
+	}
+	var spans []jsonSpan
+	if err := json.Unmarshal([]byte(encoded), &spans); err != nil {
+		return ""
+	}
+	out := make([]text.Span, len(spans))
+	for i, s := range spans {
+		out[i] = text.Span{End: s.End, Family: s.Family, Size: s.Size, Weight: s.Weight, Italic: s.Italic}
+	}
+	return text.EncodeSpans(out)
+}
+
+// textCoverage corrects the coverage a of a glyph of straight color c as
+// Direct2D blends text: contrast enhanced the darker c is, plus boost for
+// thin glyphs, and gamma corrected with the ratios g.
+func textCoverage(a float32, c [3]float32, contrast, boost float32, g [4]float32) float32 {
+	k := contrast*min(max(3-4*(0.30*c[0]+0.59*c[1]+0.11*c[2]), 0), 1) + boost
+	a = a * (k + 1) / (a*k + 1)
+	f := 0.25*c[0] + 0.5*c[1] + 0.25*c[2]
+	return min(max(a+a*(1-a)*((g[0]*f+g[1])*a+(g[2]*f+g[3])), 0), 1)
+}
+
+// subpixelCoverage does the same for each subpixel of a subpixel glyph.
 func subpixelCoverage(a, c [3]float32, contrast, boost float32, g [4]float32) [3]float32 {
 	k := contrast*min(max(3-4*(0.30*c[0]+0.59*c[1]+0.11*c[2]), 0), 1) + boost
 	for i := range a {
@@ -213,7 +246,7 @@ func subpixelCoverage(a, c [3]float32, contrast, boost float32, g [4]float32) [3
 // blitGlyph composites a rasterized glyph: color atlas pixels are
 // premultiplied RGBA, mask atlas pixels are coverage scaled by clr,
 // subpixel pixels are per-channel coverage blended against bg.
-func blitGlyph(target *image.RGBA, bounds image.Rectangle, maskAtlas, colorAtlas *scene.Atlas, gi text.GlyphImage, x, y int, clr, bg color.NRGBA, contrast float32, gamma [4]float32) {
+func blitGlyph(target *image.RGBA, bounds image.Rectangle, maskAtlas, colorAtlas *scene.Atlas, gi text.GlyphImage, x, y int, clr, bg color.NRGBA, contrast, subpixelContrast, boost float32, gamma [4]float32) {
 	rect := image.Rect(x, y, x+int(gi.W), y+int(gi.H)).Intersect(bounds)
 	if rect.Empty() || clr.A == 0 {
 		return
@@ -236,7 +269,7 @@ func blitGlyph(target *image.RGBA, bounds image.Rectangle, maskAtlas, colorAtlas
 					channels := subpixelCoverage(
 						[3]float32{float32(p[0]) / 255, float32(p[1]) / 255, float32(p[2]) / 255},
 						[3]float32{float32(clr.R) / 255, float32(clr.G) / 255, float32(clr.B) / 255},
-						contrast, 0, gamma)
+						subpixelContrast, boost, gamma)
 					src = color.NRGBA{
 						R: uint8(float32(bg.R) + (float32(clr.R)-float32(bg.R))*channels[0]),
 						G: uint8(float32(bg.G) + (float32(clr.G)-float32(bg.G))*channels[1]),
@@ -244,8 +277,10 @@ func blitGlyph(target *image.RGBA, bounds image.Rectangle, maskAtlas, colorAtlas
 						A: 255,
 					}
 				} else {
-					cov := atlas.Pix[row+px-x]
-					src = color.NRGBA{R: clr.R, G: clr.G, B: clr.B, A: uint8(uint16(cov) * uint16(clr.A) / 255)}
+					cov := textCoverage(float32(atlas.Pix[row+px-x])/255,
+						[3]float32{float32(clr.R) / 255, float32(clr.G) / 255, float32(clr.B) / 255},
+						contrast, boost, gamma)
+					src = color.NRGBA{R: clr.R, G: clr.G, B: clr.B, A: uint8(cov * float32(clr.A))}
 				}
 			}
 			if src.A == 0 {

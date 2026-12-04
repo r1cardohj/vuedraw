@@ -2,6 +2,32 @@ package ui
 
 import "testing"
 
+func TestTextWrapFillsAndWraps(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	engine.SetViewport(Size{Width: 80, Height: 100})
+	node := &Node{ID: 1, Type: "text", Text: "aaaa bbbb cccc", Style: Style{FontSize: 16, Wrap: true}}
+	frame := engine.Render([]*Node{node}, 0)
+	box := engine.FindBox(1)
+	if box.Width != 80 {
+		t.Fatalf("width = %v, want 80 (fill)", box.Width)
+	}
+	if box.Height < 38.39 || box.Height > 38.41 {
+		t.Fatalf("height = %v, want ~38.4 (two lines at 80 wide)", box.Height)
+	}
+	if len(frame.Commands) == 0 || frame.Commands[0].Width != 80 {
+		t.Fatalf("commands = %+v, want wrap width 80", frame.Commands)
+	}
+}
+
+func TestTextSpansPassThrough(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	node := &Node{ID: 1, Type: "text", Text: "bold rest", Spans: `[{"end":4,"weight":700}]`, Style: Style{FontSize: 16}}
+	frame := engine.Render([]*Node{node}, 0)
+	if len(frame.Commands) == 0 || frame.Commands[0].Spans != node.Spans {
+		t.Fatalf("commands = %+v, want spans pass-through", frame.Commands)
+	}
+}
+
 func TestTextareaMeasuresWrappedHeight(t *testing.T) {
 	engine := NewEngine(testMeasurer{})
 	engine.SetViewport(Size{Width: 200, Height: 20})

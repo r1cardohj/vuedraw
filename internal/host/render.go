@@ -50,6 +50,7 @@ type renderCommand struct {
 	Color      string    `json:"color"`
 	Radius     float64   `json:"radius"`
 	Text       string    `json:"text"`
+	Spans      string    `json:"spans"`
 	FontSize   float64   `json:"fontSize"`
 	FontWeight any       `json:"fontWeight"`
 	Opaque     bool      `json:"opaque"`

@@ -18,8 +18,8 @@ func (m nativeMeasurer) Measure(text string, fontSize float64, weight any) ui.Si
 	return ui.Size(m.renderer.measureSize(text, fontSize, weight))
 }
 
-func (m nativeMeasurer) Layout(content string, width float64, fontSize float64, weight any) *text.Layout {
-	return m.renderer.nativeLayout(content, width, fontSize, weight)
+func (m nativeMeasurer) Layout(content string, width float64, fontSize float64, weight any, spans string) *text.Layout {
+	return m.renderer.nativeLayout(content, width, fontSize, weight, spans)
 }
 
 type nativeLayoutEvent struct {
@@ -95,7 +95,7 @@ func (app *application) renderNative() error {
 		}
 		commands[index] = renderCommand{
 			Kind: command.Kind, X: command.X, Y: command.Y, Width: command.Width, Height: command.Height,
-			Color: command.Color, Radius: command.Radius, Text: command.Text, FontSize: command.FontSize,
+			Color: command.Color, Radius: command.Radius, Text: command.Text, Spans: command.Spans, FontSize: command.FontSize,
 			FontWeight: command.FontWeight, Opaque: command.Opaque, Background: command.Background,
 			SelectionBackground: command.SelectionBackground, SelStart: command.SelStart, SelEnd: command.SelEnd, Clip: clip,
 		}

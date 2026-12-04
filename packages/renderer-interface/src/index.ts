@@ -20,6 +20,7 @@ export interface Style {
   color?: string
   fontSize?: number
   fontWeight?: number | string
+  wrap?: boolean
 }
 
 export interface HostElement {
@@ -51,6 +52,7 @@ export interface NativeNode {
   text: string
   value: string
   placeholder: string
+  spans: string
   cursor: number
   selectionStart: number
   selectionEnd: number

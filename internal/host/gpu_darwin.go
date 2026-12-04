@@ -483,15 +483,15 @@ vertex VertexOutput vuedrawVertex(
   return output;
 }
 
-float textCoverage(float a, float3 c, float contrast, float4 g) {
-  float k = contrast * clamp(3.0 - 4.0 * dot(c, float3(0.30, 0.59, 0.11)), 0.0, 1.0);
+float textCoverage(float a, float3 c, float contrast, float boost, float4 g) {
+  float k = contrast * clamp(3.0 - 4.0 * dot(c, float3(0.30, 0.59, 0.11)), 0.0, 1.0) + boost;
   a = a * (k + 1.0) / (a * k + 1.0);
   float f = dot(c, float3(0.25, 0.5, 0.25));
   return clamp(a + a * (1.0 - a) * ((g.x * f + g.y) * a + (g.z * f + g.w)), 0.0, 1.0);
 }
 
-float3 subpixelCoverage(float3 a, float3 c, float contrast, float4 g) {
-  float k = contrast * clamp(3.0 - 4.0 * dot(c, float3(0.30, 0.59, 0.11)), 0.0, 1.0);
+float3 subpixelCoverage(float3 a, float3 c, float contrast, float boost, float4 g) {
+  float k = contrast * clamp(3.0 - 4.0 * dot(c, float3(0.30, 0.59, 0.11)), 0.0, 1.0) + boost;
   float3 v = a * (k + 1.0) / (a * k + 1.0);
   return clamp(v + v * (1.0 - v) * ((g.x * c + g.y) * v + (g.z * c + g.w)), 0.0, 1.0);
 }
@@ -505,13 +505,13 @@ fragment float4 vuedrawFragment(
     constexpr sampler glyphSampler(filter::linear, address::clamp_to_edge);
     float4 texel = glyphTexture.sample(glyphSampler, input.textureUV);
     if (input.cornerRadius < -2.5) {
-      float3 cov = subpixelCoverage(texel.rgb, input.fillColor.rgb, viewport.subpixelContrast, float4(viewport.gammaX, viewport.gammaY, viewport.gammaZ, viewport.gammaW));
+      float3 cov = subpixelCoverage(texel.rgb, input.fillColor.rgb, viewport.subpixelContrast, input.rectBounds.w, float4(viewport.gammaX, viewport.gammaY, viewport.gammaZ, viewport.gammaW));
       return float4(mix(input.rectBounds.rgb, input.fillColor.rgb, cov), 1.0);
     }
     if (input.cornerRadius < -1.5) {
       return float4(texel.rgb / max(texel.a, 0.004), texel.a);
     }
-    float cov = texel.r;
+    float cov = textCoverage(texel.r, input.fillColor.rgb, viewport.contrast, input.rectBounds.w, float4(viewport.gammaX, viewport.gammaY, viewport.gammaZ, viewport.gammaW));
     return float4(input.fillColor.rgb, input.fillColor.a * cov);
   }
   float2 center = input.rectBounds.xy + input.rectBounds.zw * 0.5;
@@ -586,6 +586,7 @@ func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi
 		offsetY: float64(gi.Top) / gpu.scale,
 		colored: colored,
 		subpixel: subpixel,
+		thin: gi.Thin,
 	}
 	gpu.glyphs.entries[key] = entry
 	gpu.glyphs.bytes += len(pix)
@@ -609,6 +610,7 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 	if command.Width > 0 {
 		params.Width = float32(command.Width)
 	}
+	params.Spans = spansFromJSON(command.Spans)
 	layout := r.native.Layout(params)
 	if len(layout.Lines) == 0 {
 		return vertices, ranges
@@ -655,6 +657,13 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 				for i := range vs {
 					vs[i].Rect = [4]float32{float32(bg.R) / 255, float32(bg.G) / 255, float32(bg.B) / 255, 1}
 				}
+			}
+			boost := float32(0)
+			if entry.thin {
+				boost = 0.5
+			}
+			for i := range vs {
+				vs[i].Rect[3] = boost
 			}
 			vertices = append(vertices, vs...)
 			ranges = appendDrawRange(ranges, int32(len(vertices)-6), entry.page.texture, command.Clip)

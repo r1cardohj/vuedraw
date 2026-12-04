@@ -1755,21 +1755,8 @@ func (e *dwrite) hinted(f *Font, id uint32, scale, dx float32, subpixel, hint bo
 	if alpha == nil {
 		return bitmap{}
 	}
-	// Grayscale coverage takes a GDI-like gamma; the rendering params' gamma
-	// ratios correct ClearType subpixel coverage, not a grayscale mask.
-	for i, c := range alpha {
-		alpha[i] = grayscaleGamma[c]
-	}
 	return bitmap{left: int(r.left), top: int(r.top), w: w, h: h, pix: alpha}
 }
-
-// grayscaleGamma maps grayscale coverage through a GDI-like gamma of 2.2.
-var grayscaleGamma = func() (t [256]byte) {
-	for i := range t {
-		t[i] = byte(255 * math.Pow(float64(i)/255, 1/2.2))
-	}
-	return
-}()
 
 // join: Direct2D draws the glyphs of a run from its glyph cache, each in
 // turn.

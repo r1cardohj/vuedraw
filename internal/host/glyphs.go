@@ -64,6 +64,7 @@ type glyphEntry struct {
 	empty    bool
 	colored  bool
 	subpixel bool
+	thin     bool
 	lastUsed uint64
 }
 

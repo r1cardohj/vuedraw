@@ -9,7 +9,7 @@ type Size struct {
 
 type Measurer interface {
 	Measure(content string, fontSize float64, weight any) Size
-	Layout(content string, width float64, fontSize float64, weight any) *text.Layout
+	Layout(content string, width float64, fontSize float64, weight any, spans string) *text.Layout
 }
 
 type Style struct {
@@ -32,6 +32,7 @@ type Style struct {
 	Color           string   `json:"color"`
 	FontSize        float64  `json:"fontSize"`
 	FontWeight      any      `json:"fontWeight"`
+	Wrap            bool     `json:"wrap"`
 }
 
 type Node struct {
@@ -40,6 +41,7 @@ type Node struct {
 	Text            string  `json:"text"`
 	Value           string  `json:"value"`
 	Placeholder     string  `json:"placeholder"`
+	Spans           string  `json:"spans"`
 	Cursor          int     `json:"cursor"`
 	SelectionStart  int     `json:"selectionStart"`
 	SelectionEnd    int     `json:"selectionEnd"`
@@ -67,6 +69,7 @@ type Command struct {
 	Color      string    `json:"color"`
 	Radius     float64   `json:"radius"`
 	Text       string    `json:"text"`
+	Spans      string    `json:"spans"`
 	FontSize   float64   `json:"fontSize"`
 	FontWeight any       `json:"fontWeight"`
 	Opaque     bool      `json:"opaque"`

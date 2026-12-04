@@ -17,7 +17,7 @@ import { ref, watch } from '@vuedraw/core'
 import { invoke } from '@vuedraw/native'
 import { MdBlock, type MdNode } from './preview'
 
-const draft = ref('# Hello Markdown\n\nType on the left, see the preview on the right.\n\n- [x] Go parser\n- [ ] TextArea\n\n```go\nfmt.Println("hi")\n```\n')
+const draft = ref('# Hello Markdown\n\nType on the left, see the preview on the right.\n\nSome **bold**, *italic*, and `inline code` in one paragraph.\n\n- [x] Go parser\n- [ ] TextArea\n\n```go\nfmt.Println("hi")\n```\n')
 const blocks = ref<MdNode[]>([])
 let sequence = 0
 let pending = false

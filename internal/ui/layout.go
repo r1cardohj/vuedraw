@@ -104,12 +104,19 @@ func (e *Engine) measureElement(node *Node, availableWidth, availableHeight floa
 		if resolved, ok := length(style.Width, availableWidth); ok {
 			contentWidth = math.Max(0, resolved-horizontal)
 		}
-		layout := e.measurer.Layout(elementText(node), contentWidth, fontSize(style), fontWeight(style))
+		layout := e.measurer.Layout(elementText(node), contentWidth, fontSize(style), fontWeight(style), "")
 		contentHeight = math.Max(float64(layout.Height), availableHeight-vertical)
 		contentHeight = math.Max(contentHeight, fontSize(style)*1.2)
 		if _, ok := length(style.Width, availableWidth); !ok {
 			contentWidth = math.Min(contentWidth, float64(layout.Width))
 		}
+	} else if node.Type == "text" && style.Wrap {
+		contentWidth = math.Max(0, availableWidth-horizontal)
+		if resolved, ok := length(style.Width, availableWidth); ok {
+			contentWidth = math.Max(0, resolved-horizontal)
+		}
+		layout := e.measurer.Layout(elementText(node), contentWidth, fontSize(style), fontWeight(style), node.Spans)
+		contentHeight = math.Max(float64(layout.Height), fontSize(style)*1.2)
 	} else if isText(node) {
 		metrics := e.measurer.Measure(elementText(node), fontSize(style), fontWeight(style))
 		contentWidth, contentHeight = metrics.Width, metrics.Height
@@ -379,7 +386,7 @@ func utf16Prefix(value string, offset int) string {
 func (e *Engine) textareaLayout(box *Box) *text.Layout {
 	edge := edgesOf(box.Node.Style)
 	width := math.Max(0, box.Width-edge.left-edge.right)
-	return e.measurer.Layout(box.Node.Value, width, fontSize(box.Node.Style), fontWeight(box.Node.Style))
+	return e.measurer.Layout(box.Node.Value, width, fontSize(box.Node.Style), fontWeight(box.Node.Style), "")
 }
 
 func (e *Engine) inputCaret(box *Box) Caret {
@@ -598,6 +605,15 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 		if box.Node.Type == "input" {
 			display = e.inputDisplay(box)
 		}
+		textWidth := 0.0
+		baseline := box.Y + edge.top + size
+		if box.Node.Type == "text" && style.Wrap {
+			textWidth = math.Max(0, box.Width-edge.left-edge.right)
+			layout := e.measurer.Layout(elementText(box.Node), textWidth, size, fontWeight(style), box.Node.Spans)
+			if len(layout.Lines) > 0 {
+				baseline = box.Y + edge.top + float64(layout.Lines[0].Baseline)
+			}
+		}
 		textClip := intersectClip(parentClip, display.clip)
 		if textClip != nil {
 			focusedInput := box.Node.ID == focusedID && box.Node.Type == "input"
@@ -618,7 +634,7 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 				selStart = utf16ToRuneIndex(box.Node.Value, selectionStart)
 				selEnd = utf16ToRuneIndex(box.Node.Value, selectionEnd)
 			}
-			commands = append(commands, Command{Kind: "text", Text: display.text, X: display.x, Y: box.Y + edge.top + size, Color: textColor, FontSize: size, FontWeight: fontWeight(style), Opaque: textBg != "", Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
+			commands = append(commands, Command{Kind: "text", Text: display.text, X: display.x, Y: baseline, Width: textWidth, Color: textColor, FontSize: size, FontWeight: fontWeight(style), Spans: box.Node.Spans, Opaque: textBg != "", Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
 			if focusedInput && !hasSelection && e.caretVisible {
 				caret := e.inputCaret(box)
 				commands = append(commands, Command{Kind: "rect", X: caret.X - display.offset, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: "#007aff", Radius: 1, Clip: textClip})

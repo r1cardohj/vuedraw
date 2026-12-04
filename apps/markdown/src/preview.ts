@@ -26,6 +26,56 @@ function inlineText(node: MdNode): string {
   return out
 }
 
+export interface InlineSpan {
+  end: number
+  family?: string
+  weight?: number
+  italic?: boolean
+}
+
+interface InlineStyle {
+  family?: string
+  weight?: number
+  italic?: boolean
+}
+
+function walkInline(node: MdNode, out: { text: string; spans: InlineSpan[] }, style: InlineStyle): void {
+  if (node.kind === 'text') {
+    out.text += node.text ?? ''
+    return
+  }
+  if (node.kind === 'softBreak') {
+    out.text += ' '
+    return
+  }
+  if (node.kind === 'hardBreak') {
+    out.text += '\n'
+    return
+  }
+  if (node.kind === 'taskCheckBox') return
+  const next: InlineStyle = { ...style }
+  if (node.kind === 'emphasis') {
+    if ((node.level ?? 1) >= 2) next.weight = 700
+    else next.italic = true
+  }
+  if (node.kind === 'codeSpan') next.family = 'monospace'
+  for (const child of node.children ?? []) walkInline(child, out, next)
+  if (node.kind === 'emphasis' || node.kind === 'codeSpan') {
+    out.spans.push({ end: Array.from(out.text).length, ...next })
+  }
+}
+
+export function inlineContent(node: MdNode): { text: string; spans: InlineSpan[] } {
+  const out = { text: '', spans: [] as InlineSpan[] }
+  out.text += node.text ?? ''
+  for (const child of node.children ?? []) walkInline(child, out, {})
+  return out
+}
+
+function spansProp(spans: InlineSpan[]): string | undefined {
+  return spans.length > 0 ? JSON.stringify(spans) : undefined
+}
+
 function findCheckbox(node: MdNode): MdNode | undefined {
   if (node.kind === 'taskCheckBox') return node
   for (const child of node.children ?? []) {
@@ -49,10 +99,13 @@ function renderBlock(node: MdNode, key: number | string): VNode {
     case 'heading': {
       const sizes = [28, 24, 20, 18, 16, 15]
       const size = sizes[Math.min(Math.max(node.level ?? 1, 1), 6) - 1]
-      return h('text', { key, style: { fontSize: size, fontWeight: 700 } }, inlineText(node))
+      const inline = inlineContent(node)
+      return h('text', { key, style: { fontSize: size, fontWeight: 700, wrap: true, width: '100%' }, spans: spansProp(inline.spans) }, inline.text)
     }
-    case 'paragraph':
-      return h('text', { key }, inlineText(node))
+    case 'paragraph': {
+      const inline = inlineContent(node)
+      return h('text', { key, style: { wrap: true, width: '100%' }, spans: spansProp(inline.spans) }, inline.text)
+    }
     case 'codeBlock':
       return h('view', {
         key,
@@ -65,8 +118,13 @@ function renderBlock(node: MdNode, key: number | string): VNode {
           h('view', { style: { color: '#6b7280' } }, [child]))),
       ])
     case 'list':
-      return h('view', { key, style: { gap: 4, paddingLeft: 16 } }, (node.children ?? []).map((item, index) =>
-        h('text', { key: index }, listItemPrefix(item, index, !!node.ordered, node.start ?? 1) + inlineText(item))))
+      return h('view', { key, style: { gap: 4, paddingLeft: 16 } }, (node.children ?? []).map((item, index) => {
+        const prefix = listItemPrefix(item, index, !!node.ordered, node.start ?? 1)
+        const inline = inlineContent(item)
+        const offset = Array.from(prefix).length
+        const spans = inline.spans.map((span) => ({ ...span, end: span.end + offset }))
+        return h('text', { key: index, style: { wrap: true, width: '100%' }, spans: spansProp(spans) }, prefix + inline.text)
+      }))
     case 'thematicBreak':
       return h('view', { key, style: { height: 1, backgroundColor: '#e5e7eb' } })
     case 'table':
