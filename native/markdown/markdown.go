@@ -1,12 +1,16 @@
 package markdown
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
+
+	"github.com/r1cardohj/vuedraw/native"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
-	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/extension"
+	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
 )
 
@@ -165,4 +169,21 @@ func segmentText(segments *text.Segments, source []byte) string {
 	return builder.String()
 }
 
+// Register adds the markdown commands to registry.
+func Register(registry *native.Registry) {
+	registry.MustRegister("markdown.parse", native.StringHandler(parseCommand))
+}
 
+func parseCommand(payload string) (string, error) {
+	var request struct {
+		Source string `json:"source"`
+	}
+	if err := json.Unmarshal([]byte(payload), &request); err != nil {
+		return "", fmt.Errorf("markdown.parse: %w", err)
+	}
+	encoded, err := json.Marshal(Parse(request.Source))
+	if err != nil {
+		return "", err
+	}
+	return string(encoded), nil
+}

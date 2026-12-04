@@ -10,6 +10,7 @@ import (
 
 	"github.com/r1cardohj/vuedraw/native"
 	nativefs "github.com/r1cardohj/vuedraw/native/fs"
+	markdowncmd "github.com/r1cardohj/vuedraw/native/markdown"
 )
 
 func newNativeInvokeTestApplication(t *testing.T, method string) *application {
@@ -106,7 +107,9 @@ globalThis.__vuedrawDesktop = {
 `
 
 func TestMarkdownParseFeature(t *testing.T) {
-	app, err := newApplicationConfigured("app.js", markdownFeatureTestSource, Config{NativeFeatures: []string{"markdown"}})
+	commands := native.NewRegistry()
+	markdowncmd.Register(commands)
+	app, err := newApplicationConfigured("app.js", markdownFeatureTestSource, Config{Commands: commands, NativeFeatures: []string{"markdown"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +133,7 @@ func TestMarkdownParseFeature(t *testing.T) {
 	if _, err := app.executeNativeMethod("markdown.parse", "not json"); err == nil {
 		t.Fatal("invalid payload accepted")
 	}
-	gated, err := newApplicationConfigured("app.js", markdownFeatureTestSource, Config{})
+	gated, err := newApplicationConfigured("app.js", markdownFeatureTestSource, Config{Commands: commands})
 	if err != nil {
 		t.Fatal(err)
 	}

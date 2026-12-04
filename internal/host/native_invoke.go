@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/dop251/goja"
-	"github.com/r1cardohj/vuedraw/internal/markdown"
 	vuedrawnative "github.com/r1cardohj/vuedraw/native"
 )
 
@@ -84,19 +83,6 @@ func (app *application) registerNativeCommands() {
 			"architecture": runtime.GOARCH,
 		})
 		return string(encoded), err
-	}))
-	app.commands.MustRegister("markdown.parse", vuedrawnative.StringHandler(func(payload string) (string, error) {
-		var request struct {
-			Source string `json:"source"`
-		}
-		if err := json.Unmarshal([]byte(payload), &request); err != nil {
-			return "", fmt.Errorf("markdown.parse: %w", err)
-		}
-		encoded, err := json.Marshal(markdown.Parse(request.Source))
-		if err != nil {
-			return "", err
-		}
-		return string(encoded), nil
 	}))
 	app.commands.MustRegister("clipboard.write", vuedrawnative.StringHandler(func(payload string) (string, error) {
 		var args struct {
