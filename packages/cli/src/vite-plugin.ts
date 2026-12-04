@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -106,6 +106,17 @@ function normalizeModuleId(id: string): string {
   return id.replace(/\\/g, '/').split('?')[0] ?? id
 }
 
+// Vite resolves module ids through the filesystem, so a root that passes
+// through a symlink (macOS /var, linked workspaces) reaches transform as the
+// real path and would never match a plain path.resolve.
+function realModuleId(file: string): string {
+  try {
+    return normalizeModuleId(realpathSync(file))
+  } catch {
+    return normalizeModuleId(file)
+  }
+}
+
 function equalBlock(left: SFCBlock | null, right: SFCBlock | null): boolean {
   if (!left || !right) return left === right
   return left.content === right.content
@@ -190,7 +201,7 @@ export function vuedrawHmr(): Plugin {
       }
     },
     configResolved(config) {
-      entryFile = normalizeModuleId(path.resolve(config.root, 'src/main.ts'))
+      entryFile = realModuleId(path.resolve(config.root, 'src/main.ts'))
     },
     watchChange(id) {
       if (initialBuild) return
