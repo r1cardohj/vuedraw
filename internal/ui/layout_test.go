@@ -1,11 +1,53 @@
 package ui
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/r1cardohj/vuedraw/internal/text"
+)
 
 type testMeasurer struct{}
 
 func (testMeasurer) Measure(text string, size float64, _ any) Size {
 	return Size{Width: float64(len([]rune(text))) * size / 2, Height: size * 1.2}
+}
+
+func (testMeasurer) Layout(content string, width float64, size float64, _ any) *text.Layout {
+	layout := &text.Layout{Runes: []rune(content)}
+	runes := layout.Runes
+	sz := float32(size)
+	perLine := int(width / (size / 2))
+	if perLine < 1 {
+		perLine = 1
+	}
+	start := 0
+	longest := float32(0)
+	for start < len(runes) || len(layout.Lines) == 0 {
+		end := start
+		for end < len(runes) && runes[end] != '\n' && end-start < perLine {
+			end++
+		}
+		line := text.Line{
+			X: 0, Y: float32(len(layout.Lines)) * sz * 1.2,
+			Width: float32(end-start) * sz / 2, Height: sz * 1.2,
+			Baseline: sz, Start: start, End: end,
+		}
+		for i := start; i < end; i++ {
+			line.Glyphs = append(line.Glyphs, text.Glyph{X: float32(i-start) * sz / 2, Advance: sz / 2, Cluster: i, Runes: 1})
+		}
+		layout.Lines = append(layout.Lines, line)
+		longest = max(longest, line.Width)
+		if end < len(runes) && runes[end] == '\n' {
+			end++
+		}
+		start = end
+		if start >= len(runes) {
+			break
+		}
+	}
+	layout.Width = longest
+	layout.Height = float32(len(layout.Lines)) * sz * 1.2
+	return layout
 }
 
 type testScheduler struct {

@@ -32,7 +32,7 @@ func findInput(roots []*Node, id int) *Node {
 }
 
 func findInputNode(node *Node, id int) *Node {
-	if node.ID == id && node.Type == "input" {
+	if node.ID == id && isInputNode(node) {
 		return node
 	}
 	for _, child := range node.Children {

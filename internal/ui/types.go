@@ -1,12 +1,15 @@
 package ui
 
+import "github.com/r1cardohj/vuedraw/internal/text"
+
 type Size struct {
 	Width  float64 `json:"width"`
 	Height float64 `json:"height"`
 }
 
 type Measurer interface {
-	Measure(text string, fontSize float64, weight any) Size
+	Measure(content string, fontSize float64, weight any) Size
+	Layout(content string, width float64, fontSize float64, weight any) *text.Layout
 }
 
 type Style struct {

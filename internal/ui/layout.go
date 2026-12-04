@@ -61,11 +61,15 @@ func edgesOf(style Style) edges {
 }
 
 func isText(node *Node) bool {
-	return node.Type == "text" || node.Type == "button" || node.Type == "input"
+	return node.Type == "text" || node.Type == "button" || node.Type == "input" || node.Type == "textarea"
+}
+
+func isInputNode(node *Node) bool {
+	return node.Type == "input" || node.Type == "textarea"
 }
 
 func elementText(node *Node) string {
-	if node.Type == "input" {
+	if node.Type == "input" || node.Type == "textarea" {
 		if node.Value != "" {
 			return node.Value
 		}
@@ -95,7 +99,18 @@ func (e *Engine) measureElement(node *Node, availableWidth, availableHeight floa
 	vertical := edges.top + edges.bottom
 	contentWidth := 0.0
 	contentHeight := 0.0
-	if isText(node) {
+	if node.Type == "textarea" {
+		contentWidth = math.Max(0, availableWidth-horizontal)
+		if resolved, ok := length(style.Width, availableWidth); ok {
+			contentWidth = math.Max(0, resolved-horizontal)
+		}
+		layout := e.measurer.Layout(elementText(node), contentWidth, fontSize(style), fontWeight(style))
+		contentHeight = math.Max(float64(layout.Height), availableHeight-vertical)
+		contentHeight = math.Max(contentHeight, fontSize(style)*1.2)
+		if _, ok := length(style.Width, availableWidth); !ok {
+			contentWidth = math.Min(contentWidth, float64(layout.Width))
+		}
+	} else if isText(node) {
 		metrics := e.measurer.Measure(elementText(node), fontSize(style), fontWeight(style))
 		contentWidth, contentHeight = metrics.Width, metrics.Height
 	} else {
@@ -305,6 +320,41 @@ func (e *Engine) layoutElement(node *Node, x, y, availableWidth, availableHeight
 	return box
 }
 
+func utf16ToRuneIndex(value string, units int) int {
+	if units <= 0 {
+		return 0
+	}
+	u, ri := 0, 0
+	for _, char := range value {
+		if u >= units {
+			return ri
+		}
+		if char > 0xffff {
+			u += 2
+		} else {
+			u++
+		}
+		ri++
+	}
+	return ri
+}
+
+func runeToUTF16Index(value string, runeIndex int) int {
+	u, ri := 0, 0
+	for _, char := range value {
+		if ri >= runeIndex {
+			break
+		}
+		if char > 0xffff {
+			u += 2
+		} else {
+			u++
+		}
+		ri++
+	}
+	return u
+}
+
 func utf16Prefix(value string, offset int) string {
 	if offset <= 0 {
 		return ""
@@ -326,14 +376,29 @@ func utf16Prefix(value string, offset int) string {
 	return value
 }
 
+func (e *Engine) textareaLayout(box *Box) *text.Layout {
+	edge := edgesOf(box.Node.Style)
+	width := math.Max(0, box.Width-edge.left-edge.right)
+	return e.measurer.Layout(box.Node.Value, width, fontSize(box.Node.Style), fontWeight(box.Node.Style))
+}
+
 func (e *Engine) inputCaret(box *Box) Caret {
 	edge := edgesOf(box.Node.Style)
+	size := fontSize(box.Node.Style)
+	if box.Node.Type == "textarea" {
+		layout := e.textareaLayout(box)
+		if len(layout.Lines) == 0 {
+			return Caret{X: box.X + edge.left, Y: box.Y + edge.top, Height: size * 1.2, FontSize: size}
+		}
+		x, y, h := layout.Caret(utf16ToRuneIndex(box.Node.Value, box.Node.Cursor))
+		return Caret{X: box.X + edge.left + float64(x), Y: box.Y + edge.top + float64(y), Height: float64(h), FontSize: size}
+	}
 	cursor := utf16Prefix(box.Node.Value, box.Node.Cursor)
 	return Caret{
-		X:        box.X + edge.left + e.measurer.Measure(cursor, fontSize(box.Node.Style), fontWeight(box.Node.Style)).Width,
+		X:        box.X + edge.left + e.measurer.Measure(cursor, size, fontWeight(box.Node.Style)).Width,
 		Y:        box.Y + edge.top,
-		Height:   e.measurer.Measure(box.Node.Value, fontSize(box.Node.Style), fontWeight(box.Node.Style)).Height,
-		FontSize: fontSize(box.Node.Style),
+		Height:   e.measurer.Measure(box.Node.Value, size, fontWeight(box.Node.Style)).Height,
+		FontSize: size,
 	}
 }
 
@@ -395,6 +460,49 @@ func (e *Engine) inputDisplay(box *Box) inputDisplay {
 	return inputDisplay{text: text, x: originX - (offset - windowStart), clip: clip, offset: offset}
 }
 
+func (e *Engine) textareaCommands(box *Box, focusedID int, parentClip *ClipRect) []Command {
+	edge := edgesOf(box.Node.Style)
+	size := fontSize(box.Node.Style)
+	contentWidth := math.Max(0, box.Width-edge.left-edge.right)
+	clip := ClipRect{
+		X: box.X + edge.left, Y: box.Y + edge.top,
+		Width: contentWidth, Height: math.Max(0, box.Height-edge.top-edge.bottom),
+	}
+	textClip := intersectClip(parentClip, clip)
+	if textClip == nil {
+		return nil
+	}
+	layout := e.textareaLayout(box)
+	originX := box.X + edge.left
+	originY := box.Y + edge.top
+	var commands []Command
+	focused := box.Node.ID == focusedID
+	start := min(box.Node.SelectionStart, box.Node.SelectionEnd)
+	end := max(box.Node.SelectionStart, box.Node.SelectionEnd)
+	if focused && start != end {
+		for _, rect := range layout.Selection(utf16ToRuneIndex(box.Node.Value, start), utf16ToRuneIndex(box.Node.Value, end)) {
+			commands = append(commands, Command{Kind: "rect", X: originX + float64(rect.X), Y: originY + float64(rect.Y), Width: float64(rect.W), Height: float64(rect.H), Color: "#007aff66", Clip: textClip})
+		}
+	}
+	textColor := box.Node.Style.Color
+	if textColor == "" {
+		textColor = "#111827"
+	}
+	if box.Node.Value == "" {
+		textColor = "#9ca3af"
+	}
+	baseline := size
+	if len(layout.Lines) > 0 {
+		baseline = float64(layout.Lines[0].Baseline)
+	}
+	commands = append(commands, Command{Kind: "text", Text: elementText(box.Node), X: originX, Y: originY + baseline, Width: contentWidth, Color: textColor, FontSize: size, FontWeight: fontWeight(box.Node.Style), Clip: textClip})
+	if focused && start == end && e.caretVisible {
+		caret := e.inputCaret(box)
+		commands = append(commands, Command{Kind: "rect", X: caret.X, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: "#007aff", Radius: 1, Clip: textClip})
+	}
+	return commands
+}
+
 func intersectClip(parent *ClipRect, clip ClipRect) *ClipRect {
 	if parent == nil {
 		return &clip
@@ -433,7 +541,9 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 			}
 		}
 	}
-	if isText(box.Node) {
+	if box.Node.Type == "textarea" {
+		commands = append(commands, e.textareaCommands(box, focusedID, parentClip)...)
+	} else if isText(box.Node) {
 		edge := edgesOf(style)
 		size := fontSize(style)
 		textColor := style.Color
@@ -500,7 +610,7 @@ func (e *Engine) Render(roots []*Node, focusedID int) Frame {
 	}
 	var caret *Caret
 	if focusedID != 0 {
-		if box := findBox(boxes, focusedID); box != nil && box.Node.Type == "input" {
+		if box := findBox(boxes, focusedID); box != nil && isInputNode(box.Node) {
 			value := e.inputCaret(box)
 			caret = &value
 		}

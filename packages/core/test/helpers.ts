@@ -33,7 +33,7 @@ export function text(value: string): HostNode {
 export function nativeText(frame: NativeFrameInput | undefined): string[] {
   const result: string[] = []
   const visit = (node: NativeNode) => {
-    if (node.type === 'input') result.push(node.value || node.placeholder)
+    if (node.type === 'input' || node.type === 'textarea') result.push(node.value || node.placeholder)
     else if (node.type === 'text' || node.type === 'button') result.push(node.text)
     node.children.forEach(visit)
   }
@@ -57,9 +57,25 @@ export function findNativeNode(frame: NativeFrameInput | undefined, id: number):
   return undefined
 }
 
+export function findNativeType(frame: NativeFrameInput | undefined, type: string): NativeNode | undefined {
+  const visit = (node: NativeNode): NativeNode | undefined => {
+    if (node.type === type) return node
+    for (const child of node.children) {
+      const found = visit(child)
+      if (found) return found
+    }
+    return undefined
+  }
+  for (const root of frame?.roots ?? []) {
+    const found = visit(root)
+    if (found) return found
+  }
+  return undefined
+}
+
 export function findNativeText(frame: NativeFrameInput | undefined, value: string): NativeNode | undefined {
   const visit = (node: NativeNode): NativeNode | undefined => {
-    if (node.type === 'input' && (node.value || node.placeholder) === value) return node
+    if ((node.type === 'input' || node.type === 'textarea') && (node.value || node.placeholder) === value) return node
     if ((node.type === 'text' || node.type === 'button') && node.text === value) return node
     for (const child of node.children) {
       const found = visit(child)

@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/dop251/goja"
+	"github.com/r1cardohj/vuedraw/internal/text"
 	"github.com/r1cardohj/vuedraw/internal/ui"
 )
 
@@ -15,6 +16,10 @@ type nativeMeasurer struct {
 
 func (m nativeMeasurer) Measure(text string, fontSize float64, weight any) ui.Size {
 	return ui.Size(m.renderer.measureSize(text, fontSize, weight))
+}
+
+func (m nativeMeasurer) Layout(content string, width float64, fontSize float64, weight any) *text.Layout {
+	return m.renderer.nativeLayout(content, width, fontSize, weight)
 }
 
 type nativeLayoutEvent struct {

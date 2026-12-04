@@ -1,0 +1,312 @@
+import { defineComponent, h, ref, watch } from '@vue/runtime-core'
+import type { HostKeyEvent, HostPointerEvent, LayoutEvent } from '@vuedraw/renderer-interface'
+import { nextCharacterOffset, previousCharacterOffset, wordRange } from './editing'
+
+interface TextareaBridge {
+  textareaNavigate?: (
+    value: string, cursor: number, action: string, goalX: number,
+    width: number, fontSize: number, fontWeight: number,
+  ) => string
+}
+
+interface Navigation {
+  cursor: number
+  goalX: number
+}
+
+// Without the native bridge, goalX counts UTF-16 columns instead of DIPs.
+function fallbackNavigate(value: string, cursor: number, action: string, goalX: number): Navigation {
+  const lines = value.split('\n')
+  const before = value.slice(0, cursor)
+  const line = (before.match(/\n/g) ?? []).length
+  const start = before.lastIndexOf('\n') + 1
+  const col = cursor - start
+  const lineStart = (index: number): number => {
+    let offset = 0
+    for (let i = 0; i < index; i += 1) offset += lines[i]!.length + 1
+    return offset
+  }
+  switch (action) {
+    case 'up':
+    case 'down': {
+      const target = Math.max(0, Math.min(lines.length - 1, line + (action === 'up' ? -1 : 1)))
+      const goal = goalX >= 0 ? goalX : col
+      return { cursor: lineStart(target) + Math.min(goal, lines[target]!.length), goalX: goal }
+    }
+    case 'lineStart':
+      return { cursor: start, goalX: -1 }
+    case 'lineEnd':
+      return { cursor: start + lines[line]!.length, goalX: -1 }
+    case 'docStart':
+      return { cursor: 0, goalX: -1 }
+    case 'docEnd':
+      return { cursor: value.length, goalX: -1 }
+  }
+  return { cursor, goalX: -1 }
+}
+
+export const TextArea = defineComponent({
+  name: 'TextArea',
+  inheritAttrs: false,
+  props: {
+    modelValue: { type: String, default: '' },
+    placeholder: { type: String, default: '' },
+  },
+  emits: ['update:modelValue', 'input'],
+  setup(props, { attrs, emit }) {
+    interface HistorySnapshot {
+      value: string
+      cursor: number
+      selectionAnchor: number | null
+    }
+
+    const value = ref(props.modelValue)
+    const cursor = ref(value.value.length)
+    const selectionAnchor = ref<number | null>(null)
+    const goalX = ref(-1)
+    const contentWidth = ref(0)
+    const undoStack: HistorySnapshot[] = []
+    const redoStack: HistorySnapshot[] = []
+    let coalesceTyping = false
+    let lastEdit = 0
+
+    watch(() => props.modelValue, (nextValue) => {
+      if (nextValue === value.value) return
+      value.value = nextValue
+      cursor.value = nextValue.length
+      selectionAnchor.value = null
+      goalX.value = -1
+      undoStack.length = 0
+      redoStack.length = 0
+      coalesceTyping = false
+    })
+
+    function styleNumber(name: string, fallback: number): number {
+      const style = attrs.style as Record<string, unknown> | undefined
+      const raw = style?.[name]
+      return typeof raw === 'number' ? raw : fallback
+    }
+
+    function layout(event: LayoutEvent): void {
+      const left = styleNumber('paddingLeft', styleNumber('padding', 0))
+      const right = styleNumber('paddingRight', styleNumber('padding', 0))
+      contentWidth.value = Math.max(0, event.width - left - right)
+    }
+
+    function navigate(action: string): Navigation {
+      const native = (globalThis as { __vuedrawNative?: TextareaBridge }).__vuedrawNative
+      if (typeof native?.textareaNavigate === 'function' && contentWidth.value > 0) {
+        return JSON.parse(native.textareaNavigate(
+          value.value, cursor.value, action, goalX.value,
+          contentWidth.value, styleNumber('fontSize', 16), styleNumber('fontWeight', 400),
+        )) as Navigation
+      }
+      return fallbackNavigate(value.value, cursor.value, action, goalX.value)
+    }
+
+    function selectionStart(): number {
+      return selectionAnchor.value === null ? cursor.value : Math.min(selectionAnchor.value, cursor.value)
+    }
+
+    function selectionEnd(): number {
+      return selectionAnchor.value === null ? cursor.value : Math.max(selectionAnchor.value, cursor.value)
+    }
+
+    function snapshot(): HistorySnapshot {
+      return { value: value.value, cursor: cursor.value, selectionAnchor: selectionAnchor.value }
+    }
+
+    function recordHistory(coalesce: boolean): void {
+      const now = Date.now()
+      if (coalesce && coalesceTyping && now - lastEdit < 1000 && undoStack.length > 0) {
+        lastEdit = now
+        return
+      }
+      undoStack.push(snapshot())
+      if (undoStack.length > 200) undoStack.shift()
+      redoStack.length = 0
+      coalesceTyping = coalesce
+      lastEdit = now
+    }
+
+    function publish(snapshot: HistorySnapshot): void {
+      value.value = snapshot.value
+      cursor.value = snapshot.cursor
+      selectionAnchor.value = snapshot.selectionAnchor
+      emit('update:modelValue', snapshot.value)
+      emit('input', snapshot.value)
+    }
+
+    function update(nextValue: string, nextCursor: number, coalesce = false): void {
+      recordHistory(coalesce)
+      goalX.value = -1
+      publish({ value: nextValue, cursor: nextCursor, selectionAnchor: null })
+    }
+
+    function undo(): void {
+      const previous = undoStack.pop()
+      if (!previous) return
+      redoStack.push(snapshot())
+      coalesceTyping = false
+      goalX.value = -1
+      publish(previous)
+    }
+
+    function redo(): void {
+      const next = redoStack.pop()
+      if (!next) return
+      undoStack.push(snapshot())
+      coalesceTyping = false
+      goalX.value = -1
+      publish(next)
+    }
+
+    function removeSelection(): boolean {
+      const start = selectionStart()
+      const end = selectionEnd()
+      if (start === end) return false
+      update(value.value.slice(0, start) + value.value.slice(end), start)
+      return true
+    }
+
+    function moveCursor(nextCursor: number, extendSelection: boolean): void {
+      coalesceTyping = false
+      if (extendSelection && selectionAnchor.value === null) selectionAnchor.value = cursor.value
+      if (!extendSelection) selectionAnchor.value = null
+      cursor.value = nextCursor
+    }
+
+    function insertText(text: string): void {
+      if (/[\u0000-\u0009\u000b-\u001f\u007f]/.test(text)) return
+      const start = selectionStart()
+      const end = selectionEnd()
+      const typing = start === end && text !== '\n' && Array.from(text).length === 1
+      update(value.value.slice(0, start) + text + value.value.slice(end), start + text.length, typing)
+    }
+
+    let pointerDragging = false
+    let pointerDragUnit = 1
+    let pointerDragStart: [number, number] = [0, 0]
+
+    function pointerDown(event: HostPointerEvent): void {
+      if (event.textOffset === undefined) return
+      coalesceTyping = false
+      goalX.value = -1
+      pointerDragging = true
+      pointerDragUnit = Math.min(event.clickCount ?? 1, 3)
+      if (pointerDragUnit === 1) {
+        selectionAnchor.value = event.textOffset
+        cursor.value = event.textOffset
+      } else if (pointerDragUnit === 2) {
+        const [start, end] = wordRange(value.value, event.textOffset)
+        selectionAnchor.value = start
+        cursor.value = end
+      } else {
+        selectionAnchor.value = 0
+        cursor.value = value.value.length
+      }
+      pointerDragStart = [selectionAnchor.value, cursor.value]
+    }
+
+    function pointerMove(event: HostPointerEvent): void {
+      if (!pointerDragging || event.textOffset === undefined) return
+      if (pointerDragUnit === 1) {
+        cursor.value = event.textOffset
+      } else if (pointerDragUnit === 2) {
+        const [start, end] = wordRange(value.value, event.textOffset)
+        if (event.textOffset < pointerDragStart[0]) {
+          selectionAnchor.value = pointerDragStart[1]
+          cursor.value = start
+        } else {
+          selectionAnchor.value = pointerDragStart[0]
+          cursor.value = Math.max(end, pointerDragStart[1])
+        }
+      }
+    }
+
+    function pointerUp(): void {
+      pointerDragging = false
+    }
+
+    function keyDown(event: HostKeyEvent): void {
+      const offset = cursor.value
+      if (event.ctrlKey || event.metaKey) {
+        switch (event.key.toLowerCase()) {
+          case 'a':
+            coalesceTyping = false
+            goalX.value = -1
+            selectionAnchor.value = 0
+            cursor.value = value.value.length
+            return
+          case 'z':
+            if (event.shiftKey) redo()
+            else undo()
+            return
+          case 'y':
+            redo()
+            return
+        }
+      }
+      switch (event.key) {
+        case 'Backspace': {
+          if (removeSelection()) return
+          if (offset === 0) return
+          const start = previousCharacterOffset(value.value, offset)
+          update(value.value.slice(0, start) + value.value.slice(offset), start)
+          return
+        }
+        case 'Delete': {
+          if (removeSelection()) return
+          if (offset >= value.value.length) return
+          const end = nextCharacterOffset(value.value, offset)
+          update(value.value.slice(0, offset) + value.value.slice(end), offset)
+          return
+        }
+        case 'ArrowLeft':
+          goalX.value = -1
+          if (!event.shiftKey && selectionStart() !== selectionEnd()) moveCursor(selectionStart(), false)
+          else moveCursor(previousCharacterOffset(value.value, offset), event.shiftKey)
+          return
+        case 'ArrowRight':
+          goalX.value = -1
+          if (!event.shiftKey && selectionStart() !== selectionEnd()) moveCursor(selectionEnd(), false)
+          else moveCursor(nextCharacterOffset(value.value, offset), event.shiftKey)
+          return
+        case 'ArrowUp':
+        case 'ArrowDown': {
+          const result = navigate(event.key === 'ArrowUp' ? 'up' : 'down')
+          goalX.value = result.goalX
+          moveCursor(result.cursor, event.shiftKey)
+          return
+        }
+        case 'Home': {
+          goalX.value = -1
+          moveCursor(navigate(event.ctrlKey || event.metaKey ? 'docStart' : 'lineStart').cursor, event.shiftKey)
+          return
+        }
+        case 'End': {
+          goalX.value = -1
+          moveCursor(navigate(event.ctrlKey || event.metaKey ? 'docEnd' : 'lineEnd').cursor, event.shiftKey)
+          return
+        }
+        case 'Enter':
+          insertText('\n')
+      }
+    }
+
+    return () => h('textarea', {
+      ...attrs,
+      value: value.value,
+      placeholder: props.placeholder,
+      cursor: cursor.value,
+      selectionStart: selectionStart(),
+      selectionEnd: selectionEnd(),
+      onTextinput: insertText,
+      onKeydown: [attrs.onKeydown, keyDown],
+      onPointerdown: [attrs.onPointerdown, pointerDown],
+      onPointermove: [attrs.onPointermove, pointerMove],
+      onPointerup: [attrs.onPointerup, pointerUp],
+      onLayout: [attrs.onLayout, layout],
+    })
+  },
+})

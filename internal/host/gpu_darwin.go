@@ -588,7 +588,11 @@ func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi
 
 func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange, command renderCommand) ([]gpuVertex, []drawRange) {
 	r := gpu.renderer
-	layout := r.native.Layout(text.Params{Text: command.Text, Style: textStyle(command.FontSize, command.FontWeight), KeepSpaces: true})
+	params := text.Params{Text: command.Text, Style: textStyle(command.FontSize, command.FontWeight), KeepSpaces: true}
+	if command.Width > 0 {
+		params.Width = float32(command.Width)
+	}
+	layout := r.native.Layout(params)
 	if len(layout.Lines) == 0 {
 		return vertices, ranges
 	}

@@ -34,7 +34,7 @@ function pointerHandlerName(type: HostPointerEvent['type']): string {
 export function findFocusable(element: HostElement | null): HostElement | null {
   let current = element
   while (current) {
-    if (current.type === 'input') return current
+    if (current.type === 'input' || current.type === 'textarea') return current
     current = current.parent
   }
   return null

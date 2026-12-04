@@ -1,6 +1,7 @@
 package host
 
 import (
+	"encoding/json"
 	"image"
 	"image/color"
 	"math"
@@ -55,6 +56,97 @@ u := 0
 	return units
 }
 
+func (r *renderer) nativeLayout(content string, width float64, fontSize float64, weight any) *text.Layout {
+	if r.native == nil {
+		return &text.Layout{}
+	}
+	return r.native.Layout(text.Params{Text: content, Style: textStyle(fontSize, weight), Width: float32(width), KeepSpaces: true})
+}
+
+type textareaNavigation struct {
+	Cursor int     `json:"cursor"`
+	GoalX  float64 `json:"goalX"`
+}
+
+func (r *renderer) textareaNavigate(value string, cursor int, action string, goalX float64, width float64, fontSize float64, weight any) string {
+	result := textareaNavigation{Cursor: cursor, GoalX: -1}
+	layout := r.nativeLayout(value, width, fontSize, weight)
+	ri := utf16ToRuneIndex(value, cursor)
+	switch action {
+	case "up", "down":
+		if len(layout.Lines) == 0 {
+			break
+		}
+		li := layout.LineAt(ri)
+		x, _, _ := layout.Caret(ri)
+		if goalX >= 0 {
+			x = float32(goalX)
+		} else {
+			goalX = float64(x)
+		}
+		result.GoalX = goalX
+		target := li - 1
+		if action == "down" {
+			target = li + 1
+		}
+		if target < 0 || target >= len(layout.Lines) {
+			break
+		}
+		line := &layout.Lines[target]
+		result.Cursor = runeToUTF16Index(value, layout.IndexAt(x, line.Y+line.Height/2))
+	case "lineStart", "lineEnd":
+		if len(layout.Lines) > 0 {
+			line := &layout.Lines[layout.LineAt(ri)]
+			index := line.Start
+			if action == "lineEnd" {
+				index = line.End
+			}
+			result.Cursor = runeToUTF16Index(value, index)
+		}
+	case "docStart":
+		result.Cursor = 0
+	case "docEnd":
+		result.Cursor = runeToUTF16Index(value, len([]rune(value)))
+	}
+	encoded, _ := json.Marshal(result)
+	return string(encoded)
+}
+
+func utf16ToRuneIndex(value string, units int) int {
+	if units <= 0 {
+		return 0
+	}
+	u, ri := 0, 0
+	for _, char := range value {
+		if u >= units {
+			return ri
+		}
+		if char > 0xffff {
+			u += 2
+		} else {
+			u++
+		}
+		ri++
+	}
+	return ri
+}
+
+func runeToUTF16Index(value string, runeIndex int) int {
+	u, ri := 0, 0
+	for _, char := range value {
+		if ri >= runeIndex {
+			break
+		}
+		if char > 0xffff {
+			u += 2
+		} else {
+			u++
+		}
+		ri++
+	}
+	return u
+}
+
 func (r *renderer) measureSizeNative(content string, fontSize float64, weight any) size {
 	layout := r.native.Layout(text.Params{Text: content, Style: textStyle(fontSize, weight), KeepSpaces: true})
 	height := float64(layout.Height)
@@ -65,7 +157,11 @@ func (r *renderer) measureSizeNative(content string, fontSize float64, weight an
 }
 
 func (r *renderer) drawTextNative(target *image.RGBA, command renderCommand) {
-	layout := r.native.Layout(text.Params{Text: command.Text, Style: textStyle(command.FontSize, command.FontWeight), KeepSpaces: true})
+	params := text.Params{Text: command.Text, Style: textStyle(command.FontSize, command.FontWeight), KeepSpaces: true}
+	if command.Width > 0 {
+		params.Width = float32(command.Width)
+	}
+	layout := r.native.Layout(params)
 	if len(layout.Lines) == 0 {
 		return
 	}

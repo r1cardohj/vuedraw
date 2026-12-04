@@ -4,10 +4,10 @@ import (
 	"github.com/r1cardohj/vuedraw/internal/text"
 )
 
-func (e *Engine) InputPointerOffset(box *Box, eventType string, x float64) (int, bool) {
+func (e *Engine) InputPointerOffset(box *Box, eventType string, x, y float64) (int, bool) {
 	if eventType == "pointerdown" {
 		e.inputPointerCapture = 0
-		if box == nil || box.Node.Type != "input" {
+		if box == nil || !isInputNode(box.Node) {
 			return 0, false
 		}
 		e.inputPointerCapture = box.Node.ID
@@ -17,7 +17,7 @@ func (e *Engine) InputPointerOffset(box *Box, eventType string, x float64) (int,
 		}
 		box = e.FindBox(e.inputPointerCapture)
 	}
-	if box == nil || box.Node.Type != "input" {
+	if box == nil || !isInputNode(box.Node) {
 		e.inputPointerCapture = 0
 		return 0, false
 	}
@@ -26,6 +26,11 @@ func (e *Engine) InputPointerOffset(box *Box, eventType string, x float64) (int,
 	}
 
 	edge := edgesOf(box.Node.Style)
+	if box.Node.Type == "textarea" {
+		layout := e.textareaLayout(box)
+		runeIndex := layout.IndexAt(float32(x-box.X-edge.left), float32(y-box.Y-edge.top))
+		return runeToUTF16Index(box.Node.Value, runeIndex), true
+	}
 	display := e.inputDisplay(box)
 	target := x - box.X - edge.left + display.offset
 	if target <= 0 {

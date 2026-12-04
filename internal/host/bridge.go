@@ -281,6 +281,19 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	}); err != nil {
 		return err
 	}
+	if err := native.Set("textareaNavigate", func(call goja.FunctionCall) goja.Value {
+		return runtime.ToValue(app.renderer.textareaNavigate(
+			call.Argument(0).String(),
+			int(call.Argument(1).ToInteger()),
+			call.Argument(2).String(),
+			call.Argument(3).ToFloat(),
+			call.Argument(4).ToFloat(),
+			call.Argument(5).ToFloat(),
+			call.Argument(6).Export(),
+		))
+	}); err != nil {
+		return err
+	}
 	if err := native.Set("render", func(call goja.FunctionCall) goja.Value {
 		var frame renderFrame
 		if err := json.Unmarshal([]byte(call.Argument(0).String()), &frame); err != nil {
