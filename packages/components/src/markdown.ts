@@ -1,5 +1,5 @@
 import { defineComponent, h, ref, watch, type PropType, type VNode } from '@vue/runtime-core'
-import { invoke } from '@vuedraw/native'
+import { getOperatingSystemInfo, invoke } from '@vuedraw/native'
 import { CheckBox } from './checkbox'
 import { highlightSpans } from './highlight'
 
@@ -110,9 +110,17 @@ function listItemPrefix(node: MdNode, index: number, ordered: boolean, start: nu
   return ordered ? `${start + index}. ` : '• '
 }
 
-// 16px Segoe UI ink centers ~3px below the line box center (internal
-// leading above the caps); canceling paddings move ink, not the box.
-const taskTextLift = 3
+// 16px Segoe UI ink centers ~3px below the line box center, SF Pro ~1.5
+// (internal leading above the caps); canceling paddings move ink, not the box.
+const taskTextLift = ref(3)
+let liftLoaded: Promise<void> | undefined
+function loadTaskTextLift(): void {
+  liftLoaded ??= getOperatingSystemInfo()
+    .then((info) => {
+      if (info.platform === 'darwin') taskTextLift.value = 1.5
+    })
+    .catch(() => {})
+}
 
 const CodeBlock = defineComponent({
   name: 'MdCodeBlock',
@@ -201,7 +209,7 @@ function renderBlock(node: MdNode, key: number | string): VNode {
         if (checkbox) {
           return h('view', { key: index, style: { flexDirection: 'row', gap: 8, alignItems: 'center', width: '100%' } }, [
             h(CheckBox, { checked: !!checkbox.checked, disabled: true }),
-            h('text', { style: { wrap: true, flexGrow: 1, paddingTop: -taskTextLift, paddingBottom: taskTextLift }, spans: spansProp(inline.spans) }, inline.text),
+            h('text', { style: { wrap: true, flexGrow: 1, paddingTop: -taskTextLift.value, paddingBottom: taskTextLift.value }, spans: spansProp(inline.spans) }, inline.text),
           ])
         }
         const prefix = listItemPrefix(item, index, !!node.ordered, node.start ?? 1)
@@ -251,6 +259,7 @@ export const Markdown = defineComponent({
     source: { type: String, default: '' },
   },
   setup(props) {
+    loadTaskTextLift()
     const blocks = ref<MdNode[]>([])
     let sequence = 0
     let pending = false
