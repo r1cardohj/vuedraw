@@ -1,6 +1,6 @@
 <template>
   <View class="container">
-    <Text class="title">VueDraw Markdown</Text>
+    <!--<Text class="title">VueDraw Markdown</Text>-->
     <View class="panes">
       <ScrollView class="pane editor-pane">
         <TextArea v-model="draft" class="editor" placeholder="Write markdown…" />
@@ -33,6 +33,7 @@ const draft = ref('# Hello Markdown\n\nType on the left, see the preview on the 
   flex-direction: row;
   gap: 12;
   flex-grow: 1;
+  width: 100%;
 }
 .pane {
   width: 50%;
