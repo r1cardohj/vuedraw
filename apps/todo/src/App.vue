@@ -14,9 +14,7 @@
     <VirtualList class="list" :items="todos" :item-height="68" :item-key="todoKey">
       <template #default="{ item: todo }">
         <View class="todo-row">
-          <Button class="toggle" @click="todo.done = !todo.done">
-            {{ todo.done ? '[x]' : '[ ]' }}
-          </Button>
+          <CheckBox v-model:checked="todo.done" />
           <Text :class="todo.done ? 'todo-text done' : 'todo-text'">{{ todo.text }}</Text>
           <Button class="delete" @click="removeTodo(todo.id)">Delete</Button>
         </View>
@@ -122,13 +120,6 @@ function removeTodo(id: number): void {
   flex-direction: row;
   align-items: center;
   gap: 8px;
-}
-
-.toggle {
-  width: 68px;
-  background-color: #e5e7eb;
-  color: #111827;
-  flex-shrink: 0;
 }
 
 .todo-text {
