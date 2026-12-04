@@ -1,6 +1,7 @@
 package host
 
 import (
+	"encoding/json"
 	"runtime"
 	"strconv"
 	"strings"
@@ -95,5 +96,45 @@ func TestNativeInvokeRejectsUnknownMethod(t *testing.T) {
 	}
 	if got := app.js.Get("nativeResult").String(); got != "" {
 		t.Fatalf("unexpected native result: %q", got)
+	}
+}
+
+const markdownFeatureTestSource = `
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
+};
+`
+
+func TestMarkdownParseFeature(t *testing.T) {
+	app, err := newApplicationConfigured("app.js", markdownFeatureTestSource, Config{NativeFeatures: []string{"markdown"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := app.executeNativeMethod("markdown.parse", `{"source":"# hi"}`)
+	if err != nil {
+		t.Fatalf("markdown.parse: %v", err)
+	}
+	var root struct {
+		Kind     string `json:"kind"`
+		Children []struct {
+			Kind  string `json:"kind"`
+			Level int    `json:"level"`
+		} `json:"children"`
+	}
+	if err := json.Unmarshal([]byte(result), &root); err != nil {
+		t.Fatal(err)
+	}
+	if root.Kind != "document" || len(root.Children) == 0 || root.Children[0].Kind != "heading" || root.Children[0].Level != 1 {
+		t.Fatalf("parse result = %+v", root)
+	}
+	if _, err := app.executeNativeMethod("markdown.parse", "not json"); err == nil {
+		t.Fatal("invalid payload accepted")
+	}
+	gated, err := newApplicationConfigured("app.js", markdownFeatureTestSource, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gated.executeNativeMethod("markdown.parse", `{"source":"# hi"}`); err == nil {
+		t.Fatal("markdown.parse available without the markdown feature")
 	}
 }

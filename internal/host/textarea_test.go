@@ -8,7 +8,7 @@ import (
 func navigate(t *testing.T, renderer *renderer, value string, cursor int, action string, goalX float64, width float64) textareaNavigation {
 	t.Helper()
 	var result textareaNavigation
-	if err := json.Unmarshal([]byte(renderer.textareaNavigate(value, cursor, action, goalX, width, 16, 400)), &result); err != nil {
+	if err := json.Unmarshal([]byte(renderer.textareaNavigate(value, cursor, action, goalX, width, 16, 400, 0)), &result); err != nil {
 		t.Fatal(err)
 	}
 	return result
@@ -92,7 +92,7 @@ func TestTextareaNavigateWrappedLines(t *testing.T) {
 		t.Skip("no native text engine available")
 	}
 	value := "aaaa bbbb cccc dddd eeee ffff"
-	layout := renderer.nativeLayout(value, 80, 16, 400, "")
+	layout := renderer.nativeLayout(value, 80, 16, 400, "", 0)
 	if len(layout.Lines) < 2 {
 		t.Fatalf("lines = %d, want >= 2 at width 80", len(layout.Lines))
 	}
@@ -113,7 +113,7 @@ func TestTextareaSelectionRectsMultiline(t *testing.T) {
 	if renderer.native == nil {
 		t.Skip("no native text engine available")
 	}
-	layout := renderer.nativeLayout("hello\nworld", 200, 16, 400, "")
+	layout := renderer.nativeLayout("hello\nworld", 200, 16, 400, "", 0)
 	rects := layout.Selection(2, 8)
 	if len(rects) < 2 {
 		t.Fatalf("selection rects = %d, want >= 2", len(rects))

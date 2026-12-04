@@ -1,7 +1,6 @@
-package main
+package markdown
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -128,28 +127,6 @@ func TestParseConstructs(t *testing.T) {
 	}
 }
 
-func TestParseCommandRoundTrip(t *testing.T) {
-	payload, err := json.Marshal(parseRequest{Source: "# hi"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := parseCommand(string(payload))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var root Node
-	if err := json.Unmarshal([]byte(result), &root); err != nil {
-		t.Fatal(err)
-	}
-	heading, ok := findNode(root, "heading")
-	if !ok || heading.Level != 1 {
-		t.Fatalf("heading = %+v, ok = %v", heading, ok)
-	}
-	if _, err := parseCommand("not json"); err == nil {
-		t.Fatal("invalid payload accepted")
-	}
-}
-
 func largeDocument() string {
 	chunk := sampleDoc + "\n" + strings.Repeat("More prose with **emphasis** and `code`.\n\n", 20)
 	target := 100 * 1024
@@ -167,33 +144,10 @@ func BenchmarkParseSmall(b *testing.B) {
 	}
 }
 
-func BenchmarkParseCommandSmall(b *testing.B) {
-	payload, _ := json.Marshal(parseRequest{Source: sampleDoc})
-	request := string(payload)
-	b.SetBytes(int64(len(sampleDoc)))
-	for b.Loop() {
-		if _, err := parseCommand(request); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
 func BenchmarkParseLarge(b *testing.B) {
 	doc := largeDocument()
 	b.SetBytes(int64(len(doc)))
 	for b.Loop() {
 		Parse(doc)
-	}
-}
-
-func BenchmarkParseCommandLarge(b *testing.B) {
-	doc := largeDocument()
-	payload, _ := json.Marshal(parseRequest{Source: doc})
-	request := string(payload)
-	b.SetBytes(int64(len(doc)))
-	for b.Loop() {
-		if _, err := parseCommand(request); err != nil {
-			b.Fatal(err)
-		}
 	}
 }

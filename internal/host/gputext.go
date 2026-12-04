@@ -6,14 +6,24 @@ import (
 	"github.com/r1cardohj/vuedraw/internal/text"
 )
 
-func nativeGlyphKey(command renderCommand, g text.Glyph, scale float64, subX int) glyphKey {
+func nativeGlyphKey(command renderCommand, g text.Glyph, scale float64, subX int, shade text.Shade) glyphKey {
 	return glyphKey{
-		size:       int(math.Round(command.FontSize * 64 * scale)),
-		nativeFont: g.Font,
-		nativeID:   g.ID,
-		nativeSubX: subX,
-		nativeLCD:  command.Opaque,
+		size:        int(math.Round(command.FontSize * 64 * scale)),
+		nativeFont:  g.Font,
+		nativeID:    g.ID,
+		nativeSubX:  subX,
+		nativeLCD:   command.Opaque,
+		nativeShade: shade,
 	}
+}
+
+// spanColor returns the color override of the span holding g's cluster,
+// or "" when the text's own color stands.
+func spanColor(spans []text.Span, g text.Glyph) string {
+	if sp := text.SpanOf(spans, g.Cluster); sp != nil {
+		return sp.Color
+	}
+	return ""
 }
 
 // glyphBackground picks the color a glyph lands on: the selection blend

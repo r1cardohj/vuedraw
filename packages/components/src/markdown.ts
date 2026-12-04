@@ -1,5 +1,7 @@
-import { defineComponent, h, type PropType, type VNode } from '@vue/runtime-core'
-import { CheckBox } from '@vuedraw/components'
+import { defineComponent, h, ref, watch, type PropType, type VNode } from '@vue/runtime-core'
+import { invoke } from '@vuedraw/native'
+import { CheckBox } from './checkbox'
+import { highlightSpans } from './highlight'
 
 export interface MdNode {
   kind: string
@@ -32,6 +34,7 @@ export interface InlineSpan {
   family?: string
   weight?: number
   italic?: boolean
+  color?: string
 }
 
 interface InlineStyle {
@@ -54,6 +57,12 @@ function walkInline(node: MdNode, out: { text: string; spans: InlineSpan[] }, st
     return
   }
   if (node.kind === 'taskCheckBox') return
+  if (node.kind === 'link' || node.kind === 'autoLink') {
+    if (node.kind === 'autoLink') out.text += node.url ?? ''
+    for (const child of node.children ?? []) walkInline(child, out, style)
+    out.spans.push({ end: Array.from(out.text).length, color: '#0969da' })
+    return
+  }
   const next: InlineStyle = { ...style }
   if (node.kind === 'emphasis') {
     if ((node.level ?? 1) >= 2) next.weight = 700
@@ -94,6 +103,45 @@ function listItemPrefix(node: MdNode, index: number, ordered: boolean, start: nu
 // leading above the caps); canceling paddings move ink, not the box.
 const taskTextLift = 3
 
+const CodeBlock = defineComponent({
+  name: 'MdCodeBlock',
+  props: {
+    node: { type: Object as PropType<MdNode>, required: true },
+  },
+  setup(props) {
+    const copied = ref(false)
+    let timer = 0
+    function copy(): void {
+      invoke('clipboard.write', { text: props.node.text ?? '' }).then(() => {
+        copied.value = true
+        const start = Date.now()
+        cancelAnimationFrame(timer)
+        const tick = (): void => {
+          if (Date.now() - start < 2000) timer = requestAnimationFrame(tick)
+          else copied.value = false
+        }
+        timer = requestAnimationFrame(tick)
+      }).catch(() => {})
+    }
+    return () => {
+      const code = props.node.text ?? ''
+      const language = props.node.language ?? ''
+      const label = { fontSize: 12, color: '#57606a' }
+      return h('view', { style: { width: '100%', backgroundColor: '#d0d7de', borderRadius: 6, padding: 1 } }, [
+        h('view', { style: { width: '100%', backgroundColor: '#f6f8fa', borderRadius: 5 } }, [
+          h('view', { style: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 4, paddingLeft: 12, paddingRight: 12, width: '100%' } }, [
+            h('text', { style: { ...label, flexGrow: 1 } }, language),
+            h('button', { style: { ...label, lineHeight: 1.6, padding: 0, paddingTop: 1, paddingBottom: 1, paddingLeft: 6, paddingRight: 6, borderRadius: 6, backgroundColor: '#f6f8fa' }, onClick: copy }, `⧉ ${copied.value ? 'Copied!' : 'Copy'}`),
+          ]),
+          h('view', { style: { padding: 12, paddingTop: 0, paddingBottom: 8 } }, [
+            h('text', { style: { fontSize: 13, color: '#24292f', wrap: true, width: '100%' }, spans: spansProp(highlightSpans(code, language)) }, code),
+          ]),
+        ]),
+      ])
+    }
+  },
+})
+
 function renderBlock(node: MdNode, key: number | string): VNode {
   const children = (node.children ?? []).map((child, index) => renderBlock(child, index))
   switch (node.kind) {
@@ -110,10 +158,7 @@ function renderBlock(node: MdNode, key: number | string): VNode {
       return h('text', { key, style: { wrap: true, width: '100%' }, spans: spansProp(inline.spans) }, inline.text)
     }
     case 'codeBlock':
-      return h('view', {
-        key,
-        style: { width: '100%', backgroundColor: '#f3f4f6', borderRadius: 4, padding: 8 },
-      }, [h('text', { style: { fontSize: 14 } }, node.text ?? '')])
+      return h(CodeBlock, { key, node })
     case 'blockquote':
       return h('view', { key, style: { flexDirection: 'row', gap: 8 } }, [
         h('view', { style: { width: 3, backgroundColor: '#d1d5db', flexShrink: 0 } }),
@@ -150,12 +195,43 @@ function renderBlock(node: MdNode, key: number | string): VNode {
   }
 }
 
-export const MdBlock = defineComponent({
-  name: 'MdBlock',
+export const Markdown = defineComponent({
+  name: 'Markdown',
   props: {
-    node: { type: Object as PropType<MdNode>, required: true },
+    source: { type: String, default: '' },
   },
   setup(props) {
-    return () => renderBlock(props.node, props.node.kind)
+    const blocks = ref<MdNode[]>([])
+    let sequence = 0
+    let pending = false
+    let lastEdit = 0
+    function runParse(): void {
+      const id = ++sequence
+      invoke<MdNode>('markdown.parse', { source: props.source }).then((root) => {
+        if (id === sequence) blocks.value = root.children ?? []
+      }).catch((reason: unknown) => {
+        console.warn('markdown.parse failed:', reason)
+      })
+    }
+    function tick(): void {
+      if (Date.now() - lastEdit < 100) {
+        requestAnimationFrame(tick)
+        return
+      }
+      pending = false
+      runParse()
+    }
+    watch(() => props.source, () => {
+      lastEdit = Date.now()
+      if (pending) return
+      pending = true
+      try {
+        requestAnimationFrame(tick)
+      } catch {
+        pending = false
+        runParse()
+      }
+    }, { immediate: true })
+    return () => h('view', { style: { gap: 12 } }, blocks.value.map((block, index) => renderBlock(block, index)))
   },
 })

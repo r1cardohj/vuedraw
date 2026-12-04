@@ -9,7 +9,7 @@ import (
 
 func TestAppCommandResolvesWithoutFeatureGate(t *testing.T) {
 	commands := native.NewRegistry()
-	commands.MustRegister("markdown.parse", native.StringHandler(func(string) (string, error) {
+	commands.MustRegister("demo.parse", native.StringHandler(func(string) (string, error) {
 		return `{"kind":"document"}`, nil
 	}))
 	source := `
@@ -18,7 +18,7 @@ globalThis.fsRejected = "";
 globalThis.__vuedrawDesktop = {
   dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
 };
-globalThis.__vuedrawNative.invoke("markdown.parse", '{"source":"# hi"}')
+globalThis.__vuedrawNative.invoke("demo.parse", '{"source":"# hi"}')
   .then(value => { globalThis.parsedKind = JSON.parse(value).kind; });
 globalThis.__vuedrawNative.invoke("fs.readFile", '{"path":"x"}')
   .catch(reason => { globalThis.fsRejected = String(reason); });

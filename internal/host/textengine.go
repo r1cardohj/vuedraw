@@ -12,17 +12,18 @@ import (
 
 func (r *renderer) initNativeText() {
 	sys := text.New()
-	if probe := sys.Layout(text.Params{Text: "A", Style: textStyle(16, 400)}); probe.Width <= 0 {
+	if probe := sys.Layout(text.Params{Text: "A", Style: textStyle(16, 400, 0)}); probe.Width <= 0 {
 			return
 	}
 	r.native = sys
 }
 
-func textStyle(fontSize float64, weight any) text.Style {
+func textStyle(fontSize float64, weight any, lineHeight float64) text.Style {
 	return text.Style{
-		Family: "system-ui",
-		Size:   float32(fontSize),
-		Weight: int(fontWeightValue(weight)),
+		Family:     "system-ui",
+		Size:       float32(fontSize),
+		Weight:     int(fontWeightValue(weight)),
+		LineHeight: float32(lineHeight),
 	}
 }
 
@@ -50,11 +51,11 @@ u := 0
 	return units
 }
 
-func (r *renderer) nativeLayout(content string, width float64, fontSize float64, weight any, spans string) *text.Layout {
+func (r *renderer) nativeLayout(content string, width float64, fontSize float64, weight any, spans string, lineHeight float64) *text.Layout {
 	if r.native == nil {
 		return &text.Layout{}
 	}
-	return r.native.Layout(text.Params{Text: content, Style: textStyle(fontSize, weight), Width: float32(width), KeepSpaces: true, Spans: spansFromJSON(spans)})
+	return r.native.Layout(text.Params{Text: content, Style: textStyle(fontSize, weight, lineHeight), Width: float32(width), KeepSpaces: true, Spans: spansFromJSON(spans)})
 }
 
 type textareaNavigation struct {
@@ -62,9 +63,9 @@ type textareaNavigation struct {
 	GoalX  float64 `json:"goalX"`
 }
 
-func (r *renderer) textareaNavigate(value string, cursor int, action string, goalX float64, width float64, fontSize float64, weight any) string {
+func (r *renderer) textareaNavigate(value string, cursor int, action string, goalX float64, width float64, fontSize float64, weight any, lineHeight float64) string {
 	result := textareaNavigation{Cursor: cursor, GoalX: -1}
-	layout := r.nativeLayout(value, width, fontSize, weight, "")
+	layout := r.nativeLayout(value, width, fontSize, weight, "", lineHeight)
 	ri := utf16ToRuneIndex(value, cursor)
 	switch action {
 	case "up", "down":
@@ -141,10 +142,10 @@ func runeToUTF16Index(value string, runeIndex int) int {
 	return u
 }
 
-func (r *renderer) measureSizeNative(content string, fontSize float64, weight any) size {
-	layout := r.native.Layout(text.Params{Text: content, Style: textStyle(fontSize, weight), KeepSpaces: true})
+func (r *renderer) measureSizeNative(content string, fontSize float64, weight any, lineHeight float64) size {
+	layout := r.native.Layout(text.Params{Text: content, Style: textStyle(fontSize, weight, lineHeight), KeepSpaces: true})
 	height := float64(layout.Height)
-	if height < fontSize*1.2 {
+	if lineHeight == 0 && height < fontSize*1.2 {
 		height = fontSize * 1.2
 	}
 	return size{Width: float64(layout.Width), Height: height}
@@ -161,7 +162,7 @@ func (r *renderer) drawTextNative(target *image.RGBA, command renderCommand) {
 }
 
 func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand) {
-	params := text.Params{Text: command.Text, Style: textStyle(command.FontSize, command.FontWeight), KeepSpaces: true}
+	params := text.Params{Text: command.Text, Style: textStyle(command.FontSize, command.FontWeight, command.LineHeight), KeepSpaces: true}
 	if command.Width > 0 {
 		params.Width = float32(command.Width)
 	}
@@ -171,7 +172,7 @@ func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand)
 		return
 	}
 	clr := parseColor(command.Color)
-	shade := text.ShadeOf(clr.R, clr.G, clr.B)
+	spans := text.DecodeSpans(params.Spans)
 	bounds := clipBounds(target, command.Clip)
 	tp := r.native.TextParams()
 	offsetY := command.Y - float64(layout.Lines[0].Baseline)
@@ -183,8 +184,12 @@ func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand)
 				continue
 			}
 			pen := command.X + float64(g.X)
-			gi := r.native.Glyph(g.Font, g.ID, 1, float32(pen), shade, command.Opaque, true)
-					if !gi.OK {
+			gclr := clr
+			if s := spanColor(spans, g); s != "" {
+				gclr = parseColor(s)
+			}
+			gi := r.native.Glyph(g.Font, g.ID, 1, float32(pen), text.ShadeOf(gclr.R, gclr.G, gclr.B), command.Opaque, true)
+			if !gi.OK {
 				continue
 			}
 			x := int(math.Floor(pen)) + int(gi.Left)
@@ -193,7 +198,7 @@ func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand)
 			if gi.Thin {
 				boost = 0.5
 			}
-			blitGlyph(target, bounds, r.native.MaskAtlas, r.native.ColorAtlas, gi, x, y, clr, parseColor(glyphBackground(command, g)), tp.Contrast, tp.SubpixelContrast, boost, tp.GammaRatios)
+			blitGlyph(target, bounds, r.native.MaskAtlas, r.native.ColorAtlas, gi, x, y, gclr, parseColor(glyphBackground(command, g)), tp.Contrast, tp.SubpixelContrast, boost, tp.GammaRatios)
 		}
 	}
 }
@@ -204,6 +209,7 @@ type jsonSpan struct {
 	Size   float32 `json:"size"`
 	Weight int     `json:"weight"`
 	Italic bool    `json:"italic"`
+	Color  string  `json:"color"`
 }
 
 // spansFromJSON decodes the renderer's span list into the text engine's
@@ -218,7 +224,7 @@ func spansFromJSON(encoded string) string {
 	}
 	out := make([]text.Span, len(spans))
 	for i, s := range spans {
-		out[i] = text.Span{End: s.End, Family: s.Family, Size: s.Size, Weight: s.Weight, Italic: s.Italic}
+		out[i] = text.Span{End: s.End, Family: s.Family, Size: s.Size, Weight: s.Weight, Italic: s.Italic, Color: s.Color}
 	}
 	return text.EncodeSpans(out)
 }

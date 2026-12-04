@@ -56,7 +56,7 @@ func (e *Engine) InputPointerOffset(box *Box, eventType string, x, y float64) (i
 			}
 			ri++
 		}
-		width := e.measurer.Measure(utf16Prefix(box.Node.Value, units), size, weight).Width
+		width := e.measurer.Measure(utf16Prefix(box.Node.Value, units), size, weight, box.Node.Style.LineHeight).Width
 		if target < (previousWidth+width)/2 {
 			return offset, true
 		}

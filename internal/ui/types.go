@@ -8,8 +8,8 @@ type Size struct {
 }
 
 type Measurer interface {
-	Measure(content string, fontSize float64, weight any) Size
-	Layout(content string, width float64, fontSize float64, weight any, spans string) *text.Layout
+	Measure(content string, fontSize float64, weight any, lineHeight float64) Size
+	Layout(content string, width float64, fontSize float64, weight any, spans string, lineHeight float64) *text.Layout
 }
 
 type Style struct {
@@ -32,7 +32,10 @@ type Style struct {
 	Color           string   `json:"color"`
 	FontSize        float64  `json:"fontSize"`
 	FontWeight      any      `json:"fontWeight"`
-	Wrap            bool     `json:"wrap"`
+	// LineHeight is the line height as a multiple of FontSize; 0 takes the
+	// font's own line spacing.
+	LineHeight float64 `json:"lineHeight"`
+	Wrap       bool    `json:"wrap"`
 }
 
 type Node struct {
@@ -72,6 +75,7 @@ type Command struct {
 	Spans      string    `json:"spans"`
 	FontSize   float64   `json:"fontSize"`
 	FontWeight any       `json:"fontWeight"`
+	LineHeight float64   `json:"lineHeight"`
 	Opaque     bool      `json:"opaque"`
 	Background string    `json:"background"`
 	SelectionBackground string `json:"selectionBackground"`

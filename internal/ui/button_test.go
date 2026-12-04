@@ -94,3 +94,18 @@ func TestButtonStatesPrunedWithNode(t *testing.T) {
 		t.Fatal("removed button retained interaction state")
 	}
 }
+
+func TestHoverBlendsSubpixelBackground(t *testing.T) {
+	scheduler := newTestScheduler()
+	engine := NewEngine(testMeasurer{})
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel, scheduler.now)
+	engine.Render([]*Node{buttonFixture()}, 0)
+	engine.Pointer(engine.HitTest(10, 10), "pointermove", 10, 10)
+	scheduler.advance(0)
+	scheduler.advance(120)
+	for _, c := range engine.Render(engine.roots, 0).Commands {
+		if c.Kind == "text" && c.Background != "#2460e3" {
+			t.Fatalf("hover text background = %s, want #2460e3 (overlay blended)", c.Background)
+		}
+	}
+}

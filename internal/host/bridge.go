@@ -42,6 +42,7 @@ type application struct {
 	scheduleFrame         func(int)
 	cancelFrame           func(int)
 	frameTimestamp        func() float64
+	writeClipboard        func(string) error
 	nativeUI              *ui.Engine
 	nativeRoots           []*ui.Node
 	nativeEnabled         bool
@@ -161,7 +162,7 @@ func (app *application) setNativeFeatures(features []string) error {
 	clear(app.nativeFeatures)
 	for _, feature := range features {
 		switch feature {
-		case "fs", "http":
+		case "fs", "http", "markdown":
 			app.nativeFeatures[feature] = true
 		default:
 			return fmt.Errorf("unknown native feature %q", feature)
@@ -291,6 +292,7 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 			call.Argument(4).ToFloat(),
 			call.Argument(5).ToFloat(),
 			call.Argument(6).Export(),
+			call.Argument(7).ToFloat(),
 		))
 	}); err != nil {
 		return err

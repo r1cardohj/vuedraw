@@ -5,7 +5,7 @@ import { nextCharacterOffset, previousCharacterOffset, wordRange } from './editi
 interface TextareaBridge {
   textareaNavigate?: (
     value: string, cursor: number, action: string, goalX: number,
-    width: number, fontSize: number, fontWeight: number,
+    width: number, fontSize: number, fontWeight: number, lineHeight: number,
   ) => string
 }
 
@@ -98,7 +98,7 @@ export const TextArea = defineComponent({
       if (typeof native?.textareaNavigate === 'function' && contentWidth.value > 0) {
         return JSON.parse(native.textareaNavigate(
           value.value, cursor.value, action, goalX.value,
-          contentWidth.value, styleNumber('fontSize', 16), styleNumber('fontWeight', 400),
+          contentWidth.value, styleNumber('fontSize', 16), styleNumber('fontWeight', 400), styleNumber('lineHeight', 0),
         )) as Navigation
       }
       return fallbackNavigate(value.value, cursor.value, action, goalX.value)

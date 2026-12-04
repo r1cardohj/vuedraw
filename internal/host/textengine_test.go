@@ -2,6 +2,9 @@ package host
 
 import (
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/draw"
 	"slices"
 	"testing"
 )
@@ -158,5 +161,35 @@ func TestNativeMeasureKeepsTrailingSpaces(t *testing.T) {
 	}
 	if aSpace.Width <= a.Width {
 		t.Fatalf("trailing space width %v should exceed %v", aSpace.Width, a.Width)
+	}
+}
+
+func TestNativeSpanColor(t *testing.T) {
+	renderer, err := newRenderer()
+	if err != nil {
+		t.Fatalf("newRenderer: %v", err)
+	}
+	target := image.NewRGBA(image.Rect(0, 0, 300, 60))
+	draw.Draw(target, target.Bounds(), image.NewUniform(color.NRGBA{R: 255, G: 255, B: 255, A: 255}), image.Point{}, draw.Src)
+	renderer.drawTextNative(target, renderCommand{
+		Kind: "text", X: 10, Y: 30, Text: "Stream app",
+		Color: "#111827", FontSize: 16, FontWeight: 400,
+		Spans: `[{"end":6,"family":"monospace","color":"#8250df"},{"end":10,"family":"monospace"}]`,
+	})
+	purple, dark := 0, 0
+	for y := 0; y < 60; y++ {
+		for x := 0; x < 300; x++ {
+			i := y*target.Stride + x*4
+			r, g, b := target.Pix[i], target.Pix[i+1], target.Pix[i+2]
+			if b > 150 && r > 60 && g < r {
+				purple++
+			}
+			if r < 100 && g < 100 && b < 100 {
+				dark++
+			}
+		}
+	}
+	if purple == 0 || dark == 0 {
+		t.Fatalf("span colors not drawn: purple=%d dark=%d", purple, dark)
 	}
 }

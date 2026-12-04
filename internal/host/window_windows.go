@@ -264,6 +264,7 @@ func applyMinimumWindowSize(info *nativeMinMaxInfo, config Config) {
 
 func runNativeWindow(app *application) error {
 	host := &nativeWindow{app: app, started: time.Now(), frameInterval: windowsFrameInterval}
+	app.writeClipboard = func(text string) error { return writeWindowsClipboard(host.hwnd, text) }
 	app.invalidate = host.invalidate
 	app.scheduleFrame = host.scheduleFrame
 	app.cancelFrame = host.cancelFrame

@@ -104,9 +104,11 @@ func (e *Engine) measureElement(node *Node, availableWidth, availableHeight floa
 		if resolved, ok := length(style.Width, availableWidth); ok {
 			contentWidth = math.Max(0, resolved-horizontal)
 		}
-		layout := e.measurer.Layout(elementText(node), contentWidth, fontSize(style), fontWeight(style), "")
+		layout := e.measurer.Layout(elementText(node), contentWidth, fontSize(style), fontWeight(style), "", style.LineHeight)
 		contentHeight = math.Max(float64(layout.Height), availableHeight-vertical)
-		contentHeight = math.Max(contentHeight, fontSize(style)*1.2)
+		if style.LineHeight == 0 {
+			contentHeight = math.Max(contentHeight, fontSize(style)*1.2)
+		}
 		if _, ok := length(style.Width, availableWidth); !ok {
 			contentWidth = math.Min(contentWidth, float64(layout.Width))
 		}
@@ -115,10 +117,13 @@ func (e *Engine) measureElement(node *Node, availableWidth, availableHeight floa
 		if resolved, ok := length(style.Width, availableWidth); ok {
 			contentWidth = math.Max(0, resolved-horizontal)
 		}
-		layout := e.measurer.Layout(elementText(node), contentWidth, fontSize(style), fontWeight(style), node.Spans)
-		contentHeight = math.Max(float64(layout.Height), fontSize(style)*1.2)
+		layout := e.measurer.Layout(elementText(node), contentWidth, fontSize(style), fontWeight(style), node.Spans, style.LineHeight)
+		contentHeight = float64(layout.Height)
+		if style.LineHeight == 0 {
+			contentHeight = math.Max(contentHeight, fontSize(style)*1.2)
+		}
 	} else if isText(node) {
-		metrics := e.measurer.Measure(elementText(node), fontSize(style), fontWeight(style))
+		metrics := e.measurer.Measure(elementText(node), fontSize(style), fontWeight(style), style.LineHeight)
 		contentWidth, contentHeight = metrics.Width, metrics.Height
 	} else {
 		sizes := make([]Size, len(node.Children))
@@ -386,7 +391,7 @@ func utf16Prefix(value string, offset int) string {
 func (e *Engine) textareaLayout(box *Box) *text.Layout {
 	edge := edgesOf(box.Node.Style)
 	width := math.Max(0, box.Width-edge.left-edge.right)
-	return e.measurer.Layout(box.Node.Value, width, fontSize(box.Node.Style), fontWeight(box.Node.Style), "")
+	return e.measurer.Layout(box.Node.Value, width, fontSize(box.Node.Style), fontWeight(box.Node.Style), "", box.Node.Style.LineHeight)
 }
 
 func (e *Engine) inputCaret(box *Box) Caret {
@@ -402,9 +407,9 @@ func (e *Engine) inputCaret(box *Box) Caret {
 	}
 	cursor := utf16Prefix(box.Node.Value, box.Node.Cursor)
 	return Caret{
-		X:        box.X + edge.left + e.measurer.Measure(cursor, size, fontWeight(box.Node.Style)).Width,
+		X:        box.X + edge.left + e.measurer.Measure(cursor, size, fontWeight(box.Node.Style), box.Node.Style.LineHeight).Width,
 		Y:        box.Y + edge.top,
-		Height:   e.measurer.Measure(box.Node.Value, size, fontWeight(box.Node.Style)).Height,
+		Height:   e.measurer.Measure(box.Node.Value, size, fontWeight(box.Node.Style), box.Node.Style.LineHeight).Height,
 		FontSize: size,
 	}
 }
@@ -424,12 +429,12 @@ func (e *Engine) inputDisplay(box *Box) inputDisplay {
 	clip := ClipRect{X: box.X + edge.left, Y: box.Y, Width: contentWidth, Height: box.Height}
 	originX := box.X + edge.left
 	full := elementText(box.Node)
-	total := e.measurer.Measure(full, fontSize(box.Node.Style), fontWeight(box.Node.Style)).Width
+	total := e.measurer.Measure(full, fontSize(box.Node.Style), fontWeight(box.Node.Style), box.Node.Style.LineHeight).Width
 	if total <= contentWidth {
 		return inputDisplay{text: full, x: originX, clip: clip}
 	}
 	cursor := utf16Prefix(box.Node.Value, box.Node.Cursor)
-	caretWidth := e.measurer.Measure(cursor, fontSize(box.Node.Style), fontWeight(box.Node.Style)).Width
+	caretWidth := e.measurer.Measure(cursor, fontSize(box.Node.Style), fontWeight(box.Node.Style), box.Node.Style.LineHeight).Width
 	maxOffset := math.Max(0, total-contentWidth+inputCaretWidth)
 	offset := math.Min(math.Max(caretWidth-contentWidth+inputCaretWidth, 0), maxOffset)
 	if caretWidth < offset {
@@ -446,7 +451,7 @@ func (e *Engine) inputDisplay(box *Box) inputDisplay {
 	bytePos := 0
 	for k := 0; k+1 < len(offsets); k++ {
 		cluster := string(runes[offsets[k]:offsets[k+1]])
-		width := e.measurer.Measure(cluster, fontSize(box.Node.Style), fontWeight(box.Node.Style)).Width
+		width := e.measurer.Measure(cluster, fontSize(box.Node.Style), fontWeight(box.Node.Style), box.Node.Style.LineHeight).Width
 		if accumulated+width > offset && accumulated < offset+contentWidth {
 			if start < 0 {
 				start = bytePos
@@ -510,7 +515,7 @@ func (e *Engine) textareaCommands(box *Box, focusedID int, parentClip *ClipRect,
 		selStart = utf16ToRuneIndex(box.Node.Value, start)
 		selEnd = utf16ToRuneIndex(box.Node.Value, end)
 	}
-	commands = append(commands, Command{Kind: "text", Text: elementText(box.Node), X: originX, Y: originY + baseline, Width: contentWidth, Color: textColor, FontSize: size, FontWeight: fontWeight(box.Node.Style), Opaque: textBg != "", Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
+	commands = append(commands, Command{Kind: "text", Text: elementText(box.Node), X: originX, Y: originY + baseline, Width: contentWidth, Color: textColor, FontSize: size, FontWeight: fontWeight(box.Node.Style), LineHeight: box.Node.Style.LineHeight, Opaque: textBg != "", Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
 	if focused && start == end && e.caretVisible {
 		caret := e.inputCaret(box)
 		commands = append(commands, Command{Kind: "rect", X: caret.X, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: "#007aff", Radius: 1, Clip: textClip})
@@ -565,6 +570,31 @@ func selectionBackground(bg string) string {
 	return fmt.Sprintf("#%02x%02x%02x", out[0], out[1], out[2])
 }
 
+// overlayBackground blends a "#rrggbbaa" overlay over an opaque background:
+// the surface subpixel glyphs land on once the overlay rect is drawn.
+func overlayBackground(bg, overlay string) string {
+	if !opaqueBackground(bg) || len(bg) != 7 || len(overlay) != 9 {
+		return bg
+	}
+	alpha, err := strconv.ParseUint(overlay[7:9], 16, 8)
+	if err != nil {
+		return bg
+	}
+	var out [3]uint64
+	for i := range out {
+		base, err := strconv.ParseUint(bg[1+i*2:3+i*2], 16, 8)
+		if err != nil {
+			return bg
+		}
+		over, err := strconv.ParseUint(overlay[1+i*2:3+i*2], 16, 8)
+		if err != nil {
+			return bg
+		}
+		out[i] = uint64(math.Round(float64(base)*(1-float64(alpha)/255) + float64(over)*float64(alpha)/255))
+	}
+	return fmt.Sprintf("#%02x%02x%02x", out[0], out[1], out[2])
+}
+
 func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentClipped bool, parentBg string) []Command {
 	commands := []Command{}
 	if parentClipped && parentClip == nil {
@@ -609,7 +639,7 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 		baseline := box.Y + edge.top + size
 		if box.Node.Type == "text" && style.Wrap {
 			textWidth = math.Max(0, box.Width-edge.left-edge.right)
-			layout := e.measurer.Layout(elementText(box.Node), textWidth, size, fontWeight(style), box.Node.Spans)
+			layout := e.measurer.Layout(elementText(box.Node), textWidth, size, fontWeight(style), box.Node.Spans, style.LineHeight)
 			if len(layout.Lines) > 0 {
 				baseline = box.Y + edge.top + float64(layout.Lines[0].Baseline)
 			}
@@ -621,20 +651,23 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 			selectionEnd := max(box.Node.SelectionStart, box.Node.SelectionEnd)
 			hasSelection := focusedInput && selectionStart != selectionEnd
 			if hasSelection {
-				start := e.measurer.Measure(utf16Prefix(box.Node.Value, selectionStart), size, fontWeight(style)).Width
-				end := e.measurer.Measure(utf16Prefix(box.Node.Value, selectionEnd), size, fontWeight(style)).Width
+				start := e.measurer.Measure(utf16Prefix(box.Node.Value, selectionStart), size, fontWeight(style), style.LineHeight).Width
+				end := e.measurer.Measure(utf16Prefix(box.Node.Value, selectionEnd), size, fontWeight(style), style.LineHeight).Width
 				caret := e.inputCaret(box)
 				commands = append(commands, Command{Kind: "rect", X: box.X + edge.left + start - display.offset, Y: caret.Y, Width: end - start, Height: caret.Height, Color: "#007aff66", Clip: textClip})
 			}
 			textBg := bg
+			if overlay := e.buttonOverlay(box.Node.ID); overlay != "" {
+				textBg = overlayBackground(textBg, overlay)
+			}
 			selBg := ""
 			selStart, selEnd := 0, 0
 			if hasSelection {
-				selBg = selectionBackground(bg)
+				selBg = selectionBackground(textBg)
 				selStart = utf16ToRuneIndex(box.Node.Value, selectionStart)
 				selEnd = utf16ToRuneIndex(box.Node.Value, selectionEnd)
 			}
-			commands = append(commands, Command{Kind: "text", Text: display.text, X: display.x, Y: baseline, Width: textWidth, Color: textColor, FontSize: size, FontWeight: fontWeight(style), Spans: box.Node.Spans, Opaque: textBg != "", Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
+			commands = append(commands, Command{Kind: "text", Text: display.text, X: display.x, Y: baseline, Width: textWidth, Color: textColor, FontSize: size, FontWeight: fontWeight(style), LineHeight: style.LineHeight, Spans: box.Node.Spans, Opaque: textBg != "", Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
 			if focusedInput && !hasSelection && e.caretVisible {
 				caret := e.inputCaret(box)
 				commands = append(commands, Command{Kind: "rect", X: caret.X - display.offset, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: "#007aff", Radius: 1, Clip: textClip})

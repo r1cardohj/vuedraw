@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/dop251/goja"
+	"github.com/r1cardohj/vuedraw/internal/markdown"
 	vuedrawnative "github.com/r1cardohj/vuedraw/native"
 )
 
@@ -84,6 +85,34 @@ func (app *application) registerNativeCommands() {
 		})
 		return string(encoded), err
 	}))
+	app.commands.MustRegister("markdown.parse", vuedrawnative.StringHandler(func(payload string) (string, error) {
+		var request struct {
+			Source string `json:"source"`
+		}
+		if err := json.Unmarshal([]byte(payload), &request); err != nil {
+			return "", fmt.Errorf("markdown.parse: %w", err)
+		}
+		encoded, err := json.Marshal(markdown.Parse(request.Source))
+		if err != nil {
+			return "", err
+		}
+		return string(encoded), nil
+	}))
+	app.commands.MustRegister("clipboard.write", vuedrawnative.StringHandler(func(payload string) (string, error) {
+		var args struct {
+			Text string `json:"text"`
+		}
+		if err := json.Unmarshal([]byte(payload), &args); err != nil {
+			return "", err
+		}
+		if app.writeClipboard == nil {
+			return "", fmt.Errorf("clipboard unavailable on this platform")
+		}
+		if err := app.writeClipboard(args.Text); err != nil {
+			return "", err
+		}
+		return "{}", nil
+	}))
 	commands := app.config.Commands
 	if commands == nil {
 		commands = vuedrawnative.Default
@@ -94,7 +123,7 @@ func (app *application) registerNativeCommands() {
 }
 
 func nativeMethodFeature(method string) string {
-	for _, feature := range []string{"fs", "http"} {
+	for _, feature := range []string{"fs", "http", "markdown"} {
 		if strings.HasPrefix(method, feature+".") {
 			return feature
 		}

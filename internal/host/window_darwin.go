@@ -157,6 +157,7 @@ func runNativeWindow(app *application) error {
 	host.nsApplication = objc.ID(objc.GetClass("NSApplication")).Send(selector("sharedApplication"))
 	host.delegate = objc.ID(objc.GetClass("VueDrawWindowDelegate")).Send(selector("new"))
 	cocoaHosts.Store(host.delegate, host)
+	app.writeClipboard = writeCocoaClipboard
 	app.invalidate = host.invalidate
 	app.scheduleFrame = host.scheduleFrame
 	app.cancelFrame = host.cancelFrame

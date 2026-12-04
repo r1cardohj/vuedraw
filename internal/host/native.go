@@ -14,12 +14,12 @@ type nativeMeasurer struct {
 	renderer *renderer
 }
 
-func (m nativeMeasurer) Measure(text string, fontSize float64, weight any) ui.Size {
-	return ui.Size(m.renderer.measureSize(text, fontSize, weight))
+func (m nativeMeasurer) Measure(text string, fontSize float64, weight any, lineHeight float64) ui.Size {
+	return ui.Size(m.renderer.measureSize(text, fontSize, weight, lineHeight))
 }
 
-func (m nativeMeasurer) Layout(content string, width float64, fontSize float64, weight any, spans string) *text.Layout {
-	return m.renderer.nativeLayout(content, width, fontSize, weight, spans)
+func (m nativeMeasurer) Layout(content string, width float64, fontSize float64, weight any, spans string, lineHeight float64) *text.Layout {
+	return m.renderer.nativeLayout(content, width, fontSize, weight, spans, lineHeight)
 }
 
 type nativeLayoutEvent struct {

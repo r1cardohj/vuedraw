@@ -523,8 +523,8 @@ fragment float4 vuedrawFragment(
 }
 `
 
-func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi text.GlyphImage, subX int) *glyphEntry {
-	key := nativeGlyphKey(command, g, gpu.scale, subX)
+func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi text.GlyphImage, subX int, shade text.Shade) *glyphEntry {
+	key := nativeGlyphKey(command, g, gpu.scale, subX, shade)
 	if entry, ok := gpu.glyphs.entries[key]; ok && !(entry.empty && gi.OK) {
 		gpu.glyphs.touch(entry)
 		return entry
@@ -606,7 +606,7 @@ func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi
 
 func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange, command renderCommand) ([]gpuVertex, []drawRange) {
 	r := gpu.renderer
-	params := text.Params{Text: command.Text, Style: textStyle(command.FontSize, command.FontWeight), KeepSpaces: true}
+	params := text.Params{Text: command.Text, Style: textStyle(command.FontSize, command.FontWeight, command.LineHeight), KeepSpaces: true}
 	if command.Width > 0 {
 		params.Width = float32(command.Width)
 	}
@@ -615,8 +615,7 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 	if len(layout.Lines) == 0 {
 		return vertices, ranges
 	}
-	clr := parseColor(command.Color)
-	shade := text.ShadeOf(clr.R, clr.G, clr.B)
+	spans := text.DecodeSpans(params.Spans)
 	offsetY := command.Y - float64(layout.Lines[0].Baseline)
 	for li := range layout.Lines {
 		line := &layout.Lines[li]
@@ -626,8 +625,14 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 				continue
 			}
 			pen := (command.X + float64(g.X)) * gpu.scale
+			gcolor := command.Color
+			if s := spanColor(spans, g); s != "" {
+				gcolor = s
+			}
+			clr := parseColor(gcolor)
+			shade := text.ShadeOf(clr.R, clr.G, clr.B)
 			gi := r.native.Glyph(g.Font, g.ID, float32(gpu.scale), float32(pen), shade, command.Opaque, true)
-			entry := gpu.ensureNativeGlyph(command, g, gi, nativeGlyphPhase(r, g.Font, float32(gpu.scale), float32(pen), command.Opaque))
+			entry := gpu.ensureNativeGlyph(command, g, gi, nativeGlyphPhase(r, g.Font, float32(gpu.scale), float32(pen), command.Opaque), shade)
 			if entry == nil || entry.empty {
 				continue
 			}
@@ -637,7 +642,7 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 				Y:      baseline/gpu.scale + entry.offsetY,
 				Width:  float64(entry.region.w) / gpu.scale,
 				Height: float64(entry.region.h) / gpu.scale,
-				Color:  command.Color,
+				Color:  gcolor,
 			}
 			radius := -1.0
 			u0, v0, u1, v1 := 0.0, 0.0, 1.0, 1.0

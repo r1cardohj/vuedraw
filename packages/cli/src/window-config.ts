@@ -11,7 +11,7 @@ export interface WindowConfig {
   resizable?: boolean
 }
 
-export type NativeFeature = 'fs' | 'http'
+export type NativeFeature = 'fs' | 'http' | 'markdown'
 
 export interface ApplicationConfig {
   window?: WindowConfig
@@ -57,8 +57,8 @@ function parseNativeConfig(value: unknown): ApplicationConfig['native'] {
   if (!Array.isArray(native.features)) throw invalidConfig('native.features must be an array')
   const features: NativeFeature[] = []
   for (const feature of native.features) {
-    if (feature !== 'fs' && feature !== 'http') {
-      throw invalidConfig('native.features entries must be "fs" or "http"')
+    if (feature !== 'fs' && feature !== 'http' && feature !== 'markdown') {
+      throw invalidConfig('native.features entries must be "fs", "http" or "markdown"')
     }
     features.push(feature)
   }

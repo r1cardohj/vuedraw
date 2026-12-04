@@ -53,6 +53,7 @@ type glyphKey struct {
 	nativeID   uint32
 	nativeSubX int
 	nativeLCD  bool
+	nativeShade text.Shade
 }
 
 type glyphEntry struct {

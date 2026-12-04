@@ -18,7 +18,7 @@ func TestSpansRenderStyledRuns(t *testing.T) {
 	if spans == "" {
 		t.Fatal("spans not encoded")
 	}
-	layout := renderer.native.Layout(text.Params{Text: "bold italic rest", Style: textStyle(16, 400), Spans: spans})
+	layout := renderer.native.Layout(text.Params{Text: "bold italic rest", Style: textStyle(16, 400, 0), Spans: spans})
 	if len(layout.Lines) == 0 || len(layout.Lines[0].Glyphs) < 13 {
 		t.Fatalf("layout lines = %d", len(layout.Lines))
 	}
@@ -32,13 +32,13 @@ func TestSpansRenderStyledRuns(t *testing.T) {
 	if g[0].Font == g[5].Font {
 		t.Fatal("bold and italic runs share a face")
 	}
-	italicStyle := textStyle(16, 400)
+	italicStyle := textStyle(16, 400, 0)
 	italicStyle.Italic = true
 	allItalic := renderer.native.Layout(text.Params{Text: "bold italic rest", Style: italicStyle})
 	if g[5].Font != allItalic.Lines[0].Glyphs[5].Font {
 		t.Fatal("italic span falls back to a different face than the system italic")
 	}
-	allBold := renderer.native.Layout(text.Params{Text: "bold italic rest", Style: textStyle(16, 700)})
+	allBold := renderer.native.Layout(text.Params{Text: "bold italic rest", Style: textStyle(16, 700, 0)})
 	if g[0].Font != allBold.Lines[0].Glyphs[0].Font {
 		t.Fatal("bold span does not use the system bold face")
 	}

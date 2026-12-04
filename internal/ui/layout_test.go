@@ -8,11 +8,11 @@ import (
 
 type testMeasurer struct{}
 
-func (testMeasurer) Measure(text string, size float64, _ any) Size {
+func (testMeasurer) Measure(text string, size float64, _ any, _ float64) Size {
 	return Size{Width: float64(len([]rune(text))) * size / 2, Height: size * 1.2}
 }
 
-func (testMeasurer) Layout(content string, width float64, size float64, _ any, _ string) *text.Layout {
+func (testMeasurer) Layout(content string, width float64, size float64, _ any, _ string, _ float64) *text.Layout {
 	layout := &text.Layout{Runes: []rune(content)}
 	runes := layout.Runes
 	sz := float32(size)

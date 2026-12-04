@@ -53,6 +53,7 @@ type renderCommand struct {
 	Spans      string    `json:"spans"`
 	FontSize   float64   `json:"fontSize"`
 	FontWeight any       `json:"fontWeight"`
+	LineHeight float64   `json:"lineHeight"`
 	Opaque     bool      `json:"opaque"`
 	Background string    `json:"background"`
 	SelectionBackground string `json:"selectionBackground"`
@@ -92,9 +93,10 @@ type renderer struct {
 }
 
 type measurementKey struct {
-	content  string
-	fontSize float64
-	weight   float64
+	content    string
+	fontSize   float64
+	weight     float64
+	lineHeight float64
 }
 
 func newRenderer() (*renderer, error) {
@@ -159,13 +161,13 @@ func (r *renderer) face(fontSize float64, weight any) font.Face {
 	return face
 }
 
-func (r *renderer) measureSize(content string, fontSize float64, weight any) size {
-	key := measurementKey{content: content, fontSize: fontSize, weight: fontWeightValue(weight)}
+func (r *renderer) measureSize(content string, fontSize float64, weight any, lineHeight float64) size {
+	key := measurementKey{content: content, fontSize: fontSize, weight: fontWeightValue(weight), lineHeight: lineHeight}
 	if cached, ok := r.measurements[key]; ok {
 		return cached
 	}
 	if r.native != nil {
-		measured := r.measureSizeNative(content, fontSize, weight)
+		measured := r.measureSizeNative(content, fontSize, weight, lineHeight)
 		if len(r.measurements) >= 8192 {
 			clear(r.measurements)
 		}
@@ -179,7 +181,9 @@ func (r *renderer) measureSize(content string, fontSize float64, weight any) siz
 		ascent, descent = metrics.Ascent, metrics.Descent
 	}
 	height := float64(ascent+descent) / 64
-	if height < fontSize*1.2 {
+	if lineHeight > 0 {
+		height = fontSize * lineHeight
+	} else if height < fontSize*1.2 {
 		height = fontSize * 1.2
 	}
 	measured := size{Width: float64(width) / 64, Height: height}
@@ -191,7 +195,7 @@ func (r *renderer) measureSize(content string, fontSize float64, weight any) siz
 }
 
 func (r *renderer) measureText(content string, fontSize float64, weight any) string {
-	encoded, _ := json.Marshal(r.measureSize(content, fontSize, weight))
+	encoded, _ := json.Marshal(r.measureSize(content, fontSize, weight, 0))
 	return string(encoded)
 }
 

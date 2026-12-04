@@ -202,6 +202,8 @@ type Span struct {
 	// PaddingStart go only beside its first and last runes, not where a
 	// line breaks inside it.
 	Slice bool
+	// Color is the span's text color as "#rrggbb"; "" keeps the text's.
+	Color string
 	// OpenStart and OpenEnd, with Slice, carry the span's box on past its
 	// start or end, into the span before or after it or past the text,
 	// with no padding there: runs of one box that differ in other ways
@@ -295,6 +297,7 @@ func EncodeSpans(spans []Span) string {
 			b = binary.LittleEndian.AppendUint32(b, math.Float32bits(sp.ObjectDescent))
 		}
 		str(sp.Lang)
+		str(sp.Color)
 	}
 	return string(b)
 }
@@ -362,6 +365,7 @@ func DecodeSpans(s string) []Span {
 			sp.ObjectDescent = f32()
 		}
 		sp.Lang = str()
+		sp.Color = str()
 		if b == nil {
 			break
 		}
@@ -1853,6 +1857,9 @@ func line(p Params, text []rune, sl shapedLine, offset int, rtl bool, m lineMetr
 	}
 	line.Width = max(line.Width, 0)
 	line.Height = max(m.lineHeight, line.Ascent+line.Descent)
+	if p.Style.LineHeight > 0 {
+		line.Height = m.lineHeight
+	}
 	line.Y = *y
 	line.Baseline = *y + (line.Height-line.Ascent-line.Descent)/2 + line.Ascent
 	for i := range line.Glyphs {
@@ -1885,6 +1892,15 @@ func spanAt(spans []Span, i int) *Span {
 	}
 	k := spanIndex(spans, i)
 	if k < len(spans) && (spans[k].ObjectWidth > 0 || spans[k].BaselineShift != 0) {
+		return &spans[k]
+	}
+	return nil
+}
+
+// SpanOf returns the span holding rune i, or nil past the last span.
+func SpanOf(spans []Span, i int) *Span {
+	k := spanIndex(spans, i)
+	if k < len(spans) {
 		return &spans[k]
 	}
 	return nil

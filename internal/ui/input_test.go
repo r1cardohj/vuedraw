@@ -75,7 +75,7 @@ func TestInputCaretVisibleAtEndOfLongText(t *testing.T) {
 	if !strings.HasSuffix(text.Text, "A") {
 		t.Fatalf("visible text lost the last character: %q", text.Text)
 	}
-	if text.X+engine.measurer.Measure(text.Text, 16, 400).Width < caret.X {
+	if text.X+engine.measurer.Measure(text.Text, 16, 400, 0).Width < caret.X {
 		t.Fatalf("visible text does not reach the caret: text %+v caret %+v", text, caret)
 	}
 }
