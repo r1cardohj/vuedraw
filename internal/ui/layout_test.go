@@ -335,6 +335,22 @@ func TestBackgroundWithoutClip(t *testing.T) {
 	}
 }
 
+func TestBorderWithoutBackground(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	root := &Node{ID: 1, Type: "view", Style: Style{Width: 100.0, Height: 40.0, BorderColor: "#d0d7de", BorderTopWidth: number(1)}}
+	frame := engine.Render([]*Node{root}, 0)
+	if len(frame.Commands) == 0 || frame.Commands[0].Kind != "rect" {
+		t.Fatalf("border-only view commands = %+v", frame.Commands)
+	}
+	rect := frame.Commands[0]
+	if rect.BorderWidths != [4]float64{1, 0, 0, 0} || rect.BorderColor != "#d0d7de" {
+		t.Fatalf("border fields = %+v", rect)
+	}
+	if rect.Color != "#00000000" {
+		t.Fatalf("border-only fill = %q, want transparent", rect.Color)
+	}
+}
+
 func TestScrollbarPressFeedback(t *testing.T) {
 	scheduler := newTestScheduler()
 	engine := NewEngine(testMeasurer{})
@@ -385,5 +401,19 @@ func TestScrollClippingAndPrune(t *testing.T) {
 	engine.Render(nil, 0)
 	if len(engine.states) != 0 || len(engine.active) != 0 {
 		t.Fatal("removed nodes retained scroll state")
+	}
+}
+
+func TestRowStretchEqualizesCellHeights(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	engine.SetViewport(Size{Width: 200, Height: 100})
+	row := &Node{ID: 1, Type: "view", Style: Style{FlexDirection: "row", AlignItems: "stretch", Width: "100%"}, Children: []*Node{
+		{ID: 2, Type: "text", Text: "one", Style: Style{FontSize: 16}},
+		{ID: 3, Type: "text", Text: "two\nlines", Style: Style{FontSize: 16}},
+	}}
+	frame := engine.Render([]*Node{row}, 0)
+	boxes := frame.Boxes[0].Children
+	if boxes[0].Height != boxes[1].Height {
+		t.Fatalf("stretch heights = %v, %v", boxes[0].Height, boxes[1].Height)
 	}
 }

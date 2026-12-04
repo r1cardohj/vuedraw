@@ -6,6 +6,9 @@ type gpuVertex struct {
 	Color    [4]float32
 	Rect     [4]float32
 	Radius   float32
+	Radii    [4]float32
+	Border   [4]float32
+	BorderWidths [4]float32
 }
 
 type drawRange struct {
@@ -50,6 +53,14 @@ func quadVertices(command renderCommand, u0, v0, u1, v1 float64, radius float64)
 		float32(clr.B) / 255,
 		float32(clr.A) / 255,
 	}
+	radii := command.Radii
+	if radii == ([4]float64{}) {
+		radii = [4]float64{command.Radius, command.Radius, command.Radius, command.Radius}
+	}
+	bw := command.BorderWidths
+	if bw == ([4]float64{}) && command.BorderWidth > 0 {
+		bw = [4]float64{command.BorderWidth, command.BorderWidth, command.BorderWidth, command.BorderWidth}
+	}
 	vertices := make([]gpuVertex, 0, 6)
 	for index, position := range corners {
 		vertices = append(vertices, gpuVertex{
@@ -63,6 +74,21 @@ func quadVertices(command renderCommand, u0, v0, u1, v1 float64, radius float64)
 				float32(command.Height),
 			},
 			Radius: float32(radius),
+			Radii: [4]float32{
+				float32(radii[0]),
+				float32(radii[1]),
+				float32(radii[2]),
+				float32(radii[3]),
+			},
+			Border: [4]float32{
+				float32(parseColor(command.BorderColor).R) / 255,
+				float32(parseColor(command.BorderColor).G) / 255,
+				float32(parseColor(command.BorderColor).B) / 255,
+				float32(command.BorderWidth),
+			},
+			BorderWidths: [4]float32{
+				float32(bw[0]), float32(bw[1]), float32(bw[2]), float32(bw[3]),
+			},
 		})
 	}
 	return vertices

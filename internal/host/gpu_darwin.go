@@ -444,6 +444,9 @@ typedef struct {
   packed_float4 color;
   packed_float4 rect;
   float radius;
+  packed_float4 radii;
+  packed_float4 border;
+  packed_float4 borderWidths;
 } GPUVertex;
 
 typedef struct {
@@ -464,6 +467,9 @@ struct VertexOutput {
   float4 fillColor;
   float4 rectBounds;
   float cornerRadius;
+  float4 cornerRadii;
+  float4 borderInfo;
+  float4 borderWidthsInfo;
 };
 
 vertex VertexOutput vuedrawVertex(
@@ -480,6 +486,9 @@ vertex VertexOutput vuedrawVertex(
   output.fillColor = float4(value.color);
   output.rectBounds = float4(value.rect);
   output.cornerRadius = value.radius;
+  output.cornerRadii = float4(value.radii);
+  output.borderInfo = float4(value.border);
+  output.borderWidthsInfo = float4(value.borderWidths);
   return output;
 }
 
@@ -515,10 +524,25 @@ fragment float4 vuedrawFragment(
     return float4(input.fillColor.rgb, input.fillColor.a * cov);
   }
   float2 center = input.rectBounds.xy + input.rectBounds.zw * 0.5;
-  float radius = min(input.cornerRadius, min(input.rectBounds.z, input.rectBounds.w) * 0.5);
-  float2 q = abs(input.localPosition - center) - (input.rectBounds.zw * 0.5 - float2(radius));
+  float2 d = input.localPosition - center;
+  float radius = d.x < 0.0 ? (d.y < 0.0 ? input.cornerRadii.x : input.cornerRadii.z) : (d.y < 0.0 ? input.cornerRadii.y : input.cornerRadii.w);
+  radius = min(radius, min(input.rectBounds.z, input.rectBounds.w) * 0.5);
+  float2 q = abs(d) - (input.rectBounds.zw * 0.5 - float2(radius));
   float distance = length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
   float alpha = 1.0 - smoothstep(-0.5, 0.5, distance);
+  float4 bw = input.borderWidthsInfo;
+  if (bw.x + bw.y + bw.z + bw.w > 0.0) {
+    float innerRadius = d.x < 0.0 ? (d.y < 0.0 ? max(0.0, radius - max(bw.x, bw.w)) : max(0.0, radius - max(bw.z, bw.w))) : (d.y < 0.0 ? max(0.0, radius - max(bw.x, bw.y)) : max(0.0, radius - max(bw.z, bw.y)));
+    float2 di = d - float2((bw.w - bw.y) * 0.5, (bw.x - bw.z) * 0.5);
+    float2 halfInner = input.rectBounds.zw * 0.5 - float2((bw.w + bw.y) * 0.5, (bw.x + bw.z) * 0.5);
+    float2 qi = abs(di) - (halfInner - float2(innerRadius));
+    float distanceInner = length(max(qi, float2(0.0))) + min(max(qi.x, qi.y), 0.0) - innerRadius;
+    float inner = 1.0 - smoothstep(-0.5, 0.5, distanceInner);
+    float ring = max(alpha - inner, 0.0);
+    float outAlpha = ring + input.fillColor.a * inner;
+    float3 col = input.borderInfo.rgb * ring + input.fillColor.rgb * input.fillColor.a * inner;
+    return float4(col / max(outAlpha, 0.004), outAlpha);
+  }
   return float4(input.fillColor.rgb, input.fillColor.a * alpha);
 }
 `

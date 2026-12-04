@@ -137,3 +137,39 @@ func TestNativeWheelRunsWithoutJavaScript(t *testing.T) {
 		t.Fatal("settled native scroll kept a frame")
 	}
 }
+
+func TestNativeFrameCarriesBorderAndRadiusFields(t *testing.T) {
+	app := newNativeTestApplication(t)
+	f64 := func(v float64) *float64 { return &v }
+	renderNativeFixture(t, app, []*ui.Node{{
+		ID: 1, Type: "view",
+		Style: ui.Style{
+			Width: 100, Height: 40, BackgroundColor: "#ffffff",
+			BorderWidth: 1, BorderColor: "#d0d7de", BorderTopWidth: f64(2),
+			BorderRadius: 6, BorderTopLeftRadius: f64(5),
+		},
+		Children: []*ui.Node{{ID: 2, Type: "text", Text: "hi", Style: ui.Style{FontSize: 12, LineHeight: 1.2}}},
+	}})
+	var rect, text *renderCommand
+	for i := range app.renderer.frame.Commands {
+		c := &app.renderer.frame.Commands[i]
+		if c.Kind == "rect" {
+			rect = c
+		}
+		if c.Kind == "text" {
+			text = c
+		}
+	}
+	if rect == nil || text == nil {
+		t.Fatal("missing rect or text command")
+	}
+	if rect.BorderWidth != 1 || rect.BorderColor != "#d0d7de" || rect.BorderWidths != [4]float64{2, 1, 1, 1} {
+		t.Fatalf("border fields dropped: %+v", rect)
+	}
+	if rect.Radii != [4]float64{5, 6, 6, 6} {
+		t.Fatalf("radii dropped: %+v", rect.Radii)
+	}
+	if text.LineHeight != 1.2 {
+		t.Fatalf("lineHeight dropped: %v", text.LineHeight)
+	}
+}

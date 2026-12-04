@@ -294,6 +294,11 @@ func (e *Engine) layoutElement(node *Node, x, y, availableWidth, availableHeight
 		box.ScrollTop = e.layoutScroll(node.ID, node.ScrollTop, box.MaxScrollY)
 	}
 	box.Scrollbar = e.resolveScrollbar(box)
+	if isRow && style.AlignItems == "stretch" {
+		for index := range sizes {
+			sizes[index].Height = innerHeight
+		}
+	}
 	justifyOffset := 0.0
 	if style.JustifyContent == "center" {
 		justifyOffset = freeMain / 2
@@ -541,6 +546,30 @@ func boxClip(box *Box) ClipRect {
 	return ClipRect{X: box.X, Y: box.Y, Width: box.Width, Height: box.Height}
 }
 
+// cornerRadii resolves the per-corner radii of a style, falling back to
+// its uniform BorderRadius: top-left, top-right, bottom-left, bottom-right.
+func cornerRadii(style Style) [4]float64 {
+	radii := [4]float64{style.BorderRadius, style.BorderRadius, style.BorderRadius, style.BorderRadius}
+	for i, override := range []*float64{style.BorderTopLeftRadius, style.BorderTopRightRadius, style.BorderBottomLeftRadius, style.BorderBottomRightRadius} {
+		if override != nil {
+			radii[i] = *override
+		}
+	}
+	return radii
+}
+
+// borderWidths resolves the per-edge border widths of a style, falling
+// back to its uniform BorderWidth: top, right, bottom, left.
+func borderWidths(style Style) [4]float64 {
+	widths := [4]float64{style.BorderWidth, style.BorderWidth, style.BorderWidth, style.BorderWidth}
+	for i, override := range []*float64{style.BorderTopWidth, style.BorderRightWidth, style.BorderBottomWidth, style.BorderLeftWidth} {
+		if override != nil {
+			widths[i] = *override
+		}
+	}
+	return widths
+}
+
 func opaqueBackground(color string) bool {
 	switch len(color) {
 	case 7:
@@ -605,16 +634,22 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 	if opaqueBackground(style.BackgroundColor) {
 		bg = style.BackgroundColor
 	}
-	if style.BackgroundColor != "" {
+	widths := borderWidths(style)
+	bordered := style.BorderColor != "" && (widths[0] > 0 || widths[1] > 0 || widths[2] > 0 || widths[3] > 0)
+	if style.BackgroundColor != "" || bordered {
 		clip := parentClip
 		if parentClipped {
 			clip = intersectClip(parentClip, boxClip(box))
 		}
 		if !parentClipped || clip != nil {
-			commands = append(commands, Command{Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: style.BackgroundColor, Radius: style.BorderRadius, Clip: clip})
+			fill := style.BackgroundColor
+			if fill == "" {
+				fill = "#00000000"
+			}
+			commands = append(commands, Command{Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: fill, Radius: style.BorderRadius, Radii: cornerRadii(style), BorderWidth: style.BorderWidth, BorderColor: style.BorderColor, BorderWidths: widths, Clip: clip})
 			if box.Node.Type == "button" {
 				if overlay := e.buttonOverlay(box.Node.ID); overlay != "" {
-					commands = append(commands, Command{Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: overlay, Radius: style.BorderRadius, Clip: clip})
+					commands = append(commands, Command{Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: overlay, Radius: style.BorderRadius, Radii: cornerRadii(style), Clip: clip})
 				}
 			}
 		}

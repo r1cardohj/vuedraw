@@ -142,6 +142,24 @@ const CodeBlock = defineComponent({
   },
 })
 
+function measureSize(text: string, size: number, weight: number): { width: number; height: number } {
+  const native = (globalThis as { __vuedrawNative?: { measureText?: (t: string, s: number, w: number) => string } }).__vuedrawNative
+  if (typeof native?.measureText === 'function') {
+    try {
+      return JSON.parse(native.measureText(text, size, weight)) as { width: number; height: number }
+    } catch {
+      return { width: Array.from(text).length * size * 0.6, height: size * 1.2 }
+    }
+  }
+  return { width: Array.from(text).length * size * 0.6, height: size * 1.2 }
+}
+
+function alignCross(alignment?: string): string | undefined {
+  if (alignment === 'right') return 'flex-end'
+  if (alignment === 'center') return 'center'
+  return undefined
+}
+
 function renderBlock(node: MdNode, key: number | string): VNode {
   const children = (node.children ?? []).map((child, index) => renderBlock(child, index))
   switch (node.kind) {
@@ -182,10 +200,31 @@ function renderBlock(node: MdNode, key: number | string): VNode {
       }))
     case 'thematicBreak':
       return h('view', { key, style: { height: 1, backgroundColor: '#e5e7eb' } })
-    case 'table':
-      return h('view', { key, style: { gap: 2 } }, (node.children ?? []).map((row, index) =>
-        h('text', { key: index, style: { fontSize: 14 } },
-          (row.children ?? []).map((cell) => inlineText(cell)).join('  |  '))))
+    case 'table': {
+      const rows = node.children ?? []
+      const widths: number[] = []
+      for (const row of rows) {
+        const header = row.kind === 'tableHeader'
+        ;(row.children ?? []).forEach((cell, ci) => {
+          const m = measureSize(inlineText(cell), 14, header ? 700 : 400)
+          widths[ci] = Math.max(widths[ci] ?? 0, Math.min(m.width + 25, 320))
+        })
+      }
+      const width = widths.reduce((a, b) => a + b, 0) + 2
+      return h('view', { key, style: { width, backgroundColor: '#ffffff', borderRadius: 6, borderWidth: 1, borderColor: '#d0d7de', padding: 1 } }, rows.map((row, ri) => {
+        const header = row.kind === 'tableHeader'
+        const cells = row.children ?? []
+        return h('view', { key: ri, style: { flexDirection: 'row', alignItems: 'stretch', width: '100%', borderTopWidth: ri > 0 ? 1 : 0, paddingTop: ri > 0 ? 1 : 0, borderColor: '#d0d7de' } }, cells.map((cell, ci) => {
+          const inline = inlineContent(cell)
+          const corner: Record<string, number> = {}
+          if (header && ci === 0) corner.borderTopLeftRadius = 5
+          if (header && ci === cells.length - 1) corner.borderTopRightRadius = 5
+          return h('view', { key: ci, style: { width: widths[ci], padding: 6, paddingLeft: 12, paddingRight: 12, borderLeftWidth: ci > 0 ? 1 : 0, borderColor: '#d0d7de', backgroundColor: header ? '#f6f8fa' : undefined, alignItems: alignCross(cell.alignment), ...corner } }, [
+            h('text', { style: { fontSize: 14, fontWeight: header ? 700 : 400, color: '#24292f', wrap: true, width: '100%' }, spans: spansProp(inline.spans) }, inline.text),
+          ])
+        }))
+      }))
+    }
     case 'htmlBlock':
     case 'rawHTML':
       return h('text', { key, style: { fontSize: 14, color: '#6b7280' } }, node.text ?? '')

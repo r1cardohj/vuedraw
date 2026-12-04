@@ -95,8 +95,10 @@ func (app *application) renderNative() error {
 		}
 		commands[index] = renderCommand{
 			Kind: command.Kind, X: command.X, Y: command.Y, Width: command.Width, Height: command.Height,
-			Color: command.Color, Radius: command.Radius, Text: command.Text, Spans: command.Spans, FontSize: command.FontSize,
-			FontWeight: command.FontWeight, Opaque: command.Opaque, Background: command.Background,
+			Color: command.Color, Radius: command.Radius, Radii: command.Radii,
+			BorderWidth: command.BorderWidth, BorderColor: command.BorderColor, BorderWidths: command.BorderWidths,
+			Text: command.Text, Spans: command.Spans, FontSize: command.FontSize,
+			FontWeight: command.FontWeight, LineHeight: command.LineHeight, Opaque: command.Opaque, Background: command.Background,
 			SelectionBackground: command.SelectionBackground, SelStart: command.SelStart, SelEnd: command.SelEnd, Clip: clip,
 		}
 	}

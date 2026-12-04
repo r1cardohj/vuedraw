@@ -49,6 +49,10 @@ type renderCommand struct {
 	Height     float64   `json:"height"`
 	Color      string    `json:"color"`
 	Radius     float64   `json:"radius"`
+	Radii      [4]float64 `json:"radii"`
+	BorderWidth float64   `json:"borderWidth"`
+	BorderColor string    `json:"borderColor"`
+	BorderWidths [4]float64 `json:"borderWidths"`
 	Text       string    `json:"text"`
 	Spans      string    `json:"spans"`
 	FontSize   float64   `json:"fontSize"`
@@ -253,27 +257,96 @@ func drawRect(target *image.RGBA, command renderCommand) {
 		return
 	}
 	clr := parseColor(command.Color)
-	if command.Radius <= 0 {
+	radii := command.Radii
+	if radii == ([4]float64{}) {
+		radii = [4]float64{command.Radius, command.Radius, command.Radius, command.Radius}
+	}
+	widths := command.BorderWidths
+	if widths == ([4]float64{}) && command.BorderWidth > 0 {
+		widths = [4]float64{command.BorderWidth, command.BorderWidth, command.BorderWidth, command.BorderWidth}
+	}
+	hasBorder := (widths[0] > 0 || widths[1] > 0 || widths[2] > 0 || widths[3] > 0) && command.BorderColor != ""
+	if radii[0] <= 0 && radii[1] <= 0 && radii[2] <= 0 && radii[3] <= 0 && !hasBorder {
 		draw.Draw(target, bounds, image.NewUniform(clr), image.Point{}, draw.Over)
 		return
 	}
 
-	radius := math.Min(command.Radius, math.Min(command.Width, command.Height)/2)
 	centerX := command.X + command.Width/2
 	centerY := command.Y + command.Height/2
-	halfWidth := command.Width/2 - radius
-	halfHeight := command.Height/2 - radius
+	limit := math.Min(command.Width, command.Height) / 2
+	border := parseColor(command.BorderColor)
 	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
-			qx := math.Abs(float64(x)+0.5-centerX) - halfWidth
-			qy := math.Abs(float64(y)+0.5-centerY) - halfHeight
-			distance := math.Hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - radius
-			alpha := max(0, min(1, 0.5-distance))
+			dx := float64(x) + 0.5 - centerX
+			dy := float64(y) + 0.5 - centerY
+			radius := radii[0]
+			if dx >= 0 {
+				radius = radii[1]
+			}
+			if dy >= 0 {
+				if dx >= 0 {
+					radius = radii[3]
+				} else {
+					radius = radii[2]
+				}
+			}
+			radius = math.Min(radius, limit)
+			alpha := coverage(dx, dy, command.Width/2, command.Height/2, radius)
+			if hasBorder {
+				innerRadius := math.Max(0, radius-max(widths[0], widths[3]))
+				if dx >= 0 {
+					innerRadius = math.Max(0, radius-max(widths[0], widths[1]))
+				}
+				if dy >= 0 {
+					if dx >= 0 {
+						innerRadius = math.Max(0, radius-max(widths[2], widths[1]))
+					} else {
+						innerRadius = math.Max(0, radius-max(widths[2], widths[3]))
+					}
+				}
+				inner := coverage(dx-(widths[3]-widths[1])/2, dy-(widths[0]-widths[2])/2, command.Width/2-(widths[3]+widths[1])/2, command.Height/2-(widths[0]+widths[2])/2, innerRadius)
+				ring := max(0, alpha-inner)
+				if alpha > 0 {
+					blendBorderPixel(target, x, y, clr, border, inner, ring)
+				}
+				continue
+			}
 			if alpha > 0 {
 				blendPixel(target, x, y, clr, alpha)
 			}
 		}
 	}
+}
+
+// coverage is the rounded-rect signed-distance coverage of a pixel offset
+// (dx, dy) from the rect center, with the given half extents and corner
+// radius: 1 inside, 0 outside, antialiased across half a pixel.
+func coverage(dx, dy, halfWidth, halfHeight, radius float64) float64 {
+	qx := math.Abs(dx) - (halfWidth - radius)
+	qy := math.Abs(dy) - (halfHeight - radius)
+	distance := math.Hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - radius
+	return max(0, min(1, 0.5-distance))
+}
+
+// blendBorderPixel composites fill and border ring in one pass so the
+// destination never leaks through between their antialiased edges.
+func blendBorderPixel(target *image.RGBA, x, y int, fill, border color.NRGBA, inner, ring float64) {
+	i := y*target.Stride + x*4
+	fa, ba := float64(fill.A)/255*inner, float64(border.A)/255*ring
+	keep := 1 - fa - ba
+	for c := range 3 {
+		var src float64
+		switch c {
+		case 0:
+			src = float64(fill.R)/255*fa + float64(border.R)/255*ba
+		case 1:
+			src = float64(fill.G)/255*fa + float64(border.G)/255*ba
+		case 2:
+			src = float64(fill.B)/255*fa + float64(border.B)/255*ba
+		}
+		target.Pix[i+c] = uint8(min(255, src*255+float64(target.Pix[i+c])*keep))
+	}
+	target.Pix[i+3] = uint8(min(255, (fa+ba)*255+float64(target.Pix[i+3])*keep))
 }
 
 func blendPixel(target *image.RGBA, x, y int, source color.NRGBA, alpha float64) {

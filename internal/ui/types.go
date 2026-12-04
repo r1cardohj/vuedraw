@@ -29,6 +29,16 @@ type Style struct {
 	OverflowY       string   `json:"overflowY"`
 	BackgroundColor string   `json:"backgroundColor"`
 	BorderRadius    float64  `json:"borderRadius"`
+	BorderTopLeftRadius     *float64 `json:"borderTopLeftRadius"`
+	BorderTopRightRadius    *float64 `json:"borderTopRightRadius"`
+	BorderBottomLeftRadius  *float64 `json:"borderBottomLeftRadius"`
+	BorderBottomRightRadius *float64 `json:"borderBottomRightRadius"`
+	BorderWidth             float64  `json:"borderWidth"`
+	BorderColor             string   `json:"borderColor"`
+	BorderTopWidth          *float64 `json:"borderTopWidth"`
+	BorderRightWidth        *float64 `json:"borderRightWidth"`
+	BorderBottomWidth       *float64 `json:"borderBottomWidth"`
+	BorderLeftWidth         *float64 `json:"borderLeftWidth"`
 	Color           string   `json:"color"`
 	FontSize        float64  `json:"fontSize"`
 	FontWeight      any      `json:"fontWeight"`
@@ -71,6 +81,10 @@ type Command struct {
 	Height     float64   `json:"height"`
 	Color      string    `json:"color"`
 	Radius     float64   `json:"radius"`
+	Radii      [4]float64 `json:"radii"`
+	BorderWidth float64   `json:"borderWidth"`
+	BorderColor string    `json:"borderColor"`
+	BorderWidths [4]float64 `json:"borderWidths"`
 	Text       string    `json:"text"`
 	Spans      string    `json:"spans"`
 	FontSize   float64   `json:"fontSize"`

@@ -2,7 +2,9 @@ package host
 
 import (
 	"encoding/json"
+	"image"
 	"image/color"
+	"image/draw"
 	"testing"
 )
 
@@ -168,4 +170,46 @@ func TestRasterizeRect(t *testing.T) {
 	assertPixel(0, 0, [4]byte{0, 0, 255, 255})
 	assertPixel(1, 1, [4]byte{0, 0, 255, 255})
 	assertPixel(2, 0, [4]byte{246, 244, 243, 255})
+}
+
+func TestDrawRectPerCornerRadii(t *testing.T) {
+	target := image.NewRGBA(image.Rect(0, 0, 20, 20))
+	drawRect(target, renderCommand{Kind: "rect", X: 0, Y: 0, Width: 20, Height: 20, Color: "#ff0000", Radii: [4]float64{6, 0, 0, 0}})
+	filled := func(x, y int) bool {
+		i := y*target.Stride + x*4
+		return target.Pix[i] > 200 && target.Pix[i+3] > 200
+	}
+	if filled(0, 0) {
+		t.Fatal("rounded top-left corner painted")
+	}
+	for _, p := range [][2]int{{19, 0}, {0, 19}, {19, 19}, {10, 10}} {
+		if !filled(p[0], p[1]) {
+			t.Fatalf("square corner or interior unpainted at %v", p)
+		}
+	}
+}
+
+func TestDrawRectBorderOnly(t *testing.T) {
+	target := image.NewRGBA(image.Rect(0, 0, 20, 20))
+	draw.Draw(target, target.Bounds(), image.NewUniform(color.NRGBA{R: 255, G: 255, B: 255, A: 255}), image.Point{}, draw.Src)
+	drawRect(target, renderCommand{Kind: "rect", X: 0, Y: 0, Width: 20, Height: 20, Color: "#00000000", BorderWidths: [4]float64{1, 0, 0, 0}, BorderColor: "#0000ff"})
+	top := 0*target.Stride + 10*4
+	if target.Pix[top] > 100 || target.Pix[top+2] < 200 {
+		t.Fatalf("top edge pixel = %d,%d,%d, want border", target.Pix[top], target.Pix[top+1], target.Pix[top+2])
+	}
+	inner := 10*target.Stride + 10*4
+	if target.Pix[inner] != 255 || target.Pix[inner+1] != 255 || target.Pix[inner+2] != 255 {
+		t.Fatalf("interior pixel = %d,%d,%d, want destination kept", target.Pix[inner], target.Pix[inner+1], target.Pix[inner+2])
+	}
+}
+
+func TestDrawRectBorderRingCorner(t *testing.T) {
+	target := image.NewRGBA(image.Rect(0, 0, 20, 20))
+	draw.Draw(target, target.Bounds(), image.NewUniform(color.NRGBA{R: 255, G: 255, B: 255, A: 255}), image.Point{}, draw.Src)
+	drawRect(target, renderCommand{Kind: "rect", X: 0, Y: 0, Width: 20, Height: 20, Color: "#ff0000", Radius: 6, BorderWidth: 1, BorderColor: "#0000ff"})
+	i := 2*target.Stride + 2*4
+	r, g, b := target.Pix[i], target.Pix[i+1], target.Pix[i+2]
+	if r < 100 || b < 100 || g > 100 {
+		t.Fatalf("corner ring pixel = %d,%d,%d, want fill/border mix without destination leak", r, g, b)
+	}
 }

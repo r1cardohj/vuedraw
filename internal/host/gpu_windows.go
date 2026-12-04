@@ -314,6 +314,9 @@ func (gpu *gpuContext) initialize() error {
 		{2, 4, 4 * 4},
 		{3, 4, 8 * 4},
 		{4, 1, 12 * 4},
+		{5, 4, 13 * 4},
+		{6, 4, 17 * 4},
+		{7, 4, 21 * 4},
 	}
 	for _, attribute := range attributes {
 		glEnableVertexAttribArray(attribute.index)
@@ -587,12 +590,18 @@ layout(location=1) in vec2 uv;
 layout(location=2) in vec4 color;
 layout(location=3) in vec4 rect;
 layout(location=4) in float radius;
+layout(location=5) in vec4 radii;
+layout(location=6) in vec4 border;
+layout(location=7) in vec4 borderWidths;
 uniform vec2 viewport;
 out vec2 localPosition;
 out vec2 textureUV;
 out vec4 fillColor;
 out vec4 rectBounds;
 out float cornerRadius;
+out vec4 cornerRadii;
+out vec4 borderInfo;
+out vec4 borderWidthsInfo;
 void main() {
   vec2 normalized = position / viewport;
   gl_Position = vec4(normalized.x * 2.0 - 1.0, 1.0 - normalized.y * 2.0, 0.0, 1.0);
@@ -601,6 +610,9 @@ void main() {
   fillColor = color;
   rectBounds = rect;
   cornerRadius = radius;
+  cornerRadii = radii;
+  borderInfo = border;
+  borderWidthsInfo = borderWidths;
 }
 `
 
@@ -610,6 +622,9 @@ in vec2 textureUV;
 in vec4 fillColor;
 in vec4 rectBounds;
 in float cornerRadius;
+in vec4 cornerRadii;
+in vec4 borderInfo;
+in vec4 borderWidthsInfo;
 uniform sampler2D glyphTexture;
 uniform float textContrast;
 uniform float subpixelContrast;
@@ -642,10 +657,26 @@ void main() {
     return;
   }
   vec2 center = rectBounds.xy + rectBounds.zw * 0.5;
-  float radius = min(cornerRadius, min(rectBounds.z, rectBounds.w) * 0.5);
-  vec2 q = abs(localPosition - center) - (rectBounds.zw * 0.5 - vec2(radius));
+  vec2 d = localPosition - center;
+  float radius = d.x < 0.0 ? (d.y < 0.0 ? cornerRadii.x : cornerRadii.z) : (d.y < 0.0 ? cornerRadii.y : cornerRadii.w);
+  radius = min(radius, min(rectBounds.z, rectBounds.w) * 0.5);
+  vec2 q = abs(d) - (rectBounds.zw * 0.5 - vec2(radius));
   float distance = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
   float alpha = 1.0 - smoothstep(-0.5, 0.5, distance);
+  vec4 bw = borderWidthsInfo;
+  if (bw.x + bw.y + bw.z + bw.w > 0.0) {
+    float innerRadius = d.x < 0.0 ? (d.y < 0.0 ? max(0.0, radius - max(bw.x, bw.w)) : max(0.0, radius - max(bw.z, bw.w))) : (d.y < 0.0 ? max(0.0, radius - max(bw.x, bw.y)) : max(0.0, radius - max(bw.z, bw.y)));
+    vec2 di = d - vec2((bw.w - bw.y) * 0.5, (bw.x - bw.z) * 0.5);
+    vec2 halfInner = rectBounds.zw * 0.5 - vec2((bw.w + bw.y) * 0.5, (bw.x + bw.z) * 0.5);
+    vec2 qi = abs(di) - (halfInner - vec2(innerRadius));
+    float distanceInner = length(max(qi, vec2(0.0))) + min(max(qi.x, qi.y), 0.0) - innerRadius;
+    float inner = 1.0 - smoothstep(-0.5, 0.5, distanceInner);
+    float ring = max(alpha - inner, 0.0);
+    float outAlpha = ring + fillColor.a * inner;
+    vec3 col = borderInfo.rgb * ring + fillColor.rgb * fillColor.a * inner;
+    outputColor = vec4(col / max(outAlpha, 0.004), outAlpha);
+    return;
+  }
   outputColor = vec4(fillColor.rgb, fillColor.a * alpha);
 }
 `
