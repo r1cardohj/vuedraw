@@ -1,0 +1,387 @@
+<template>
+  <View class="page">
+    <View class="header">
+      <Text class="title">Style Lab</Text>
+      <Text class="subtitle">position / inset / zIndex · opacity · transform · margin · min/max</Text>
+    </View>
+
+    <View class="row">
+      <View class="card">
+        <Text class="card-title">margin · min/max · flexGrow</Text>
+        <View class="strip">
+          <View class="chip chip-a" />
+          <View class="chip chip-b" />
+          <View class="chip chip-c" />
+          <Text class="strip-label">三个色块各带 margin: 8px</Text>
+        </View>
+        <View class="grow-row">
+          <View class="grow-a" :style="{ maxWidth: constrained ? 140 : undefined }" @layout="growA = Math.round($event.width)" />
+          <View class="grow-b" @layout="growB = Math.round($event.width)" />
+        </View>
+        <Text class="hint">A {{ growA }}px · B {{ growB }}px（grow 1:1{{ constrained ? '，A 上限 140' : '' }}）</Text>
+        <Button class="btn" @click="constrained = !constrained">{{ constrained ? '去掉 maxWidth' : '给 A 加 maxWidth 140' }}</Button>
+      </View>
+
+      <View class="card">
+        <Text class="card-title">opacity（嵌套相乘）</Text>
+        <View class="btn-row">
+          <Button class="btn" @click="opacity = 1">100%</Button>
+          <Button class="btn" @click="opacity = 0.5">50%</Button>
+          <Button class="btn" @click="opacity = 0.2">20%</Button>
+        </View>
+        <View class="opacity-stage">
+          <View class="opacity-group" :style="{ opacity }">
+            <View class="opacity-red">
+              <Text class="opacity-label">外层 {{ Math.round(opacity * 100) }}%</Text>
+            </View>
+            <View class="opacity-blue">
+              <Text class="opacity-label">内层再 ×50%</Text>
+            </View>
+          </View>
+        </View>
+        <Text class="hint">文字随透明度关闭 subpixel 渲染，蓝色块实际透明度 {{ Math.round(opacity * 50) }}%</Text>
+      </View>
+    </View>
+
+    <View class="row">
+      <View class="card">
+        <Text class="card-title">transform（命中测试跟随）</Text>
+        <View class="btn-row">
+          <Button class="btn" @click="transform = ''">无</Button>
+          <Button class="btn" @click="transform = 'translate(36px, 14px)'">translate</Button>
+          <Button class="btn" @click="transform = 'scale(1.5)'">scale 1.5</Button>
+          <Button class="btn" @click="transform = 'scale(0.6)'">scale 0.6</Button>
+        </View>
+        <View class="stage">
+          <View class="target" :style="{ transform }" @click="clicks += 1">
+            <Text class="target-label">点我 +1</Text>
+          </View>
+          <View class="anchor" />
+          <Text class="stage-label">灰色块位置不变（transform 不影响布局）</Text>
+        </View>
+        <Text class="hint">点击次数 {{ clicks }} · transform: {{ transform || 'none' }}</Text>
+      </View>
+
+      <View class="card">
+        <Text class="card-title">absolute · inset · zIndex</Text>
+        <View class="btn-row">
+          <Button class="btn" @click="swapZ">交换 zIndex</Button>
+          <Button class="btn" @click="overlay = !overlay">{{ overlay ? '隐藏浮层' : '弹出浮层' }}</Button>
+        </View>
+        <View class="stage">
+          <View class="panel-a" :style="{ zIndex: zA }" @click="hit = 'A'">
+            <Text class="panel-label">Panel A（z {{ zA }}）</Text>
+          </View>
+          <View class="panel-b" :style="{ zIndex: zB }" @click="hit = 'B'">
+            <Text class="panel-label">Panel B（z {{ zB }}）</Text>
+          </View>
+          <View class="badge-host">
+            <Text class="badge-host-label">角标</Text>
+            <View class="badge" />
+          </View>
+          <View v-if="overlay" class="overlay">
+            <Text class="overlay-label">inset: 10px 的浮层</Text>
+            <Button class="btn" @click="overlay = false">关闭</Button>
+          </View>
+        </View>
+        <Text class="hint">重叠区命中: {{ hit || '无' }} · 角标 top/right: -6px</Text>
+      </View>
+    </View>
+  </View>
+</template>
+
+<script setup lang="ts">
+import { ref } from '@vuedraw/core'
+
+const constrained = ref(true)
+const growA = ref(0)
+const growB = ref(0)
+
+const opacity = ref(1)
+
+const transform = ref('')
+const clicks = ref(0)
+
+const zA = ref(2)
+const zB = ref(1)
+const hit = ref('')
+const overlay = ref(false)
+const swapZ = () => {
+  const previous = zA.value
+  zA.value = zB.value
+  zB.value = previous
+}
+</script>
+
+<style>
+.page {
+  width: 100%;
+  height: 100%;
+  padding: 24px;
+  background-color: #f3f4f6;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.header {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+}
+
+.title {
+  color: #111827;
+  font-size: 26px;
+  font-weight: 600;
+}
+
+.subtitle {
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.row {
+  flex-direction: row;
+  align-items: stretch;
+  gap: 16px;
+  flex-grow: 1;
+  width: 100%;
+}
+
+.card {
+  flex-grow: 1;
+  background-color: #ffffff;
+  border-radius: 12px;
+  padding: 16px;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.card-title {
+  color: #111827;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.hint {
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.btn-row {
+  flex-direction: row;
+  gap: 8px;
+}
+
+.btn {
+  padding-top: 6px;
+  padding-right: 12px;
+  padding-bottom: 6px;
+  padding-left: 12px;
+  background-color: #2563eb;
+  border-radius: 8px;
+  color: #ffffff;
+  font-size: 13px;
+}
+
+.strip {
+  flex-direction: row;
+  align-items: center;
+  background-color: #eef2ff;
+  border-radius: 8px;
+  height: 48px;
+  width: 100%;
+}
+
+.chip {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  margin: 8px;
+}
+
+.chip-a {
+  background-color: #6366f1;
+}
+
+.chip-b {
+  background-color: #8b5cf6;
+}
+
+.chip-c {
+  background-color: #ec4899;
+}
+
+.strip-label {
+  color: #4b5563;
+  font-size: 12px;
+  margin-left: 4px;
+}
+
+.grow-row {
+  flex-direction: row;
+  align-items: stretch;
+  gap: 8px;
+  height: 30px;
+  width: 100%;
+}
+
+.grow-a {
+  flex-grow: 1;
+  background-color: #3b82f6;
+  border-radius: 6px;
+}
+
+.grow-b {
+  flex-grow: 1;
+  background-color: #22c55e;
+  border-radius: 6px;
+}
+
+.opacity-stage {
+  flex-grow: 1;
+  width: 100%;
+  background-color: #f1f5f9;
+  border-radius: 8px;
+  align-items: center;
+  justify-content: center;
+}
+
+.opacity-group {
+  flex-direction: row;
+  gap: 12px;
+}
+
+.opacity-red {
+  width: 130px;
+  height: 90px;
+  background-color: #ef4444;
+  border-radius: 10px;
+  align-items: center;
+  justify-content: center;
+}
+
+.opacity-blue {
+  width: 130px;
+  height: 90px;
+  background-color: #3b82f6;
+  border-radius: 10px;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.5;
+}
+
+.opacity-label {
+  color: #ffffff;
+  font-size: 13px;
+}
+
+.stage {
+  flex-grow: 1;
+  width: 100%;
+  height: 190px;
+  background-color: #f1f5f9;
+  border-radius: 8px;
+  padding: 12px;
+  flex-direction: column;
+}
+
+.target {
+  width: 96px;
+  height: 40px;
+  background-color: #f97316;
+  border-radius: 8px;
+  align-items: center;
+  justify-content: center;
+}
+
+.target-label {
+  color: #ffffff;
+  font-size: 14px;
+}
+
+.anchor {
+  width: 96px;
+  height: 22px;
+  background-color: #cbd5e1;
+  border-radius: 6px;
+  margin-top: 12px;
+}
+
+.stage-label {
+  color: #94a3b8;
+  font-size: 11px;
+  margin-top: 10px;
+}
+
+.panel-a {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  width: 150px;
+  height: 78px;
+  background-color: #3b82f6;
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.panel-b {
+  position: absolute;
+  left: 80px;
+  top: 48px;
+  width: 150px;
+  height: 78px;
+  background-color: #a855f7;
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.panel-label {
+  color: #ffffff;
+  font-size: 13px;
+}
+
+.badge-host {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  width: 84px;
+  height: 40px;
+  background-color: #ffffff;
+  border-radius: 8px;
+  align-items: center;
+  justify-content: center;
+}
+
+.badge-host-label {
+  color: #374151;
+  font-size: 12px;
+}
+
+.badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  background-color: #ef4444;
+  border-radius: 9px;
+}
+
+.overlay {
+  position: absolute;
+  inset: 10px;
+  background-color: #111827;
+  opacity: 0.92;
+  border-radius: 10px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  z-index: 10;
+}
+
+.overlay-label {
+  color: #ffffff;
+  font-size: 15px;
+}
+</style>

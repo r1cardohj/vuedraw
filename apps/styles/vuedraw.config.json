@@ -1,0 +1,10 @@
+{
+  "window": {
+    "title": "Style Lab",
+    "width": 1080,
+    "height": 720,
+    "minWidth": 900,
+    "minHeight": 640,
+    "resizable": true
+  }
+}

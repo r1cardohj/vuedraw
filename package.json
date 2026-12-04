@@ -10,15 +10,17 @@
     "dev": "npm run dev --workspace @vuedraw/counter",
     "dev:todo": "npm run dev --workspace @vuedraw/todo",
     "dev:md": "npm run dev --workspace @vuedraw/markdown",
+    "dev:styles": "npm run dev --workspace @vuedraw/styles",
     "build:cli": "npm run build --workspace @vuedraw/cli",
     "build": "npm run build --workspace @vuedraw/counter",
     "build:todo": "npm run build --workspace @vuedraw/todo",
     "build:md": "npm run build --workspace @vuedraw/markdown",
+    "build:styles": "npm run build --workspace @vuedraw/styles",
     "test": "npm run test:unit && npm run test:go",
     "test:unit": "vitest run",
     "test:go": "go test ./... && go -C apps/counter vet ./... && go -C apps/todo vet ./... && go -C apps/markdown test ./... && go -C apps/markdown vet ./...",
     "test:release": "powershell -ExecutionPolicy Bypass -File scripts/release-smoke.ps1",
-    "typecheck": "vue-tsc --noEmit -p apps/counter/tsconfig.json && vue-tsc --noEmit -p apps/todo/tsconfig.json && vue-tsc --noEmit -p apps/markdown/tsconfig.json"
+    "typecheck": "vue-tsc --noEmit -p apps/counter/tsconfig.json && vue-tsc --noEmit -p apps/todo/tsconfig.json && vue-tsc --noEmit -p apps/markdown/tsconfig.json && vue-tsc --noEmit -p apps/styles/tsconfig.json"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
