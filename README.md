@@ -47,14 +47,14 @@ Declare the initial native window in `vuedraw.config.json` at the application ro
     "resizable": true
   },
   "native": {
-    "features": ["fs", "http"]
+    "features": ["fs", "http", "markdown"]
   }
 }
 ```
 
 The CLI validates this file and embeds its settings in `app.js`; development builds, split bundles, and standalone executables use the same configuration. Width, height, and minimum dimensions must be positive integers. `resizable` defaults to true. Values explicitly set through `vuedraw.Options` in `main.go` take precedence. Component layout remains in Vue and CSS.
 
-The optional `fs` and `http` native features are disabled by default. Application builds import and compile only the enabled feature packages, so disabled implementations do not enter the executable. Generic or precompiled hosts contain both implementations but enforce the same feature allowlist at runtime. After changing `native.features`, restart `npm run dev` to rebuild the Go host.
+The optional `fs`, `http`, and `markdown` native features are disabled by default. Application builds import and compile only the enabled feature packages, so disabled implementations do not enter the executable. `markdown` backs the `Markdown` component in `@vuedraw/components`. Generic or precompiled hosts contain the implementations but enforce the same feature allowlist at runtime. After changing `native.features`, restart `npm run dev` to rebuild the Go host.
 
 ## Run
 

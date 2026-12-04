@@ -1,10 +1,21 @@
+import { chmodSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 
+const distDirectory = fileURLToPath(new URL('./dist', import.meta.url))
+
 export default defineConfig({
+  plugins: [
+    {
+      name: 'vuedraw-cli-executable',
+      closeBundle() {
+        chmodSync(fileURLToPath(new URL('./dist/cli.js', import.meta.url)), 0o755)
+      },
+    },
+  ],
   build: {
     target: 'node22',
-    outDir: fileURLToPath(new URL('./dist', import.meta.url)),
+    outDir: distDirectory,
     emptyOutDir: true,
     minify: false,
     lib: {

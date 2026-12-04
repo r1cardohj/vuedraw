@@ -43,6 +43,10 @@ export function nativeFeatureSource(features: NativeFeature[]): string {
     imports.push('  nativehttp "github.com/r1cardohj/vuedraw/native/http"')
     registrations.push('  nativehttp.Register(native.Default)')
   }
+  if (features.includes('markdown')) {
+    imports.push('  nativemarkdown "github.com/r1cardohj/vuedraw/native/markdown"')
+    registrations.push('  nativemarkdown.Register(native.Default)')
+  }
   return `package main\n\nimport (\n${imports.join('\n')}\n)\n\nfunc init() {\n${registrations.join('\n')}\n}\n`
 }
 

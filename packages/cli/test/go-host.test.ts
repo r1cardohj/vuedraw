@@ -10,10 +10,12 @@ const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
 
 it('generates only selected native feature imports', () => {
   expect(nativeFeatureSource([])).toBe('package main\n')
-  const source = nativeFeatureSource(['fs', 'http'])
+  const source = nativeFeatureSource(['fs', 'http', 'markdown'])
   expect(source).toContain('nativefs.Register(native.Default)')
   expect(source).toContain('nativehttp.Register(native.Default)')
+  expect(source).toContain('nativemarkdown.Register(native.Default)')
   expect(nativeFeatureSource(['http'])).not.toContain('native/fs')
+  expect(nativeFeatureSource(['http'])).not.toContain('native/markdown')
 })
 
 it('builds a generated application Go module', async () => {

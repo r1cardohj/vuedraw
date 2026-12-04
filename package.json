@@ -10,6 +10,7 @@
     "dev": "npm run dev --workspace @vuedraw/counter",
     "dev:todo": "npm run dev --workspace @vuedraw/todo",
     "dev:md": "npm run dev --workspace @vuedraw/markdown",
+    "build:cli": "npm run build --workspace @vuedraw/cli",
     "build": "npm run build --workspace @vuedraw/counter",
     "build:todo": "npm run build --workspace @vuedraw/todo",
     "build:md": "npm run build --workspace @vuedraw/markdown",
