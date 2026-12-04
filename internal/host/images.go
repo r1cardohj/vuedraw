@@ -92,5 +92,11 @@ func drawImage(target *image.RGBA, command renderCommand) {
 	}
 	scaled := image.NewRGBA(image.Rect(0, 0, w, h))
 	xdraw.ApproxBiLinear.Scale(scaled, scaled.Bounds(), img, img.Bounds(), xdraw.Src, nil)
+	if alpha := parseColor(command.Color).A; alpha < 255 {
+		// scaled.Pix is premultiplied: RGB must fade with alpha.
+		for index := range scaled.Pix {
+			scaled.Pix[index] = uint8(uint32(scaled.Pix[index]) * uint32(alpha) / 255)
+		}
+	}
 	draw.Draw(target, bounds, scaled, bounds.Min.Sub(image.Pt(int(command.X), int(command.Y))), draw.Over)
 }

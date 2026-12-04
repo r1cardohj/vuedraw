@@ -656,7 +656,7 @@ void main() {
       return;
     }
     if (cornerRadius < -1.5) {
-      outputColor = vec4(texel.rgb / max(texel.a, 0.004), texel.a);
+      outputColor = vec4(texel.rgb / max(texel.a, 0.004), texel.a * fillColor.a);
     } else {
       outputColor = vec4(fillColor.rgb, fillColor.a * textCoverage(texel.r, fillColor.rgb, textContrast, rectBounds.w, textGamma));
     }

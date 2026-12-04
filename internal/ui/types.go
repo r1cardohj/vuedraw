@@ -15,17 +15,35 @@ type Measurer interface {
 type Style struct {
 	Width           any      `json:"width"`
 	Height          any      `json:"height"`
+	MinWidth        any      `json:"minWidth"`
+	MaxWidth        any      `json:"maxWidth"`
+	MinHeight       any      `json:"minHeight"`
+	MaxHeight       any      `json:"maxHeight"`
 	Padding         *float64 `json:"padding"`
 	PaddingTop      *float64 `json:"paddingTop"`
 	PaddingRight    *float64 `json:"paddingRight"`
 	PaddingBottom   *float64 `json:"paddingBottom"`
 	PaddingLeft     *float64 `json:"paddingLeft"`
+	Margin          *float64 `json:"margin"`
+	MarginTop       *float64 `json:"marginTop"`
+	MarginRight     *float64 `json:"marginRight"`
+	MarginBottom    *float64 `json:"marginBottom"`
+	MarginLeft      *float64 `json:"marginLeft"`
 	Gap             float64  `json:"gap"`
 	FlexGrow        *float64 `json:"flexGrow"`
 	FlexShrink      *float64 `json:"flexShrink"`
 	FlexDirection   string   `json:"flexDirection"`
 	AlignItems      string   `json:"alignItems"`
 	JustifyContent  string   `json:"justifyContent"`
+	Position        string   `json:"position"`
+	Inset           any      `json:"inset"`
+	Top             any      `json:"top"`
+	Right           any      `json:"right"`
+	Bottom          any      `json:"bottom"`
+	Left            any      `json:"left"`
+	ZIndex          float64  `json:"zIndex"`
+	Opacity         *float64 `json:"opacity"`
+	Transform       string   `json:"transform"`
 	OverflowY       string   `json:"overflowY"`
 	BackgroundColor string   `json:"backgroundColor"`
 	BorderRadius    float64  `json:"borderRadius"`

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -59,6 +60,121 @@ func edgesOf(style Style) edges {
 		result.left = *style.PaddingLeft
 	}
 	return result
+}
+
+func marginsOf(style Style) edges {
+	margin := 0.0
+	if style.Margin != nil {
+		margin = *style.Margin
+	}
+	result := edges{top: margin, right: margin, bottom: margin, left: margin}
+	if style.MarginTop != nil {
+		result.top = *style.MarginTop
+	}
+	if style.MarginRight != nil {
+		result.right = *style.MarginRight
+	}
+	if style.MarginBottom != nil {
+		result.bottom = *style.MarginBottom
+	}
+	if style.MarginLeft != nil {
+		result.left = *style.MarginLeft
+	}
+	return result
+}
+
+// clampSize applies min/max constraints; min wins over max, as in CSS.
+func clampSize(style Style, size Size, availableWidth, availableHeight float64) Size {
+	if value, ok := length(style.MaxWidth, availableWidth); ok {
+		size.Width = math.Min(size.Width, math.Max(0, value))
+	}
+	if value, ok := length(style.MinWidth, availableWidth); ok {
+		size.Width = math.Max(size.Width, math.Max(0, value))
+	}
+	if value, ok := length(style.MaxHeight, availableHeight); ok {
+		size.Height = math.Min(size.Height, math.Max(0, value))
+	}
+	if value, ok := length(style.MinHeight, availableHeight); ok {
+		size.Height = math.Max(size.Height, math.Max(0, value))
+	}
+	return size
+}
+
+func flowMainExtent(sizes []Size, margins []edges, gap float64, isRow bool) float64 {
+	total := math.Max(0, float64(len(sizes)-1)) * gap
+	for index, size := range sizes {
+		if isRow {
+			total += size.Width + margins[index].left + margins[index].right
+		} else {
+			total += size.Height + margins[index].top + margins[index].bottom
+		}
+	}
+	return total
+}
+
+// flexResolve distributes free main-axis space by grow weights (or shrinks
+// by base-size × shrink weights), freezing children whose min/max clamp
+// binds and redistributing the remainder, as in CSS flex resolution.
+func flexResolve(flow []*Node, sizes []Size, margins []edges, gap, innerMain, innerWidth, innerHeight float64, isRow, growing bool) {
+	mainOf := func(size Size) float64 {
+		if isRow {
+			return size.Width
+		}
+		return size.Height
+	}
+	base := make([]Size, len(sizes))
+	copy(base, sizes)
+	frozen := make([]bool, len(flow))
+	for {
+		occupied := math.Max(0, float64(len(flow)-1)) * gap
+		weights := make([]float64, len(flow))
+		weightSum := 0.0
+		for index, child := range flow {
+			size := base[index]
+			if frozen[index] {
+				size = sizes[index]
+			}
+			if isRow {
+				occupied += size.Width + margins[index].left + margins[index].right
+			} else {
+				occupied += size.Height + margins[index].top + margins[index].bottom
+			}
+			if !frozen[index] {
+				if growing {
+					weights[index] = grow(child.Style)
+				} else {
+					weights[index] = mainOf(base[index]) * shrink(child.Style)
+				}
+				weightSum += weights[index]
+			}
+		}
+		free := innerMain - occupied
+		if weightSum <= 0 || free == 0 || (free > 0) != growing {
+			return
+		}
+		violation := false
+		for index, child := range flow {
+			if frozen[index] || weights[index] == 0 {
+				continue
+			}
+			candidate := base[index]
+			value := math.Max(0, mainOf(base[index])+free*weights[index]/weightSum)
+			if isRow {
+				candidate.Width = value
+			} else {
+				candidate.Height = value
+			}
+			clamped := clampSize(child.Style, candidate, innerWidth, innerHeight)
+			if mainOf(clamped) != mainOf(candidate) {
+				frozen[index] = true
+				violation = true
+			}
+			sizes[index] = clamped
+		}
+		if !violation {
+			return
+		}
+	}
 }
 
 func isText(node *Node) bool {
@@ -127,24 +243,28 @@ func (e *Engine) measureElement(node *Node, availableWidth, availableHeight floa
 		metrics := e.measurer.Measure(elementText(node), fontSize(style), fontWeight(style), style.LineHeight)
 		contentWidth, contentHeight = metrics.Width, metrics.Height
 	} else {
-		sizes := make([]Size, len(node.Children))
-		for index, child := range node.Children {
-			sizes[index] = e.measureElement(child, availableWidth-horizontal, availableHeight-vertical)
+		flowCount := 0
+		for _, child := range node.Children {
+			if child.Style.Position == "absolute" {
+				continue
+			}
+			flowCount++
+			margin := marginsOf(child.Style)
+			size := e.measureElement(child, availableWidth-horizontal, availableHeight-vertical)
+			width := size.Width + margin.left + margin.right
+			height := size.Height + margin.top + margin.bottom
+			if style.FlexDirection == "row" {
+				contentWidth += width
+				contentHeight = math.Max(contentHeight, height)
+			} else {
+				contentWidth = math.Max(contentWidth, width)
+				contentHeight += height
+			}
 		}
-		totalGap := math.Max(0, float64(len(node.Children)-1)) * style.Gap
+		totalGap := math.Max(0, float64(flowCount-1)) * style.Gap
 		if style.FlexDirection == "row" {
-			for _, child := range sizes {
-				contentWidth += child.Width
-			}
 			contentWidth += totalGap
-			for _, child := range sizes {
-				contentHeight = math.Max(contentHeight, child.Height)
-			}
 		} else {
-			for _, child := range sizes {
-				contentWidth = math.Max(contentWidth, child.Width)
-				contentHeight += child.Height
-			}
 			contentHeight += totalGap
 		}
 	}
@@ -156,7 +276,7 @@ func (e *Engine) measureElement(node *Node, availableWidth, availableHeight floa
 	if resolved, ok := length(style.Height, availableHeight); ok {
 		height = resolved
 	}
-	return Size{Width: width, Height: height}
+	return clampSize(style, Size{Width: width, Height: height}, availableWidth, availableHeight)
 }
 
 func grow(style Style) float64 {
@@ -197,6 +317,29 @@ func (e *Engine) resolveScrollbar(box *Box) *Scrollbar {
 }
 
 func (e *Engine) layoutElement(node *Node, x, y, availableWidth, availableHeight float64, override *Size) *Box {
+	t := parseTransform(node.Style.Transform)
+	if t.sx != 1 || t.sy != 1 {
+		base := Size{}
+		if override != nil {
+			base = *override
+		} else {
+			base = e.measureElement(node, availableWidth, availableHeight)
+		}
+		scaled := scaleNode(node, t.sx, t.sy)
+		scaled.Style.Transform = ""
+		scaledOverride := Size{Width: base.Width * t.sx, Height: base.Height * t.sy}
+		box := e.layoutElement(scaled, x, y, availableWidth*t.sx, availableHeight*t.sy, &scaledOverride)
+		shiftBox(box, (base.Width-box.Width)/2+t.tx, (base.Height-box.Height)/2+t.ty)
+		return box
+	}
+	box := e.layoutBox(node, x, y, availableWidth, availableHeight, override)
+	if t.tx != 0 || t.ty != 0 {
+		shiftBox(box, t.tx, t.ty)
+	}
+	return box
+}
+
+func (e *Engine) layoutBox(node *Node, x, y, availableWidth, availableHeight float64, override *Size) *Box {
 	style := node.Style
 	measured := Size{}
 	if override == nil {
@@ -212,83 +355,44 @@ func (e *Engine) layoutElement(node *Node, x, y, availableWidth, availableHeight
 
 	innerWidth := math.Max(0, box.Width-edge.left-edge.right)
 	innerHeight := math.Max(0, box.Height-edge.top-edge.bottom)
-	sizes := make([]Size, len(node.Children))
-	for index, child := range node.Children {
+	var flow, absolute []*Node
+	for _, child := range node.Children {
+		if child.Style.Position == "absolute" {
+			absolute = append(absolute, child)
+		} else {
+			flow = append(flow, child)
+		}
+	}
+	sizes := make([]Size, len(flow))
+	margins := make([]edges, len(flow))
+	for index, child := range flow {
 		sizes[index] = e.measureElement(child, innerWidth, innerHeight)
+		margins[index] = marginsOf(child.Style)
 	}
 	gap := style.Gap
 	isRow := style.FlexDirection == "row"
-	occupiedMain := math.Max(0, float64(len(node.Children)-1)) * gap
-	for _, child := range sizes {
-		if isRow {
-			occupiedMain += child.Width
-		} else {
-			occupiedMain += child.Height
-		}
-	}
+	occupiedMain := flowMainExtent(sizes, margins, gap, isRow)
 	innerMain := innerHeight
 	if isRow {
 		innerMain = innerWidth
 	}
 	freeMain := math.Max(0, innerMain-occupiedMain)
 	if occupiedMain > innerMain && !(style.OverflowY == "scroll" && !isRow) {
-		weights := make([]float64, len(node.Children))
-		totalWeight := 0.0
-		for index, child := range node.Children {
-			base := sizes[index].Height
-			if isRow {
-				base = sizes[index].Width
-			}
-			weights[index] = base * shrink(child.Style)
-			totalWeight += weights[index]
-		}
-		overflow := occupiedMain - innerMain
-		if totalWeight > 0 {
-			for index := range sizes {
-				base := sizes[index].Height
-				if isRow {
-					base = sizes[index].Width
-				}
-				value := math.Max(0, base-overflow*weights[index]/totalWeight)
-				if isRow {
-					sizes[index].Width = value
-				} else {
-					sizes[index].Height = value
-				}
-			}
-			occupiedMain = math.Max(0, float64(len(node.Children)-1)) * gap
-			for _, child := range sizes {
-				if isRow {
-					occupiedMain += child.Width
-				} else {
-					occupiedMain += child.Height
-				}
-			}
-		}
+		flexResolve(flow, sizes, margins, gap, innerMain, innerWidth, innerHeight, isRow, false)
+		occupiedMain = flowMainExtent(sizes, margins, gap, isRow)
 		freeMain = math.Max(0, innerMain-occupiedMain)
 	}
-	totalGrow := 0.0
-	for _, child := range node.Children {
-		totalGrow += grow(child.Style)
-	}
-	if totalGrow > 0 && freeMain > 0 {
-		for index, child := range node.Children {
-			growth := freeMain * grow(child.Style) / totalGrow
-			if isRow {
-				sizes[index].Width += growth
-			} else {
-				sizes[index].Height += growth
-			}
-			occupiedMain += growth
-		}
+	if freeMain > 0 {
+		flexResolve(flow, sizes, margins, gap, innerMain, innerWidth, innerHeight, isRow, true)
+		occupiedMain = flowMainExtent(sizes, margins, gap, isRow)
 		freeMain = math.Max(0, innerMain-occupiedMain)
 	}
 	if style.OverflowY == "scroll" {
 		contentHeight := occupiedMain
 		if isRow {
 			contentHeight = 0
-			for _, child := range sizes {
-				contentHeight = math.Max(contentHeight, child.Height)
+			for index, child := range sizes {
+				contentHeight = math.Max(contentHeight, child.Height+margins[index].top+margins[index].bottom)
 			}
 		}
 		box.MaxScrollY = math.Max(0, contentHeight-innerHeight)
@@ -297,7 +401,7 @@ func (e *Engine) layoutElement(node *Node, x, y, availableWidth, availableHeight
 	box.Scrollbar = e.resolveScrollbar(box)
 	if isRow && style.AlignItems == "stretch" {
 		for index := range sizes {
-			sizes[index].Height = innerHeight
+			sizes[index].Height = math.Max(0, innerHeight-margins[index].top-margins[index].bottom)
 		}
 	}
 	justifyOffset := 0.0
@@ -307,11 +411,12 @@ func (e *Engine) layoutElement(node *Node, x, y, availableWidth, availableHeight
 		justifyOffset = freeMain
 	}
 	mainOffset := justifyOffset
-	for index, child := range node.Children {
+	for index, child := range flow {
 		childSize := sizes[index]
-		freeCross := innerWidth - childSize.Width
+		margin := margins[index]
+		freeCross := innerWidth - childSize.Width - margin.left - margin.right
 		if isRow {
-			freeCross = innerHeight - childSize.Height
+			freeCross = innerHeight - childSize.Height - margin.top - margin.bottom
 		}
 		crossOffset := 0.0
 		if style.AlignItems == "center" {
@@ -319,23 +424,76 @@ func (e *Engine) layoutElement(node *Node, x, y, availableWidth, availableHeight
 		} else if style.AlignItems == "flex-end" {
 			crossOffset = freeCross
 		}
-		childX := x + edge.left + crossOffset
-		childY := y + edge.top + mainOffset - box.ScrollTop
+		childX := x + edge.left + crossOffset + margin.left
+		childY := y + edge.top + mainOffset + margin.top - box.ScrollTop
 		if isRow {
-			childX = x + edge.left + mainOffset
-			childY = y + edge.top + crossOffset - box.ScrollTop
+			childX = x + edge.left + mainOffset + margin.left
+			childY = y + edge.top + crossOffset + margin.top - box.ScrollTop
 		}
 		childOverride := childSize
 		childBox := e.layoutElement(child, childX, childY, innerWidth, innerHeight, &childOverride)
 		childBox.Parent = box
 		box.Children = append(box.Children, childBox)
 		if isRow {
-			mainOffset += childSize.Width + gap
+			mainOffset += childSize.Width + margin.left + margin.right + gap
 		} else {
-			mainOffset += childSize.Height + gap
+			mainOffset += childSize.Height + margin.top + margin.bottom + gap
 		}
 	}
+	for _, child := range absolute {
+		childBox := e.layoutAbsolute(child, box, innerWidth, innerHeight)
+		childBox.Parent = box
+		box.Children = append(box.Children, childBox)
+	}
+	sort.SliceStable(box.Children, func(i, j int) bool {
+		return box.Children[i].Node.Style.ZIndex < box.Children[j].Node.Style.ZIndex
+	})
 	return box
+}
+
+// layoutAbsolute positions an out-of-flow child against its parent's
+// padding box. With no insets it lands at the padding-box origin.
+func (e *Engine) layoutAbsolute(node *Node, parent *Box, innerWidth, innerHeight float64) *Box {
+	style := node.Style
+	edge := edgesOf(parent.Node.Style)
+	margin := marginsOf(style)
+	left, hasLeft := length(style.Left, innerWidth)
+	if !hasLeft {
+		left, hasLeft = length(style.Inset, innerWidth)
+	}
+	right, hasRight := length(style.Right, innerWidth)
+	if !hasRight {
+		right, hasRight = length(style.Inset, innerWidth)
+	}
+	top, hasTop := length(style.Top, innerHeight)
+	if !hasTop {
+		top, hasTop = length(style.Inset, innerHeight)
+	}
+	bottom, hasBottom := length(style.Bottom, innerHeight)
+	if !hasBottom {
+		bottom, hasBottom = length(style.Inset, innerHeight)
+	}
+	size := e.measureElement(node, innerWidth, innerHeight)
+	if _, explicit := length(style.Width, innerWidth); !explicit && hasLeft && hasRight {
+		size.Width = math.Max(0, innerWidth-left-right-margin.left-margin.right)
+	}
+	if _, explicit := length(style.Height, innerHeight); !explicit && hasTop && hasBottom {
+		size.Height = math.Max(0, innerHeight-top-bottom-margin.top-margin.bottom)
+	}
+	size = clampSize(style, size, innerWidth, innerHeight)
+	x := parent.X + edge.left + margin.left
+	if hasLeft {
+		x += left
+	} else if hasRight {
+		x = parent.X + edge.left + innerWidth - right - size.Width - margin.right
+	}
+	y := parent.Y + edge.top + margin.top - parent.ScrollTop
+	if hasTop {
+		y += top
+	} else if hasBottom {
+		y = parent.Y + edge.top + innerHeight - bottom - size.Height - margin.bottom - parent.ScrollTop
+	}
+	return e.layoutElement(node, x, y, innerWidth, innerHeight, &size)
 }
 
 func utf16ToRuneIndex(value string, units int) int {
@@ -493,7 +651,7 @@ func (e *Engine) inputDisplay(box *Box) inputDisplay {
 	return inputDisplay{text: text, x: originX - (offset - windowStart), clip: clip, offset: offset}
 }
 
-func (e *Engine) textareaCommands(box *Box, focusedID int, parentClip *ClipRect, bg string) []Command {
+func (e *Engine) textareaCommands(box *Box, focusedID int, parentClip *ClipRect, bg string, opacity float64) []Command {
 	edge := edgesOf(box.Node.Style)
 	size := fontSize(box.Node.Style)
 	contentWidth := math.Max(0, box.Width-edge.left-edge.right)
@@ -514,7 +672,7 @@ func (e *Engine) textareaCommands(box *Box, focusedID int, parentClip *ClipRect,
 	end := max(box.Node.SelectionStart, box.Node.SelectionEnd)
 	if focused && start != end {
 		for _, rect := range layout.Selection(utf16ToRuneIndex(box.Node.Value, start), utf16ToRuneIndex(box.Node.Value, end)) {
-			commands = append(commands, Command{Kind: "rect", X: originX + float64(rect.X), Y: originY + float64(rect.Y), Width: float64(rect.W), Height: float64(rect.H), Color: "#007aff66", Clip: textClip})
+			commands = append(commands, Command{Kind: "rect", X: originX + float64(rect.X), Y: originY + float64(rect.Y), Width: float64(rect.W), Height: float64(rect.H), Color: withOpacity("#007aff66", opacity), Clip: textClip})
 		}
 	}
 	textColor := box.Node.Style.Color
@@ -536,10 +694,10 @@ func (e *Engine) textareaCommands(box *Box, focusedID int, parentClip *ClipRect,
 		selStart = utf16ToRuneIndex(box.Node.Value, start)
 		selEnd = utf16ToRuneIndex(box.Node.Value, end)
 	}
-	commands = append(commands, Command{Kind: "text", Text: elementText(box.Node), X: originX, Y: originY + baseline, Width: contentWidth, Color: textColor, FontSize: size, FontWeight: fontWeight(box.Node.Style), LineHeight: box.Node.Style.LineHeight, Opaque: textBg != "", Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
+	commands = append(commands, Command{Kind: "text", Text: elementText(box.Node), X: originX, Y: originY + baseline, Width: contentWidth, Color: withOpacity(textColor, opacity), FontSize: size, FontWeight: fontWeight(box.Node.Style), LineHeight: box.Node.Style.LineHeight, Opaque: textBg != "" && opacity >= 1, Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
 	if focused && start == end && e.caretVisible {
 		caret := e.inputCaret(box)
-		commands = append(commands, Command{Kind: "rect", X: caret.X, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: "#007aff", Radius: 1, Clip: textClip})
+		commands = append(commands, Command{Kind: "rect", X: caret.X, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: withOpacity("#007aff", opacity), Radius: 1, Clip: textClip})
 	}
 	return commands
 }
@@ -640,12 +798,46 @@ func overlayBackground(bg, overlay string) string {
 	return fmt.Sprintf("#%02x%02x%02x", out[0], out[1], out[2])
 }
 
-func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentClipped bool, parentBg string) []Command {
+// withOpacity multiplies a color's alpha channel, the per-command carrier
+// of Style.Opacity. Accepts #rgb, #rrggbb and #rrggbbaa.
+func withOpacity(color string, opacity float64) string {
+	if opacity >= 1 || color == "" {
+		return color
+	}
+	value := strings.TrimPrefix(color, "#")
+	switch len(value) {
+	case 3, 4:
+		expanded := make([]byte, 0, len(value)*2)
+		for index := 0; index < len(value); index++ {
+			expanded = append(expanded, value[index], value[index])
+		}
+		value = string(expanded)
+	}
+	if len(value) != 6 && len(value) != 8 {
+		return color
+	}
+	number, err := strconv.ParseUint(value, 16, 32)
+	if err != nil {
+		return color
+	}
+	alpha := 255.0
+	if len(value) == 8 {
+		alpha = float64(number & 0xff)
+		number >>= 8
+	}
+	alpha *= math.Max(0, opacity)
+	return fmt.Sprintf("#%06x%02x", number, int(math.Round(alpha)))
+}
+
+func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentClipped bool, parentBg string, opacity float64) []Command {
 	commands := []Command{}
 	if parentClipped && parentClip == nil {
 		return commands
 	}
 	style := box.Node.Style
+	if style.Opacity != nil {
+		opacity *= math.Max(0, math.Min(1, *style.Opacity))
+	}
 	bg := parentBg
 	if opaqueBackground(style.BackgroundColor) {
 		bg = style.BackgroundColor
@@ -662,16 +854,16 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 			if fill == "" {
 				fill = "#00000000"
 			}
-			commands = append(commands, Command{Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: fill, Radius: style.BorderRadius, Radii: cornerRadii(style), BorderWidth: style.BorderWidth, BorderColor: style.BorderColor, BorderWidths: widths, Clip: clip})
+			commands = append(commands, Command{Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: withOpacity(fill, opacity), Radius: style.BorderRadius, Radii: cornerRadii(style), BorderWidth: style.BorderWidth, BorderColor: withOpacity(style.BorderColor, opacity), BorderWidths: widths, Clip: clip})
 			if box.Node.Type == "button" {
 				if overlay := e.buttonOverlay(box.Node.ID); overlay != "" {
-					commands = append(commands, Command{Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: overlay, Radius: style.BorderRadius, Radii: cornerRadii(style), Clip: clip})
+					commands = append(commands, Command{Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: withOpacity(overlay, opacity), Radius: style.BorderRadius, Radii: cornerRadii(style), Clip: clip})
 				}
 			}
 		}
 	}
 	if box.Node.Type == "textarea" {
-		commands = append(commands, e.textareaCommands(box, focusedID, parentClip, bg)...)
+		commands = append(commands, e.textareaCommands(box, focusedID, parentClip, bg, opacity)...)
 	} else if isText(box.Node) {
 		edge := edgesOf(style)
 		size := fontSize(style)
@@ -705,7 +897,7 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 				start := e.measurer.Measure(utf16Prefix(box.Node.Value, selectionStart), size, fontWeight(style), style.LineHeight).Width
 				end := e.measurer.Measure(utf16Prefix(box.Node.Value, selectionEnd), size, fontWeight(style), style.LineHeight).Width
 				caret := e.inputCaret(box)
-				commands = append(commands, Command{Kind: "rect", X: box.X + edge.left + start - display.offset, Y: caret.Y, Width: end - start, Height: caret.Height, Color: "#007aff66", Clip: textClip})
+				commands = append(commands, Command{Kind: "rect", X: box.X + edge.left + start - display.offset, Y: caret.Y, Width: end - start, Height: caret.Height, Color: withOpacity("#007aff66", opacity), Clip: textClip})
 			}
 			textBg := bg
 			if overlay := e.buttonOverlay(box.Node.ID); overlay != "" {
@@ -735,10 +927,10 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 				}
 			}
 		}
-		commands = append(commands, Command{Kind: "text", Text: display.text, X: display.x, Y: baseline, Width: textWidth, Color: textColor, FontSize: size, FontWeight: fontWeight(style), LineHeight: style.LineHeight, Spans: box.Node.Spans, HoverSpan: hoverSpan, Opaque: textBg != "", Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
+		commands = append(commands, Command{Kind: "text", Text: display.text, X: display.x, Y: baseline, Width: textWidth, Color: withOpacity(textColor, opacity), FontSize: size, FontWeight: fontWeight(style), LineHeight: style.LineHeight, Spans: box.Node.Spans, HoverSpan: hoverSpan, Opaque: textBg != "" && opacity >= 1, Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
 			if focusedInput && !hasSelection && e.caretVisible {
 				caret := e.inputCaret(box)
-				commands = append(commands, Command{Kind: "rect", X: caret.X - display.offset, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: "#007aff", Radius: 1, Clip: textClip})
+				commands = append(commands, Command{Kind: "rect", X: caret.X - display.offset, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: withOpacity("#007aff", opacity), Radius: 1, Clip: textClip})
 			}
 		}
 	}
@@ -748,7 +940,7 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 			clip = intersectClip(parentClip, boxClip(box))
 		}
 		if !parentClipped || clip != nil {
-			commands = append(commands, Command{Kind: "image", Src: box.Node.Src, X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Radius: style.BorderRadius, Clip: clip})
+			commands = append(commands, Command{Kind: "image", Src: box.Node.Src, X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Radius: style.BorderRadius, Color: withOpacity("#ffffff", opacity), Clip: clip})
 		}
 	}
 	childClip := parentClip
@@ -758,11 +950,11 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 		childClipped = true
 	}
 	for _, child := range box.Children {
-		commands = append(commands, e.commands(child, focusedID, childClip, childClipped, bg)...)
+		commands = append(commands, e.commands(child, focusedID, childClip, childClipped, bg, opacity)...)
 	}
 	if box.Scrollbar != nil {
 		bar := box.Scrollbar
-		commands = append(commands, Command{Kind: "rect", X: bar.X, Y: bar.ThumbY, Width: bar.Width, Height: bar.ThumbHeight, Color: bar.Color, Radius: bar.Width / 2, Clip: parentClip})
+		commands = append(commands, Command{Kind: "rect", X: bar.X, Y: bar.ThumbY, Width: bar.Width, Height: bar.ThumbHeight, Color: withOpacity(bar.Color, opacity), Radius: bar.Width / 2, Clip: parentClip})
 	}
 	return commands
 }
@@ -774,14 +966,18 @@ func (e *Engine) Render(roots []*Node, focusedID int) Frame {
 	boxes := make([]*Box, len(roots))
 	seen := make(map[int]bool)
 	for index, root := range roots {
-		boxes[index] = e.layoutElement(root, 0, 0, e.viewport.Width, e.viewport.Height, nil)
+		margin := marginsOf(root.Style)
+		boxes[index] = e.layoutElement(root, margin.left, margin.top, e.viewport.Width, e.viewport.Height, nil)
 		markSeen(root, seen)
 	}
+	sort.SliceStable(boxes, func(i, j int) bool {
+		return boxes[i].Node.Style.ZIndex < boxes[j].Node.Style.ZIndex
+	})
 	e.prune(seen)
 	e.boxes = boxes
 	commands := []Command{}
 	for _, box := range boxes {
-		commands = append(commands, e.commands(box, focusedID, nil, false, "")...)
+		commands = append(commands, e.commands(box, focusedID, nil, false, "", 1)...)
 	}
 	var caret *Caret
 	if focusedID != 0 {

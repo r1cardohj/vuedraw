@@ -524,7 +524,7 @@ fragment float4 vuedrawFragment(
       return float4(mix(input.rectBounds.rgb, input.fillColor.rgb, cov), 1.0);
     }
     if (input.cornerRadius < -1.5) {
-      return float4(texel.rgb / max(texel.a, 0.004), texel.a);
+      return float4(texel.rgb / max(texel.a, 0.004), texel.a * input.fillColor.a);
     }
     float cov = textCoverage(texel.r, input.fillColor.rgb, viewport.contrast, input.rectBounds.w, float4(viewport.gammaX, viewport.gammaY, viewport.gammaZ, viewport.gammaW));
     return float4(input.fillColor.rgb, input.fillColor.a * cov);

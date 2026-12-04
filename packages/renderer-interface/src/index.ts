@@ -3,17 +3,46 @@ export type Length = number | `${number}%` | `${number}px`
 export interface Style {
   width?: Length
   height?: Length
+  minWidth?: Length
+  maxWidth?: Length
+  minHeight?: Length
+  maxHeight?: Length
   padding?: number
   paddingTop?: number
   paddingRight?: number
   paddingBottom?: number
   paddingLeft?: number
+  margin?: number
+  marginTop?: number
+  marginRight?: number
+  marginBottom?: number
+  marginLeft?: number
   gap?: number
   flexGrow?: number
   flexShrink?: number
   flexDirection?: 'row' | 'column'
   alignItems?: 'flex-start' | 'center' | 'flex-end'
   justifyContent?: 'flex-start' | 'center' | 'flex-end'
+  /**
+   * 'absolute' removes the element from flex flow; its containing block is
+   * the parent's padding box, positioned via top/right/bottom/left.
+   */
+  position?: 'relative' | 'absolute'
+  /** Shorthand for top/right/bottom/left; explicit sides win. */
+  inset?: Length
+  top?: Length
+  right?: Length
+  bottom?: Length
+  left?: Length
+  zIndex?: number
+  /** 0..1, multiplies into the subtree's colors. Default 1. */
+  opacity?: number
+  /**
+   * Supported functions: translate(x, y), translateX(x), translateY(y),
+   * scale(s), scale(sx, sy). Lengths are numbers or px; origin is the
+   * element center. Does not affect layout of siblings.
+   */
+  transform?: string
   overflowY?: 'visible' | 'scroll'
   backgroundColor?: string
   borderRadius?: number
