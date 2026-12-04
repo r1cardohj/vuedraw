@@ -74,6 +74,7 @@ type metalViewport struct {
 	GammaY   float32
 	GammaZ   float32
 	GammaW   float32
+	SubpixelContrast float32
 }
 
 type gpuContext struct {
@@ -253,6 +254,9 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 
 	if gpu.renderer.native != nil && gpu.renderer.native.Full() {
 		gpu.renderer.native.MakeRoom()
+		if gpu.renderer.repaint != nil {
+			gpu.renderer.repaint()
+		}
 	}
 	drawable := gpu.presenter.take()
 	if drawable == 0 {
@@ -282,6 +286,7 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 		tp := gpu.renderer.native.TextParams()
 		viewport.Contrast = tp.Contrast
 		viewport.GammaX, viewport.GammaY, viewport.GammaZ, viewport.GammaW = tp.GammaRatios[0], tp.GammaRatios[1], tp.GammaRatios[2], tp.GammaRatios[3]
+		viewport.SubpixelContrast = tp.SubpixelContrast
 	}
 	encoder.Send(
 		selector("setVertexBytes:length:atIndex:"), unsafe.Pointer(&viewport), uint(unsafe.Sizeof(viewport)), uint(1),
@@ -449,6 +454,7 @@ typedef struct {
   float gammaY;
   float gammaZ;
   float gammaW;
+  float subpixelContrast;
 } Viewport;
 
 struct VertexOutput {
@@ -484,6 +490,12 @@ float textCoverage(float a, float3 c, float contrast, float4 g) {
   return clamp(a + a * (1.0 - a) * ((g.x * f + g.y) * a + (g.z * f + g.w)), 0.0, 1.0);
 }
 
+float3 subpixelCoverage(float3 a, float3 c, float contrast, float4 g) {
+  float k = contrast * clamp(3.0 - 4.0 * dot(c, float3(0.30, 0.59, 0.11)), 0.0, 1.0);
+  float3 v = a * (k + 1.0) / (a * k + 1.0);
+  return clamp(v + v * (1.0 - v) * ((g.x * c + g.y) * v + (g.z * c + g.w)), 0.0, 1.0);
+}
+
 fragment float4 vuedrawFragment(
   VertexOutput input [[stage_in]],
   texture2d<float> glyphTexture [[texture(0)]],
@@ -492,10 +504,14 @@ fragment float4 vuedrawFragment(
   if (input.cornerRadius < 0.0) {
     constexpr sampler glyphSampler(filter::linear, address::clamp_to_edge);
     float4 texel = glyphTexture.sample(glyphSampler, input.textureUV);
+    if (input.cornerRadius < -2.5) {
+      float3 cov = subpixelCoverage(texel.rgb, input.fillColor.rgb, viewport.subpixelContrast, float4(viewport.gammaX, viewport.gammaY, viewport.gammaZ, viewport.gammaW));
+      return float4(mix(input.rectBounds.rgb, input.fillColor.rgb, cov), 1.0);
+    }
     if (input.cornerRadius < -1.5) {
       return float4(texel.rgb / max(texel.a, 0.004), texel.a);
     }
-    float cov = textCoverage(texel.r, input.fillColor.rgb, viewport.contrast, float4(viewport.gammaX, viewport.gammaY, viewport.gammaZ, viewport.gammaW));
+    float cov = texel.r;
     return float4(input.fillColor.rgb, input.fillColor.a * cov);
   }
   float2 center = input.rectBounds.xy + input.rectBounds.zw * 0.5;
@@ -509,11 +525,11 @@ fragment float4 vuedrawFragment(
 
 func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi text.GlyphImage, subX int) *glyphEntry {
 	key := nativeGlyphKey(command, g, gpu.scale, subX)
-	if entry, ok := gpu.glyphs.entries[key]; ok {
+	if entry, ok := gpu.glyphs.entries[key]; ok && !(entry.empty && gi.OK) {
 		gpu.glyphs.touch(entry)
 		return entry
 	}
-	pix, colored := nativeGlyphPixels(gpu.renderer, gi)
+	pix, colored, subpixel := nativeGlyphPixels(gpu.renderer, gi)
 	if len(pix) == 0 {
 		entry := &glyphEntry{empty: true, advance: float64(g.Advance) / gpu.scale}
 		gpu.glyphs.entries[key] = entry
@@ -569,6 +585,7 @@ func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi
 		offsetX: float64(gi.Left) / gpu.scale,
 		offsetY: float64(gi.Top) / gpu.scale,
 		colored: colored,
+		subpixel: subpixel,
 	}
 	gpu.glyphs.entries[key] = entry
 	gpu.glyphs.bytes += len(pix)
@@ -607,8 +624,8 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 				continue
 			}
 			pen := (command.X + float64(g.X)) * gpu.scale
-			gi := r.native.Glyph(g.Font, g.ID, float32(gpu.scale), float32(pen), shade, false)
-			entry := gpu.ensureNativeGlyph(command, g, gi, r.native.SubX(g.Font, float32(gpu.scale), float32(pen)))
+			gi := r.native.Glyph(g.Font, g.ID, float32(gpu.scale), float32(pen), shade, command.Opaque, true)
+			entry := gpu.ensureNativeGlyph(command, g, gi, nativeGlyphPhase(r, g.Font, float32(gpu.scale), float32(pen), command.Opaque))
 			if entry == nil || entry.empty {
 				continue
 			}
@@ -622,7 +639,9 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 			}
 			radius := -1.0
 			u0, v0, u1, v1 := 0.0, 0.0, 1.0, 1.0
-			if entry.colored {
+			if entry.subpixel {
+				radius = -3.0
+			} else if entry.colored {
 				radius = -2.0
 			} else {
 				u0 = float64(entry.region.x) / atlasSize
@@ -630,7 +649,14 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 				u1 = float64(entry.region.x+entry.region.w) / atlasSize
 				v1 = float64(entry.region.y+entry.region.h) / atlasSize
 			}
-			vertices = append(vertices, quadVertices(quad, u0, v0, u1, v1, radius)...)
+			vs := quadVertices(quad, u0, v0, u1, v1, radius)
+			if entry.subpixel {
+				bg := parseColor(command.Background)
+				for i := range vs {
+					vs[i].Rect = [4]float32{float32(bg.R) / 255, float32(bg.G) / 255, float32(bg.B) / 255, 1}
+				}
+			}
+			vertices = append(vertices, vs...)
 			ranges = appendDrawRange(ranges, int32(len(vertices)-6), entry.page.texture, command.Clip)
 		}
 	}

@@ -69,6 +69,8 @@ type Command struct {
 	Text       string    `json:"text"`
 	FontSize   float64   `json:"fontSize"`
 	FontWeight any       `json:"fontWeight"`
+	Opaque     bool      `json:"opaque"`
+	Background string    `json:"background"`
 	Clip       *ClipRect `json:"clip"`
 }
 

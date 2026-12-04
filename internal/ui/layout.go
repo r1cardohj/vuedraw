@@ -460,7 +460,7 @@ func (e *Engine) inputDisplay(box *Box) inputDisplay {
 	return inputDisplay{text: text, x: originX - (offset - windowStart), clip: clip, offset: offset}
 }
 
-func (e *Engine) textareaCommands(box *Box, focusedID int, parentClip *ClipRect) []Command {
+func (e *Engine) textareaCommands(box *Box, focusedID int, parentClip *ClipRect, bg string) []Command {
 	edge := edgesOf(box.Node.Style)
 	size := fontSize(box.Node.Style)
 	contentWidth := math.Max(0, box.Width-edge.left-edge.right)
@@ -495,7 +495,7 @@ func (e *Engine) textareaCommands(box *Box, focusedID int, parentClip *ClipRect)
 	if len(layout.Lines) > 0 {
 		baseline = float64(layout.Lines[0].Baseline)
 	}
-	commands = append(commands, Command{Kind: "text", Text: elementText(box.Node), X: originX, Y: originY + baseline, Width: contentWidth, Color: textColor, FontSize: size, FontWeight: fontWeight(box.Node.Style), Clip: textClip})
+	commands = append(commands, Command{Kind: "text", Text: elementText(box.Node), X: originX, Y: originY + baseline, Width: contentWidth, Color: textColor, FontSize: size, FontWeight: fontWeight(box.Node.Style), Opaque: bg != "" && start == end, Background: bg, Clip: textClip})
 	if focused && start == end && e.caretVisible {
 		caret := e.inputCaret(box)
 		commands = append(commands, Command{Kind: "rect", X: caret.X, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: "#007aff", Radius: 1, Clip: textClip})
@@ -521,12 +521,26 @@ func boxClip(box *Box) ClipRect {
 	return ClipRect{X: box.X, Y: box.Y, Width: box.Width, Height: box.Height}
 }
 
-func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentClipped bool) []Command {
+func opaqueBackground(color string) bool {
+	switch len(color) {
+	case 7:
+		return color[0] == '#'
+	case 9:
+		return color[0] == '#' && color[7:] == "ff"
+	}
+	return false
+}
+
+func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentClipped bool, parentBg string) []Command {
 	commands := []Command{}
 	if parentClipped && parentClip == nil {
 		return commands
 	}
 	style := box.Node.Style
+	bg := parentBg
+	if opaqueBackground(style.BackgroundColor) {
+		bg = style.BackgroundColor
+	}
 	if style.BackgroundColor != "" {
 		clip := parentClip
 		if parentClipped {
@@ -542,7 +556,7 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 		}
 	}
 	if box.Node.Type == "textarea" {
-		commands = append(commands, e.textareaCommands(box, focusedID, parentClip)...)
+		commands = append(commands, e.textareaCommands(box, focusedID, parentClip, bg)...)
 	} else if isText(box.Node) {
 		edge := edgesOf(style)
 		size := fontSize(style)
@@ -569,7 +583,7 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 				caret := e.inputCaret(box)
 				commands = append(commands, Command{Kind: "rect", X: box.X + edge.left + start - display.offset, Y: caret.Y, Width: end - start, Height: caret.Height, Color: "#007aff66", Clip: textClip})
 			}
-			commands = append(commands, Command{Kind: "text", Text: display.text, X: display.x, Y: box.Y + edge.top + size, Color: textColor, FontSize: size, FontWeight: fontWeight(style), Clip: textClip})
+			commands = append(commands, Command{Kind: "text", Text: display.text, X: display.x, Y: box.Y + edge.top + size, Color: textColor, FontSize: size, FontWeight: fontWeight(style), Opaque: bg != "" && !hasSelection, Background: bg, Clip: textClip})
 			if focusedInput && !hasSelection && e.caretVisible {
 				caret := e.inputCaret(box)
 				commands = append(commands, Command{Kind: "rect", X: caret.X - display.offset, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: "#007aff", Radius: 1, Clip: textClip})
@@ -583,7 +597,7 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 		childClipped = true
 	}
 	for _, child := range box.Children {
-		commands = append(commands, e.commands(child, focusedID, childClip, childClipped)...)
+		commands = append(commands, e.commands(child, focusedID, childClip, childClipped, bg)...)
 	}
 	if box.Scrollbar != nil {
 		bar := box.Scrollbar
@@ -606,7 +620,7 @@ func (e *Engine) Render(roots []*Node, focusedID int) Frame {
 	e.boxes = boxes
 	commands := []Command{}
 	for _, box := range boxes {
-		commands = append(commands, e.commands(box, focusedID, nil, false)...)
+		commands = append(commands, e.commands(box, focusedID, nil, false, "")...)
 	}
 	var caret *Caret
 	if focusedID != 0 {

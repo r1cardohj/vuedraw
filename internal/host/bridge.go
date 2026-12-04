@@ -76,6 +76,7 @@ func newApplicationConfigured(bundleName, bundle string, config Config) (*applic
 	app.nativeLayouts = make(map[int]nativeLayoutSignature)
 	app.nativeAnimationFrames = make(map[int]func(float64))
 	app.nativeFeatures = make(map[string]bool)
+	renderer.repaint = func() { app.invalidate() }
 	if config.NativeFeatures != nil {
 		app.nativeFeaturesSet = true
 		if err := app.setNativeFeatures(config.NativeFeatures); err != nil {

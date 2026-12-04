@@ -96,7 +96,7 @@ func (app *application) renderNative() error {
 		commands[index] = renderCommand{
 			Kind: command.Kind, X: command.X, Y: command.Y, Width: command.Width, Height: command.Height,
 			Color: command.Color, Radius: command.Radius, Text: command.Text, FontSize: command.FontSize,
-			FontWeight: command.FontWeight, Clip: clip,
+			FontWeight: command.FontWeight, Opaque: command.Opaque, Background: command.Background, Clip: clip,
 		}
 	}
 	var caret *caretInfo

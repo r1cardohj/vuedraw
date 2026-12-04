@@ -52,6 +52,8 @@ type renderCommand struct {
 	Text       string    `json:"text"`
 	FontSize   float64   `json:"fontSize"`
 	FontWeight any       `json:"fontWeight"`
+	Opaque     bool      `json:"opaque"`
+	Background string    `json:"background"`
 	Clip       *clipRect `json:"clip"`
 }
 
@@ -82,6 +84,7 @@ type renderer struct {
 	fallbackData    [][]byte
 	measurements    map[measurementKey]size
 	native          *text.System
+	repaint         func()
 }
 
 type measurementKey struct {

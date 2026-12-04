@@ -168,6 +168,8 @@ func (r *renderer) drawTextNative(target *image.RGBA, command renderCommand) {
 	clr := parseColor(command.Color)
 	shade := text.ShadeOf(clr.R, clr.G, clr.B)
 	bounds := clipBounds(target, command.Clip)
+	tp := r.native.TextParams()
+	bg := parseColor(command.Background)
 	offsetY := command.Y - float64(layout.Lines[0].Baseline)
 	for i := range layout.Lines {
 		line := &layout.Lines[i]
@@ -177,20 +179,32 @@ func (r *renderer) drawTextNative(target *image.RGBA, command renderCommand) {
 				continue
 			}
 			pen := command.X + float64(g.X)
-			gi := r.native.Glyph(g.Font, g.ID, 1, float32(pen), shade, false)
+			gi := r.native.Glyph(g.Font, g.ID, 1, float32(pen), shade, command.Opaque, true)
 					if !gi.OK {
 				continue
 			}
 			x := int(math.Floor(pen)) + int(gi.Left)
 			y := int(baseline) + int(gi.Top)
-			blitGlyph(target, bounds, r.native.MaskAtlas, r.native.ColorAtlas, gi, x, y, clr)
+			blitGlyph(target, bounds, r.native.MaskAtlas, r.native.ColorAtlas, gi, x, y, clr, bg, tp.SubpixelContrast, tp.GammaRatios)
 		}
 	}
 }
 
+// subpixelCoverage corrects the coverage of each subpixel of a subpixel
+// glyph of straight color c, as Direct2D blends ClearType text.
+func subpixelCoverage(a, c [3]float32, contrast, boost float32, g [4]float32) [3]float32 {
+	k := contrast*min(max(3-4*(0.30*c[0]+0.59*c[1]+0.11*c[2]), 0), 1) + boost
+	for i := range a {
+		v := a[i] * (k + 1) / (a[i]*k + 1)
+		a[i] = min(max(v+v*(1-v)*((g[0]*c[i]+g[1])*v+(g[2]*c[i]+g[3])), 0), 1)
+	}
+	return a
+}
+
 // blitGlyph composites a rasterized glyph: color atlas pixels are
-// premultiplied RGBA, mask atlas pixels are coverage scaled by clr.
-func blitGlyph(target *image.RGBA, bounds image.Rectangle, maskAtlas, colorAtlas *scene.Atlas, gi text.GlyphImage, x, y int, clr color.NRGBA) {
+// premultiplied RGBA, mask atlas pixels are coverage scaled by clr,
+// subpixel pixels are per-channel coverage blended against bg.
+func blitGlyph(target *image.RGBA, bounds image.Rectangle, maskAtlas, colorAtlas *scene.Atlas, gi text.GlyphImage, x, y int, clr, bg color.NRGBA, contrast float32, gamma [4]float32) {
 	rect := image.Rect(x, y, x+int(gi.W), y+int(gi.H)).Intersect(bounds)
 	if rect.Empty() || clr.A == 0 {
 		return
@@ -208,14 +222,22 @@ func blitGlyph(target *image.RGBA, bounds image.Rectangle, maskAtlas, colorAtlas
 				p := atlas.Pix[(row+px-x)*4:]
 				src = color.NRGBAModel.Convert(color.RGBA{R: p[0], G: p[1], B: p[2], A: p[3]}).(color.NRGBA)
 			} else {
-				var cov byte
 				if gi.Subpixel {
 					p := atlas.Pix[(row+px-x)*4:]
-					cov = max(p[0], p[1], p[2])
+					channels := subpixelCoverage(
+						[3]float32{float32(p[0]) / 255, float32(p[1]) / 255, float32(p[2]) / 255},
+						[3]float32{float32(clr.R) / 255, float32(clr.G) / 255, float32(clr.B) / 255},
+						contrast, 0, gamma)
+					src = color.NRGBA{
+						R: uint8(float32(bg.R) + (float32(clr.R)-float32(bg.R))*channels[0]),
+						G: uint8(float32(bg.G) + (float32(clr.G)-float32(bg.G))*channels[1]),
+						B: uint8(float32(bg.B) + (float32(clr.B)-float32(bg.B))*channels[2]),
+						A: 255,
+					}
 				} else {
-					cov = atlas.Pix[row+px-x]
+					cov := atlas.Pix[row+px-x]
+					src = color.NRGBA{R: clr.R, G: clr.G, B: clr.B, A: uint8(uint16(cov) * uint16(clr.A) / 255)}
 				}
-				src = color.NRGBA{R: clr.R, G: clr.G, B: clr.B, A: uint8(uint16(cov) * uint16(clr.A) / 255)}
 			}
 			if src.A == 0 {
 				dst += 4

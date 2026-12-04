@@ -52,6 +52,7 @@ type glyphKey struct {
 	nativeFont *text.Font
 	nativeID   uint32
 	nativeSubX int
+	nativeLCD  bool
 }
 
 type glyphEntry struct {
@@ -62,6 +63,7 @@ type glyphEntry struct {
 	offsetY  float64
 	empty    bool
 	colored  bool
+	subpixel bool
 	lastUsed uint64
 }
 
