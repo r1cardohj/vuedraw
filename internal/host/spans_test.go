@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/r1cardohj/vuedraw/internal/text"
+	"github.com/r1cardohj/vuedraw/internal/ui"
 )
 
 func TestSpansRenderStyledRuns(t *testing.T) {
@@ -44,5 +45,25 @@ func TestSpansRenderStyledRuns(t *testing.T) {
 	}
 	if spansFromJSON("not json") != "" {
 		t.Fatal("invalid span json accepted")
+	}
+}
+
+func TestTextPointerOffset(t *testing.T) {
+	renderer, err := newRenderer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renderer.native == nil {
+		t.Skip("no native text engine available")
+	}
+	e := ui.NewEngine(nativeMeasurer{renderer: renderer})
+	e.SetViewport(ui.Size{Width: 400, Height: 100})
+	node := &ui.Node{ID: 1, Type: "text", Text: "see docs now", Style: ui.Style{Wrap: true, Width: 300.0}}
+	frame := e.Render([]*ui.Node{node}, 0)
+	box := frame.Boxes[0]
+	a, okA := e.TextPointerOffset(box, box.X+2, box.Y+8)
+	b, okB := e.TextPointerOffset(box, box.X+60, box.Y+8)
+	if !okA || !okB || a >= b {
+		t.Fatalf("offsets = %d,%d (ok %v,%v), want ascending rune hits", a, b, okA, okB)
 	}
 }

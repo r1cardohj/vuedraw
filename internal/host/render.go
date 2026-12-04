@@ -43,6 +43,8 @@ type caretInfo struct {
 
 type renderCommand struct {
 	Kind       string    `json:"kind"`
+	Src        string    `json:"src"`
+	HoverSpan  int       `json:"hoverSpan"`
 	X          float64   `json:"x"`
 	Y          float64   `json:"y"`
 	Width      float64   `json:"width"`
@@ -218,6 +220,8 @@ func (r *renderer) rasterize() frameBuffer {
 			drawRect(target, command)
 		case "text":
 			r.drawText(target, command)
+		case "image":
+			drawImage(target, command)
 		}
 	}
 	if r.native != nil && r.native.Full() {

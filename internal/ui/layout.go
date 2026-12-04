@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"strconv"
@@ -393,6 +394,21 @@ func utf16Prefix(value string, offset int) string {
 	return value
 }
 
+// TextPointerOffset returns the rune of a text box at (x, y), for hit
+// testing spans of wrapped text.
+func (e *Engine) TextPointerOffset(box *Box, x, y float64) (int, bool) {
+	if box == nil || box.Node.Type != "text" {
+		return 0, false
+	}
+	edge := edgesOf(box.Node.Style)
+	width := math.Max(0, box.Width-edge.left-edge.right)
+	layout := e.measurer.Layout(box.Node.Text, width, fontSize(box.Node.Style), fontWeight(box.Node.Style), box.Node.Spans, box.Node.Style.LineHeight)
+	if len(layout.Lines) == 0 {
+		return 0, false
+	}
+	return layout.IndexAt(float32(x-box.X-edge.left), float32(y-box.Y-edge.top)), true
+}
+
 func (e *Engine) textareaLayout(box *Box) *text.Layout {
 	edge := edgesOf(box.Node.Style)
 	width := math.Max(0, box.Width-edge.left-edge.right)
@@ -702,11 +718,37 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 				selStart = utf16ToRuneIndex(box.Node.Value, selectionStart)
 				selEnd = utf16ToRuneIndex(box.Node.Value, selectionEnd)
 			}
-			commands = append(commands, Command{Kind: "text", Text: display.text, X: display.x, Y: baseline, Width: textWidth, Color: textColor, FontSize: size, FontWeight: fontWeight(style), LineHeight: style.LineHeight, Spans: box.Node.Spans, Opaque: textBg != "", Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
+			hoverSpan := -1
+		if box.Node.ID == e.hoverTextID && box.Node.Spans != "" {
+			var ends []struct {
+				End int `json:"end"`
+			}
+			if json.Unmarshal([]byte(box.Node.Spans), &ends) == nil {
+				from := 0
+				for k, sp := range ends {
+					start := from
+					from = max(sp.End, from)
+					if e.hoverTextRune >= start && e.hoverTextRune < from {
+						hoverSpan = k
+						break
+					}
+				}
+			}
+		}
+		commands = append(commands, Command{Kind: "text", Text: display.text, X: display.x, Y: baseline, Width: textWidth, Color: textColor, FontSize: size, FontWeight: fontWeight(style), LineHeight: style.LineHeight, Spans: box.Node.Spans, HoverSpan: hoverSpan, Opaque: textBg != "", Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
 			if focusedInput && !hasSelection && e.caretVisible {
 				caret := e.inputCaret(box)
 				commands = append(commands, Command{Kind: "rect", X: caret.X - display.offset, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: "#007aff", Radius: 1, Clip: textClip})
 			}
+		}
+	}
+	if box.Node.Type == "image" && box.Node.Src != "" {
+		clip := parentClip
+		if parentClipped {
+			clip = intersectClip(parentClip, boxClip(box))
+		}
+		if !parentClipped || clip != nil {
+			commands = append(commands, Command{Kind: "image", Src: box.Node.Src, X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Radius: style.BorderRadius, Clip: clip})
 		}
 	}
 	childClip := parentClip

@@ -1,13 +1,17 @@
 import { defineComponent, h, type Plugin } from '@vue/runtime-core'
 import { CheckBox } from './checkbox'
+import { Image } from './image'
 import { Input } from './input'
+import { Link } from './link'
 import { Markdown } from './markdown'
 import { ScrollView } from './scroll-view'
 import { TextArea } from './textarea'
 import { VirtualList } from './virtual-list'
 
 export { CheckBox } from './checkbox'
+export { Image } from './image'
 export { Input } from './input'
+export { Link, openURL, safeToOpen } from './link'
 export { Markdown } from './markdown'
 export type { MdNode } from './markdown'
 export { ScrollView } from './scroll-view'
@@ -48,7 +52,9 @@ export const VuedrawComponents: Plugin = {
     app.component('Text', Text)
     app.component('Button', Button)
     app.component('CheckBox', CheckBox)
+    app.component('Image', Image)
     app.component('Input', Input)
+    app.component('Link', Link)
     app.component('Markdown', Markdown)
     app.component('ScrollView', ScrollView)
     app.component('TextArea', TextArea)

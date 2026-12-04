@@ -51,6 +51,7 @@ type Style struct {
 type Node struct {
 	ID              int     `json:"id"`
 	Type            string  `json:"type"`
+	Src             string  `json:"src"`
 	Text            string  `json:"text"`
 	Value           string  `json:"value"`
 	Placeholder     string  `json:"placeholder"`
@@ -75,6 +76,8 @@ type ClipRect struct {
 
 type Command struct {
 	Kind       string    `json:"kind"`
+	Src        string    `json:"src"`
+	HoverSpan  int       `json:"hoverSpan"`
 	X          float64   `json:"x"`
 	Y          float64   `json:"y"`
 	Width      float64   `json:"width"`
@@ -153,6 +156,8 @@ type Engine struct {
 	frameID             int
 	framePending        bool
 	onChange            func()
+	hoverTextID         int
+	hoverTextRune       int
 	caretFocusedID      int
 	caretValue          string
 	caretCursor         int

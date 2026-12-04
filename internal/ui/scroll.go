@@ -253,6 +253,7 @@ func (e *Engine) WheelImmediate(box *Box, deltaY float64) {
 
 func (e *Engine) Pointer(box *Box, eventType string, x, y float64) {
 	e.pointerButtons(box, eventType)
+	e.pointerTextHover(box, eventType, x, y)
 	if eventType == "pointerdown" && box != nil && box.Scrollbar != nil &&
 		x >= box.Scrollbar.HitX && x <= box.Scrollbar.HitX+box.Scrollbar.HitWidth &&
 		y >= box.Scrollbar.Y && y <= box.Scrollbar.Y+box.Scrollbar.Height {
@@ -324,6 +325,9 @@ func (e *Engine) prune(seen map[int]bool) {
 	}
 	if !seen[e.inputPointerCapture] {
 		e.inputPointerCapture = 0
+	}
+	if !seen[e.hoverTextID] {
+		e.hoverTextID = 0
 	}
 }
 

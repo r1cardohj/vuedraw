@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"os/exec"
 	"runtime"
 	"strings"
 
@@ -82,6 +84,45 @@ func (app *application) registerNativeCommands() {
 			"platform":     runtime.GOOS,
 			"architecture": runtime.GOARCH,
 		})
+		return string(encoded), err
+	}))
+	app.commands.MustRegister("os.openURL", vuedrawnative.StringHandler(func(payload string) (string, error) {
+		var args struct {
+			URL string `json:"url"`
+		}
+		if err := json.Unmarshal([]byte(payload), &args); err != nil {
+			return "", err
+		}
+		u, err := url.Parse(args.URL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "mailto") {
+			return "", fmt.Errorf("unsupported URL scheme")
+		}
+		var cmd *exec.Cmd
+		switch runtime.GOOS {
+		case "darwin":
+			cmd = exec.Command("open", args.URL)
+		case "windows":
+			cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", args.URL)
+		default:
+			cmd = exec.Command("xdg-open", args.URL)
+		}
+		if err := cmd.Start(); err != nil {
+			return "", err
+		}
+		return "{}", nil
+	}))
+	app.commands.MustRegister("image.load", vuedrawnative.StringHandler(func(payload string) (string, error) {
+		var args struct {
+			Src string `json:"src"`
+		}
+		if err := json.Unmarshal([]byte(payload), &args); err != nil {
+			return "", err
+		}
+		img, err := loadImage(args.Src)
+		if err != nil {
+			return "", err
+		}
+		encoded, err := json.Marshal(map[string]int{"width": img.Bounds().Dx(), "height": img.Bounds().Dy()})
 		return string(encoded), err
 	}))
 	app.commands.MustRegister("clipboard.write", vuedrawnative.StringHandler(func(payload string) (string, error) {

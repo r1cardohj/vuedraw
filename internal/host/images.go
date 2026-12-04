@@ -1,0 +1,96 @@
+package host
+
+import (
+	"bytes"
+	"encoding/base64"
+	"fmt"
+	"image"
+	"image/draw"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"math"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	xdraw "golang.org/x/image/draw"
+	_ "golang.org/x/image/webp"
+)
+
+var images = struct {
+	sync.Mutex
+	m map[string]image.Image
+}{m: map[string]image.Image{}}
+
+func cachedImage(src string) (image.Image, bool) {
+	images.Lock()
+	defer images.Unlock()
+	img, ok := images.m[src]
+	return img, ok
+}
+
+func loadImage(src string) (image.Image, error) {
+	if img, ok := cachedImage(src); ok {
+		return img, nil
+	}
+	var raw []byte
+	switch {
+	case strings.HasPrefix(src, "data:"):
+		comma := strings.Index(src, ",")
+		if comma < 0 {
+			return nil, fmt.Errorf("invalid data URL")
+		}
+		decoded, err := base64.StdEncoding.DecodeString(src[comma+1:])
+		if err != nil {
+			return nil, err
+		}
+		raw = decoded
+	case strings.HasPrefix(src, "http://"), strings.HasPrefix(src, "https://"):
+		client := &http.Client{Timeout: 15 * time.Second}
+		resp, err := client.Get(src)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("image fetch: %s", resp.Status)
+		}
+		raw, err = io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+		if err != nil {
+			return nil, err
+		}
+	default:
+		var err error
+		raw, err = os.ReadFile(src)
+		if err != nil {
+			return nil, err
+		}
+	}
+	img, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	images.Lock()
+	images.m[src] = img
+	images.Unlock()
+	return img, nil
+}
+
+func drawImage(target *image.RGBA, command renderCommand) {
+	img, ok := cachedImage(command.Src)
+	if !ok || command.Width <= 0 || command.Height <= 0 {
+		return
+	}
+	w, h := int(math.Ceil(command.Width)), int(math.Ceil(command.Height))
+	bounds := image.Rect(int(command.X), int(command.Y), int(command.X)+w, int(command.Y)+h).Intersect(clipBounds(target, command.Clip))
+	if bounds.Empty() {
+		return
+	}
+	scaled := image.NewRGBA(image.Rect(0, 0, w, h))
+	xdraw.ApproxBiLinear.Scale(scaled, scaled.Bounds(), img, img.Bounds(), xdraw.Src, nil)
+	draw.Draw(target, bounds, scaled, bounds.Min.Sub(image.Pt(int(command.X), int(command.Y))), draw.Over)
+}

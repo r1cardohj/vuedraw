@@ -28,6 +28,7 @@ export function serializeNativeFrame(
     return {
       id,
       type: element.type,
+      src: typeof element.props.src === 'string' ? element.props.src : '',
       text: text(element),
       value: typeof element.props.value === 'string' ? element.props.value : '',
       placeholder: typeof element.props.placeholder === 'string' ? element.props.placeholder : '',

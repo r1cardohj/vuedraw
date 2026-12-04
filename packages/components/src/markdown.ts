@@ -2,6 +2,8 @@ import { defineComponent, h, ref, watch, type PropType, type VNode } from '@vue/
 import { getOperatingSystemInfo, invoke } from '@vuedraw/native'
 import { CheckBox } from './checkbox'
 import { highlightSpans } from './highlight'
+import { Image } from './image'
+import { openURL } from './link'
 
 export interface MdNode {
   kind: string
@@ -38,6 +40,8 @@ export interface InlineSpan {
   background?: string
   backgroundRadius?: number
   paddingX?: number
+  underline?: boolean
+  url?: string
 }
 
 interface InlineStyle {
@@ -48,6 +52,8 @@ interface InlineStyle {
   background?: string
   backgroundRadius?: number
   paddingX?: number
+  underline?: boolean
+  url?: string
 }
 
 // Spans are contiguous [previous end, end) runs in the text engine, so
@@ -74,6 +80,7 @@ function walkInline(node: MdNode, out: { text: string; spans: InlineSpan[] }, st
   }
   if (node.kind === 'link' || node.kind === 'autoLink') {
     next.color = '#0969da'
+    next.url = node.url
     if (node.kind === 'autoLink') {
       out.text += node.url ?? ''
       out.spans.push({ end: Array.from(out.text).length, ...next })
@@ -96,6 +103,36 @@ export function inlineContent(node: MdNode): { text: string; spans: InlineSpan[]
 function spansProp(spans: InlineSpan[]): string | undefined {
   return spans.length > 0 ? JSON.stringify(spans) : undefined
 }
+
+function linkClick(spans: InlineSpan[]): ((event: { textOffset?: number }) => void) | undefined {
+  if (!spans.some((s) => s.url)) return undefined
+  return (event) => {
+    const offset = event.textOffset ?? -1
+    if (offset < 0) return
+    let from = 0
+    for (const s of spans) {
+      const start = from
+      from = Math.max(s.end, from)
+      if (s.url && offset >= start && offset < from) {
+        openURL(s.url)
+        return
+      }
+    }
+  }
+}
+
+const ImageBlock = defineComponent({
+  name: 'MdImage',
+  props: {
+    node: { type: Object as PropType<MdNode>, required: true },
+  },
+  setup(props) {
+    const width = ref(0)
+    return () => h('view', { style: { width: '100%' }, onLayout: (event: { width: number }) => { width.value = event.width } }, [
+      h(Image, { src: props.node.url ?? '', alt: inlineText(props.node), maxWidth: width.value }),
+    ])
+  },
+})
 
 function findCheckbox(node: MdNode): MdNode | undefined {
   if (node.kind === 'taskCheckBox') return node
@@ -188,14 +225,21 @@ function renderBlock(node: MdNode, key: number | string): VNode {
       const sizes = [28, 24, 20, 18, 16, 15]
       const size = sizes[Math.min(Math.max(node.level ?? 1, 1), 6) - 1]
       const inline = inlineContent(node)
-      return h('text', { key, style: { fontSize: size, fontWeight: 700, wrap: true, width: '100%' }, spans: spansProp(inline.spans) }, inline.text)
+      return h('text', { key, style: { fontSize: size, fontWeight: 700, wrap: true, width: '100%' }, spans: spansProp(inline.spans), onClick: linkClick(inline.spans) }, inline.text)
     }
     case 'paragraph': {
+      const kids = node.children ?? []
+      const images = kids.filter((c) => c.kind === 'image')
+      if (images.length > 0 && kids.every((c) => c.kind === 'image' || (c.kind === 'text' && (c.text ?? '').trim() === ''))) {
+        return h('view', { key, style: { gap: 12 } }, images.map((img, i) => h(ImageBlock, { key: i, node: img })))
+      }
       const inline = inlineContent(node)
-      return h('text', { key, style: { wrap: true, width: '100%' }, spans: spansProp(inline.spans) }, inline.text)
+      return h('text', { key, style: { wrap: true, width: '100%' }, spans: spansProp(inline.spans), onClick: linkClick(inline.spans) }, inline.text)
     }
     case 'codeBlock':
       return h(CodeBlock, { key, node })
+    case 'image':
+      return h(ImageBlock, { key, node })
     case 'blockquote':
       return h('view', { key, style: { flexDirection: 'row', gap: 8 } }, [
         h('view', { style: { width: 3, backgroundColor: '#d1d5db', flexShrink: 0 } }),
@@ -209,13 +253,13 @@ function renderBlock(node: MdNode, key: number | string): VNode {
         if (checkbox) {
           return h('view', { key: index, style: { flexDirection: 'row', gap: 8, alignItems: 'center', width: '100%' } }, [
             h(CheckBox, { checked: !!checkbox.checked, disabled: true }),
-            h('text', { style: { wrap: true, flexGrow: 1, paddingTop: -taskTextLift.value, paddingBottom: taskTextLift.value }, spans: spansProp(inline.spans) }, inline.text),
+            h('text', { style: { wrap: true, flexGrow: 1, paddingTop: -taskTextLift.value, paddingBottom: taskTextLift.value }, spans: spansProp(inline.spans), onClick: linkClick(inline.spans) }, inline.text),
           ])
         }
         const prefix = listItemPrefix(item, index, !!node.ordered, node.start ?? 1)
         const offset = Array.from(prefix).length
         const spans = inline.spans.map((span) => ({ ...span, end: span.end + offset }))
-        return h('text', { key: index, style: { wrap: true, width: '100%' }, spans: spansProp(spans) }, prefix + inline.text)
+        return h('text', { key: index, style: { wrap: true, width: '100%' }, spans: spansProp(spans), onClick: linkClick(spans) }, prefix + inline.text)
       }))
     case 'thematicBreak':
       return h('view', { key, style: { height: 1, backgroundColor: '#e5e7eb' } })
@@ -239,7 +283,7 @@ function renderBlock(node: MdNode, key: number | string): VNode {
           if (header && ci === 0) corner.borderTopLeftRadius = 5
           if (header && ci === cells.length - 1) corner.borderTopRightRadius = 5
           return h('view', { key: ci, style: { width: widths[ci], padding: 6, paddingLeft: 12, paddingRight: 12, borderLeftWidth: ci > 0 ? 1 : 0, borderColor: '#d0d7de', backgroundColor: header ? '#f6f8fa' : undefined, alignItems: alignCross(cell.alignment), ...corner } }, [
-            h('text', { style: { fontSize: 14, fontWeight: header ? 700 : 400, color: '#24292f', wrap: true, width: '100%' }, spans: spansProp(inline.spans) }, inline.text),
+            h('text', { style: { fontSize: 14, fontWeight: header ? 700 : 400, color: '#24292f', wrap: true, width: '100%' }, spans: spansProp(inline.spans), onClick: linkClick(inline.spans) }, inline.text),
           ])
         }))
       }))

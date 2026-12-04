@@ -466,6 +466,10 @@ func (host *nativeWindow) pointer(view objc.ID, event objc.ID, eventType string)
 		}
 		if offset, ok := host.app.nativeUI.InputPointerOffset(box, eventType, x, y); ok {
 			textOffset = offset
+		} else if eventType == "click" || eventType == "pointerdown" {
+			if offset, ok := host.app.nativeUI.TextPointerOffset(box, x, y); ok {
+				textOffset = offset
+			}
 		}
 		host.app.nativeUI.Pointer(box, eventType, x, y)
 	}

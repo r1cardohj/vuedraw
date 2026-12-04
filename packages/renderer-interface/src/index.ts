@@ -49,6 +49,7 @@ export type HostNode = HostElement | HostText | HostComment
 export interface NativeNode {
   id: number
   type: string
+  src: string
   text: string
   value: string
   placeholder: string

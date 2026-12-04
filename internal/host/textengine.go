@@ -173,6 +173,7 @@ func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand)
 	}
 	clr := parseColor(command.Color)
 	spans := text.DecodeSpans(params.Spans)
+	js := jsonSpansOf(command.Spans)
 	bounds := clipBounds(target, command.Clip)
 	tp := r.native.TextParams()
 	offsetY := command.Y - float64(layout.Lines[0].Baseline)
@@ -180,6 +181,9 @@ func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand)
 		line := &layout.Lines[i]
 		for _, box := range spanBoxCommands(command, line, spans, offsetY) {
 			drawRect(target, box)
+		}
+		for _, u := range r.underlineStrokes(command, layout, i, js, offsetY, 1) {
+			drawStroke(target, bounds, u.stroke, parseColor(u.color))
 		}
 		baseline := float32(r.native.Baseline(float32(offsetY + float64(line.Baseline))))
 		for _, g := range line.Glyphs {
@@ -216,6 +220,19 @@ type jsonSpan struct {
 	Background       string  `json:"background"`
 	BackgroundRadius float32 `json:"backgroundRadius"`
 	PaddingX         float32 `json:"paddingX"`
+	Underline        bool    `json:"underline"`
+	URL              string  `json:"url"`
+}
+
+func jsonSpansOf(encoded string) []jsonSpan {
+	if encoded == "" {
+		return nil
+	}
+	var out []jsonSpan
+	if json.Unmarshal([]byte(encoded), &out) != nil {
+		return nil
+	}
+	return out
 }
 
 // spansFromJSON decodes the renderer's span list into the text engine's
@@ -233,6 +250,62 @@ func spansFromJSON(encoded string) string {
 		out[i] = text.Span{End: s.End, Family: s.Family, Size: s.Size, Weight: s.Weight, Italic: s.Italic, Color: s.Color, Background: s.Background, BackgroundRadius: s.BackgroundRadius, PaddingX: s.PaddingX}
 	}
 	return text.EncodeSpans(out)
+}
+
+type underlineStroke struct {
+	stroke text.Stroke
+	color  string
+}
+
+// underlineStrokes returns the underline strokes of a line's underlined
+// spans, and of the hovered link span, in device pixels at scale.
+func (r *renderer) underlineStrokes(command renderCommand, layout *text.Layout, li int, js []jsonSpan, offsetY float64, scale float32) []underlineStroke {
+	var out []underlineStroke
+	line := &layout.Lines[li]
+	from := 0
+	for k, s := range js {
+		start := from
+		from = max(s.End, from)
+		if !s.Underline && !(k == command.HoverSpan && s.URL != "") {
+			continue
+		}
+		i, j := -1, -1
+		for gi, g := range line.Glyphs {
+			if g.Cluster >= start && g.Cluster < from {
+				if i < 0 {
+					i = gi
+				}
+				j = gi + 1
+			}
+		}
+		if i < 0 {
+			continue
+		}
+		clr := s.Color
+		if clr == "" {
+			clr = command.Color
+		}
+		for _, st := range r.native.Decorate(layout, li, i, j, float32(command.X), float32(offsetY), scale, text.SolidUnderline, text.LineStyle{}) {
+			out = append(out, underlineStroke{stroke: st, color: clr})
+		}
+	}
+	return out
+}
+
+func drawStroke(target *image.RGBA, bounds image.Rectangle, st text.Stroke, clr color.NRGBA) {
+	x0, x1 := int(math.Floor(float64(st.X0))), int(math.Ceil(float64(st.X1)))
+	for y := int(math.Floor(float64(st.Top))); y < int(math.Ceil(float64(st.Bottom))); y++ {
+		if y < bounds.Min.Y || y >= bounds.Max.Y {
+			continue
+		}
+		cov := float64(min(st.Bottom, float32(y+1)) - max(st.Top, float32(y)))
+		if cov <= 0 {
+			continue
+		}
+		for x := max(x0, bounds.Min.X); x < min(x1, bounds.Max.X); x++ {
+			blendPixel(target, x, y, clr, cov)
+		}
+	}
 }
 
 // spanBoxCommands turns the background boxes of a line's spans into rect

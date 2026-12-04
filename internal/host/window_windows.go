@@ -554,6 +554,10 @@ func (host *nativeWindow) pointerClickCount(eventType string, lParam uintptr, cl
 		}
 		if offset, ok := host.app.nativeUI.InputPointerOffset(box, eventType, float64(x), float64(y)); ok {
 			textOffset = offset
+		} else if eventType == "click" || eventType == "pointerdown" {
+			if offset, ok := host.app.nativeUI.TextPointerOffset(box, float64(x), float64(y)); ok {
+				textOffset = offset
+			}
 		}
 		host.app.nativeUI.Pointer(box, eventType, float64(x), float64(y))
 	}

@@ -143,6 +143,7 @@ type gpuContext struct {
 	subpixelContrastUniform int32
 	glyphs          *glyphCache
 	renderer        *renderer
+	imageTextures   map[string]uint32
 }
 
 func newGPUContext(dc uintptr, renderer *renderer) (*gpuContext, error) {
@@ -264,7 +265,7 @@ func newGPUContext(dc uintptr, renderer *renderer) (*gpuContext, error) {
 	gpu := &gpuContext{
 		dc:       dc,
 		context:  context,
-		renderer: renderer,
+		renderer: renderer, imageTextures: make(map[string]uint32),
 		glyphs:   newGlyphCache(),
 	}
 	if err := gpu.initialize(); err != nil {
@@ -425,6 +426,11 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 		case "rect":
 			vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, command.Radius)...)
 			ranges = appendDrawRange(ranges, first, 0, command.Clip)
+		case "image":
+			if tex := gpu.imageTexture(command.Src); tex != 0 {
+				vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, -2)...)
+				ranges = appendDrawRange(ranges, int32(len(vertices)-6), tex, command.Clip)
+			}
 		case "text":
 			if gpu.renderer.native != nil {
 				vertices, ranges = gpu.appendNativeText(vertices, ranges, command)
@@ -768,6 +774,38 @@ func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi
 	return entry
 }
 
+func (gpu *gpuContext) imageTexture(src string) uint32 {
+	if id, ok := gpu.imageTextures[src]; ok {
+		return id
+	}
+	img, ok := cachedImage(src)
+	if !ok {
+		return 0
+	}
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	pix := make([]byte, w*h*4)
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			r, g, bl, a := img.At(b.Min.X+x, b.Min.Y+y).RGBA()
+			i := (y*w + x) * 4
+			pix[i], pix[i+1], pix[i+2], pix[i+3] = byte(bl>>8), byte(g>>8), byte(r>>8), byte(a>>8)
+		}
+	}
+	var tex uint32
+	glGenTextures(1, &tex)
+	glBindTexture(glTexture2D, tex)
+	glTexParameteri(glTexture2D, glTextureMinFilter, glLinear)
+	glTexParameteri(glTexture2D, glTextureMagFilter, glLinear)
+	glTexParameteri(glTexture2D, glTextureWrapS, glClampToEdge)
+	glTexParameteri(glTexture2D, glTextureWrapT, glClampToEdge)
+	unpackPixels(w*4, 4)
+	glTexImage2D(glTexture2D, 0, glRGBA8, int32(w), int32(h), 0, glBGRA, glUnsignedByte, uintptr(unsafe.Pointer(&pix[0])))
+	unpackReset()
+	gpu.imageTextures[src] = tex
+	return tex
+}
+
 func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange, command renderCommand) ([]gpuVertex, []drawRange) {
 	r := gpu.renderer
 	params := text.Params{Text: command.Text, Style: textStyle(command.FontSize, command.FontWeight, command.LineHeight), KeepSpaces: true}
@@ -780,11 +818,21 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 		return vertices, ranges
 	}
 	spans := text.DecodeSpans(params.Spans)
+	js := jsonSpansOf(command.Spans)
 	offsetY := command.Y - float64(layout.Lines[0].Baseline)
 	for li := range layout.Lines {
 		line := &layout.Lines[li]
 		for _, box := range spanBoxCommands(command, line, spans, offsetY) {
 			vertices = append(vertices, quadVertices(box, 0, 0, 1, 1, box.Radius)...)
+			ranges = appendDrawRange(ranges, int32(len(vertices)-6), 0, command.Clip)
+		}
+		for _, u := range r.underlineStrokes(command, layout, li, js, offsetY, 1) {
+			quad := renderCommand{
+				X: float64(u.stroke.X0), Y: float64(u.stroke.Top),
+				Width: float64(u.stroke.X1 - u.stroke.X0), Height: float64(u.stroke.Bottom - u.stroke.Top),
+				Color: u.color,
+			}
+			vertices = append(vertices, quadVertices(quad, 0, 0, 1, 1, 0)...)
 			ranges = appendDrawRange(ranges, int32(len(vertices)-6), 0, command.Clip)
 		}
 		baseline := float64(r.native.Baseline(float32(offsetY + float64(line.Baseline))))

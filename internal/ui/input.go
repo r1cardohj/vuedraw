@@ -4,6 +4,22 @@ import (
 	"github.com/r1cardohj/vuedraw/internal/text"
 )
 
+func (e *Engine) pointerTextHover(box *Box, eventType string, x, y float64) {
+	if eventType != "pointermove" && eventType != "pointerdown" {
+		return
+	}
+	id, offset := 0, -1
+	if box != nil && box.Node.Type == "text" && box.Node.Spans != "" {
+		if rune, ok := e.TextPointerOffset(box, x, y); ok {
+			id, offset = box.Node.ID, rune
+		}
+	}
+	if id != e.hoverTextID || offset != e.hoverTextRune {
+		e.hoverTextID, e.hoverTextRune = id, offset
+		e.notifyChange()
+	}
+}
+
 func (e *Engine) InputPointerOffset(box *Box, eventType string, x, y float64) (int, bool) {
 	if eventType == "pointerdown" {
 		e.inputPointerCapture = 0

@@ -10,6 +10,8 @@ interface Run {
   background?: string
   backgroundRadius?: number
   paddingX?: number
+  underline?: boolean
+  url?: string
 }
 
 function runs(node: MdNode): Run[] {
@@ -62,7 +64,7 @@ describe('inlineContent', () => {
     }
     expect(runs(node)).toEqual([
       { text: 'see ' },
-      { text: 'docs', color: '#0969da' },
+      { text: 'docs', color: '#0969da', url: 'https://example.com' },
       { text: '.' },
     ])
   })
@@ -84,8 +86,8 @@ describe('inlineContent', () => {
       ],
     }
     expect(runs(node)).toEqual([
-      { text: 'a ', color: '#0969da' },
-      { text: 'b', weight: 700, color: '#0969da' },
+      { text: 'a ', color: '#0969da', url: 'https://example.com' },
+      { text: 'b', weight: 700, color: '#0969da', url: 'https://example.com' },
       { text: ' ' },
       { text: 'c', family: 'monospace', background: '#eff0f1', backgroundRadius: 6, paddingX: 4 },
     ])
