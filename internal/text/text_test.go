@@ -2684,13 +2684,17 @@ func sameLayout(a, b *Layout) bool {
 func TestLineHeightShrinksLineBox(t *testing.T) {
 	s := New()
 	defer s.CloseEngine()
-	natural := s.Layout(Params{Text: "Copy", Style: Style{Size: 12}})
-	tight := s.Layout(Params{Text: "Copy", Style: Style{Size: 12, LineHeight: 1.2}})
-	if natural.Height <= 12*1.2 {
-		t.Fatalf("natural line box %v already tight", natural.Height)
+	// The natural line box comes from host font metrics, so the explicit
+	// height has to be derived from the measured box to stay tight.
+	const size = 12
+	natural := s.Layout(Params{Text: "Copy", Style: Style{Size: size}})
+	tightHeight := 0.9 * natural.Height / size
+	tight := s.Layout(Params{Text: "Copy", Style: Style{Size: size, LineHeight: tightHeight}})
+	if natural.Height <= size*tightHeight {
+		t.Fatalf("natural line box %v did not shrink below %v", natural.Height, size*tightHeight)
 	}
-	if math.Abs(float64(tight.Height)-12*1.2) > 0.001 {
-		t.Fatalf("line height 1.2 gave %v, want %v", tight.Height, 12*1.2)
+	if math.Abs(float64(tight.Height)-float64(size*tightHeight)) > 0.001 {
+		t.Fatalf("line height %v gave %v, want %v", tightHeight, tight.Height, size*tightHeight)
 	}
 	if tight.Lines[0].Baseline >= natural.Lines[0].Baseline {
 		t.Fatalf("baseline did not rise: %v vs %v", tight.Lines[0].Baseline, natural.Lines[0].Baseline)

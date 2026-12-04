@@ -40,11 +40,12 @@ it('injects window configuration before application startup', async () => {
 })
 
 it('injects enabled native features', async () => {
-  const bundle = await buildBundle(JSON.stringify({ native: { features: ['fs', 'http'] } }))
+  const bundle = await buildBundle(JSON.stringify({ native: { features: ['fs', 'http', 'markdown'] } }))
   expect(bundle).toContain('configureWindow(')
   expect(bundle).toContain('native')
   expect(bundle).toContain('fs')
   expect(bundle).toContain('http')
+  expect(bundle).toContain('markdown')
 })
 
 it('leaves bundles unchanged when no configuration file exists', async () => {
@@ -67,5 +68,5 @@ it('rejects invalid native feature configuration', async () => {
   await expect(buildBundle('{"native":{"features":"fs"}}'))
     .rejects.toThrow('native.features must be an array')
   await expect(buildBundle('{"native":{"features":["network"]}}'))
-    .rejects.toThrow('native.features entries must be "fs" or "http"')
+    .rejects.toThrow('native.features entries must be "fs", "http" or "markdown"')
 })
