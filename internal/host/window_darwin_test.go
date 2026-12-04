@@ -40,8 +40,8 @@ func TestCocoaScrollDelta(t *testing.T) {
 func TestCocoaKeyName(t *testing.T) {
 	tests := map[uint16]string{
 		51: "Backspace", 36: "Enter", 76: "Enter", 53: "Escape",
-		115: "Home", 35: "End", 123: "ArrowLeft", 126: "ArrowUp",
-		124: "ArrowRight", 125: "ArrowDown", 117: "Delete", 0: "",
+		115: "Home", 119: "End", 123: "ArrowLeft", 126: "ArrowUp",
+		124: "ArrowRight", 125: "ArrowDown", 117: "Delete", 0: "", 35: "",
 	}
 	for keyCode, want := range tests {
 		if got := cocoaKeyName(keyCode); got != want {

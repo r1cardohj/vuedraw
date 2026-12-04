@@ -529,7 +529,7 @@ func cocoaKeyName(keyCode uint16) string {
 		return "Enter"
 	case 53:
 		return "Escape"
-	case 35:
+	case 119:
 		return "End"
 	case 115:
 		return "Home"
