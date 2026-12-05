@@ -241,3 +241,35 @@ func TestApplicationValidatesDesktopCallbacks(t *testing.T) {
 		})
 	}
 }
+
+func TestNativeTimers(t *testing.T) {
+	app, err := newApplicationFromSource("app.js", `
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
+};
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.js.RunScript("app.js", `
+globalThis.fired = false;
+globalThis.timerID = globalThis.__vuedrawNative.setTimeout(2600, () => { globalThis.fired = true; });
+`); err != nil {
+		t.Fatal(err)
+	}
+	if len(app.pendingTimers) != 1 {
+		t.Fatalf("timer scheduled before window ready should stay pending, got %d", len(app.pendingTimers))
+	}
+	scheduledMS := -1.0
+	app.scheduleTimer = func(id int, ms float64) { scheduledMS = ms }
+	app.flushPendingTimers()
+	if scheduledMS != 2600 {
+		t.Fatalf("pending timer not flushed with its delay: %v", scheduledMS)
+	}
+	if err := app.runTimer(app.timerNextID); err != nil {
+		t.Fatal(err)
+	}
+	if !app.js.Get("fired").ToBoolean() {
+		t.Fatal("timer callback was not invoked")
+	}
+}

@@ -1,4 +1,5 @@
 <template>
+  <View class="shell">
   <View class="page">
     <View class="header">
       <Text class="title">Style Lab</Text>
@@ -268,11 +269,41 @@
         <Text class="hint">0..1 · {{ sliderValue2.toFixed(2) }}</Text>
       </View>
     </View>
+
+    <View class="row">
+      <View class="card">
+        <Text class="card-title">Toast（玻璃通知）</Text>
+        <View class="btn-row">
+          <Button class="btn" @click="notify('已保存到 iCloud', 'success')">成功</Button>
+          <Button class="btn" @click="notify('网络不可用', 'error')">错误</Button>
+          <Button class="btn" @click="notify('新版本可用', 'info')">信息</Button>
+        </View>
+        <Text class="hint">顶部堆叠 · 滑入淡出 · 点击或超时消失</Text>
+      </View>
+
+      <View class="card">
+        <Text class="card-title">Dialog（macOS 警报）</Text>
+        <Button class="btn" @click="dialogOpen = true">打开对话框</Button>
+        <Text class="hint">遮罩淡入 · 卡片弹簧缩放 · 点遮罩/取消关闭</Text>
+      </View>
+    </View>
+  </View>
+
+  <ToastHost />
+  <Dialog
+    v-model="dialogOpen"
+    title="删除项目？"
+    message="此操作不可撤销，项目将从所有设备移除。"
+    confirm-text="删除"
+    cancel-text="取消"
+    @confirm="notify('已删除', 'error')"
+  />
   </View>
 </template>
 
 <script setup lang="ts">
 import { ref, spring } from '@vuedraw/core'
+import { showToast, type ToastKind } from '@vuedraw/components'
 
 const constrained = ref(true)
 const growA = ref(0)
@@ -314,6 +345,9 @@ const indeterminate = ref(false)
 const sliderValue = ref(40)
 const sliderValue2 = ref(0.5)
 
+const dialogOpen = ref(false)
+const notify = (message: string, kind: ToastKind) => showToast(message, { kind })
+
 const swapZ = () => {
   const previous = zA.value
   zA.value = zB.value
@@ -322,9 +356,16 @@ const swapZ = () => {
 </script>
 
 <style>
-.page {
+.shell {
   width: 100%;
   height: 100%;
+  position: relative;
+  flex-direction: column;
+}
+
+.page {
+  width: 100%;
+  flex-grow: 1;
   padding: 24px;
   background-color: #f3f4f6;
   flex-direction: column;

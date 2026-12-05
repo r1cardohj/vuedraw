@@ -60,6 +60,7 @@ func (app *application) reloadFromSource(source string) error {
 	}
 
 	app.cancelAnimationFrames()
+	app.cancelTimers()
 	app.nativeUI.Close()
 	fresh, err := newApplicationConfigured("app.js", source, app.config)
 	if err != nil {
@@ -69,10 +70,14 @@ func (app *application) reloadFromSource(source string) error {
 	fresh.native = app.native
 	fresh.scheduleFrame = app.scheduleFrame
 	fresh.cancelFrame = app.cancelFrame
+	fresh.scheduleTimer = app.scheduleTimer
+	fresh.cancelTimer = app.cancelTimer
 	fresh.frameTimestamp = app.frameTimestamp
 	app.renderer = fresh.renderer
 	app.animationFrames = fresh.animationFrames
 	app.animationNextID = fresh.animationNextID
+	app.timerCallbacks = fresh.timerCallbacks
+	app.timerNextID = fresh.timerNextID
 	app.nativeAnimationFrames = fresh.nativeAnimationFrames
 	app.nativeUI = fresh.nativeUI
 	app.nativeRoots = fresh.nativeRoots

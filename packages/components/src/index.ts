@@ -6,6 +6,8 @@ import { TransitionGroup } from './transition-group'
 import { Switch } from './switch'
 import { Progress } from './progress'
 import { Slider } from './slider'
+import { ToastHost } from './toast'
+import { Dialog } from './dialog'
 import { Image } from './image'
 import { Input } from './input'
 import { Link } from './link'
@@ -23,6 +25,10 @@ export { VTransitionGroup } from './transition-group'
 export { Switch } from './switch'
 export { Progress } from './progress'
 export { Slider } from './slider'
+export { ToastHost } from './toast'
+export { Dialog } from './dialog'
+export { showToast, dismissToast, type ToastKind, type ToastOptions } from './overlays'
+export { glass } from './glass'
 export { Image } from './image'
 export { Input } from './input'
 export { Link, openURL, safeToOpen } from './link'
@@ -75,6 +81,8 @@ export const VuedrawComponents: Plugin = {
     app.component('Switch', Switch)
     app.component('Progress', Progress)
     app.component('Slider', Slider)
+    app.component('ToastHost', ToastHost)
+    app.component('Dialog', Dialog)
     app.component('Image', Image)
     app.component('Input', Input)
     app.component('Link', Link)

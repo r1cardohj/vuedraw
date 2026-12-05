@@ -38,6 +38,7 @@ const (
 	wmAppReload                = 0x8000
 	wmAppNativeResult          = 0x8001
 	wmAppFrame                 = 0x8002
+	wmAppTimer                 = 0x8003
 	gcsResultStr               = 0x0800
 	gcsCompStr                 = 0x0008
 	iscShowUICompositionWindow = 0x80000000
@@ -229,6 +230,7 @@ type nativeWindow struct {
 	lastFrameStart time.Time
 	frameInterval  time.Duration
 	frameTimers    map[int]*time.Timer
+	jsTimers       map[int]*time.Timer
 }
 
 var _ platformWindow = (*nativeWindow)(nil)
@@ -268,6 +270,9 @@ func runNativeWindow(app *application) error {
 	app.invalidate = host.invalidate
 	app.scheduleFrame = host.scheduleFrame
 	app.cancelFrame = host.cancelFrame
+	app.scheduleTimer = host.scheduleTimer
+	app.cancelTimer = host.cancelTimer
+	app.flushPendingTimers()
 	app.frameTimestamp = host.frameTimestamp
 	app.native.notify = func() {
 		if host.hwnd != 0 {
@@ -624,6 +629,25 @@ func (host *nativeWindow) cancelFrame(id int) {
 	}
 }
 
+func (host *nativeWindow) scheduleTimer(id int, ms float64) {
+	if ms < 0 {
+		ms = 0
+	}
+	if host.jsTimers == nil {
+		host.jsTimers = make(map[int]*time.Timer)
+	}
+	host.jsTimers[id] = time.AfterFunc(time.Duration(ms*float64(time.Millisecond)), func() {
+		postMessageW(host.hwnd, wmAppTimer, uintptr(id), 0)
+	})
+}
+
+func (host *nativeWindow) cancelTimer(id int) {
+	if timer := host.jsTimers[id]; timer != nil {
+		timer.Stop()
+		delete(host.jsTimers, id)
+	}
+}
+
 func (host *nativeWindow) frameTimestamp() float64 {
 	return float64(time.Since(host.started).Microseconds()) / 1000
 }
@@ -727,6 +751,13 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 			postQuitMessage(1)
 		}
 		return 0
+	case wmAppTimer:
+		delete(host.jsTimers, int(wParam))
+		if err := host.app.runTimer(int(wParam)); err != nil {
+			log.Printf("dispatch timer: %v", err)
+			postQuitMessage(1)
+		}
+		return 0
 	case wmKeyDown:
 		ctrl := windowsKeyPressed(vkControl)
 		meta := windowsKeyPressed(vkLWin) || windowsKeyPressed(vkRWin)
@@ -808,6 +839,7 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		return 0
 	case wmDestroy:
 		host.app.cancelAnimationFrames()
+		host.app.cancelTimers()
 		host.app.nativeUI.Close()
 		if host.gpu != nil {
 			host.gpu.close()

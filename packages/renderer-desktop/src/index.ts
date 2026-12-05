@@ -11,6 +11,8 @@ import { setReducedMotion } from '@vuedraw/core'
 
 interface NativeBridge {
   requestAnimationFrame(callback: (timestamp: number) => void): number
+  setTimeout?(ms: number, callback: () => void): number
+  clearTimeout?(id: number): void
   cancelAnimationFrame(id: number): void
   renderTree(frame: string): void
   graphemeBoundaries(value: string): string
@@ -128,6 +130,40 @@ export function createDesktopHost(): RenderHost {
   setReducedMotion(typeof reduceMotion === 'function' ? reduceMotion() : false)
   globalThis.requestAnimationFrame = (callback) => globalThis.__vuedrawNative.requestAnimationFrame(callback)
   globalThis.cancelAnimationFrame = (id) => globalThis.__vuedrawNative.cancelAnimationFrame(id)
+  // goja exposes no timer API; prefer the native clock, fall back to frames.
+  const nativeSetTimeout = globalThis.__vuedrawNative.setTimeout
+  const nativeClearTimeout = globalThis.__vuedrawNative.clearTimeout
+  if (typeof nativeSetTimeout === 'function' && typeof nativeClearTimeout === 'function') {
+    globalThis.setTimeout = ((callback: () => void, ms?: number) =>
+      nativeSetTimeout(typeof ms === 'number' ? ms : 0, callback)) as typeof globalThis.setTimeout
+    globalThis.clearTimeout = ((id?: number) => {
+      if (typeof id === 'number') nativeClearTimeout(id)
+    }) as typeof globalThis.clearTimeout
+  } else {
+    const timers = new Map<number, { due: number | null; callback: () => void }>()
+    let nextTimerID = 1
+    globalThis.setTimeout ??= ((callback: () => void, ms?: number) => {
+      const id = nextTimerID++
+      const delay = typeof ms === 'number' && ms > 0 ? ms : 0
+      const entry = { due: null as number | null, callback }
+      timers.set(id, entry)
+      const step = (timestamp: number): void => {
+        if (!timers.has(id)) return
+        if (entry.due === null) entry.due = timestamp + delay
+        if (timestamp >= entry.due) {
+          timers.delete(id)
+          entry.callback()
+        } else {
+          globalThis.requestAnimationFrame(step)
+        }
+      }
+      globalThis.requestAnimationFrame(step)
+      return id
+    }) as typeof globalThis.setTimeout
+    globalThis.clearTimeout ??= ((id?: number) => {
+      if (typeof id === 'number') timers.delete(id)
+    }) as typeof globalThis.clearTimeout
+  }
   globalThis.__vuedrawDesktop = {
     dispatchPointer: (type, x, y, targetId, textOffset, clickCount) => host.dispatchPointer(type, x, y, targetId, textOffset, clickCount),
     wheel: (deltaY, x, y, targetId, maxScrollY, scrollTop) => host.wheel(deltaY, x, y, targetId, maxScrollY, scrollTop),

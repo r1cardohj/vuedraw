@@ -46,6 +46,7 @@ type nativeWindow struct {
 	reloadPending  chan string
 	started        time.Time
 	timers         map[int]objc.ID
+	jsTimers       map[int]objc.ID
 	displayLink    objc.ID
 	presentTimer   objc.ID
 	frameDirty     bool
@@ -107,6 +108,7 @@ func registerCocoaClasses() error {
 				{Cmd: selector("windowWillClose:"), Fn: cocoaWindowWillClose},
 				{Cmd: selector("applicationShouldTerminateAfterLastWindowClosed:"), Fn: cocoaTerminateAfterLastWindow},
 				{Cmd: selector("vuedrawAnimationFrame:"), Fn: cocoaAnimationFrame},
+				{Cmd: selector("vuedrawTimer:"), Fn: cocoaTimerFire},
 				{Cmd: selector("vuedrawPresentFrame:"), Fn: cocoaPresentFrame},
 				{Cmd: selector("vuedrawDrawableReady"), Fn: cocoaDrawableReady},
 				{Cmd: selector("vuedrawNativeResults"), Fn: cocoaNativeResults},
@@ -151,6 +153,7 @@ func runNativeWindow(app *application) error {
 		app:           app,
 		started:       time.Now(),
 		timers:        make(map[int]objc.ID),
+		jsTimers:      make(map[int]objc.ID),
 		reloadPending: make(chan string, 1),
 		scale:         1,
 	}
@@ -161,6 +164,9 @@ func runNativeWindow(app *application) error {
 	app.invalidate = host.invalidate
 	app.scheduleFrame = host.scheduleFrame
 	app.cancelFrame = host.cancelFrame
+	app.scheduleTimer = host.scheduleTimer
+	app.cancelTimer = host.cancelTimer
+	app.flushPendingTimers()
 	app.frameTimestamp = host.frameTimestamp
 	app.native.notify = func() {
 		host.delegate.Send(
@@ -227,6 +233,10 @@ func runNativeWindow(app *application) error {
 		timer.Send(selector("invalidate"))
 		delete(host.timers, id)
 	}
+	for id, timer := range host.jsTimers {
+		timer.Send(selector("invalidate"))
+		delete(host.jsTimers, id)
+	}
 	cocoaHosts.Delete(host.view)
 	cocoaHosts.Delete(host.delegate)
 	host.window.Send(selector("setDelegate:"), objc.ID(0))
@@ -253,6 +263,7 @@ func (host *nativeWindow) close() {
 	host.frameScheduled = false
 	host.frameDirty = false
 	host.app.cancelAnimationFrames()
+	host.app.cancelTimers()
 	host.app.nativeUI.Close()
 	if host.gpu != nil {
 		host.gpu.close()
@@ -433,6 +444,31 @@ func (host *nativeWindow) cancelFrame(id int) {
 	if timer := host.timers[id]; timer != 0 {
 		timer.Send(selector("invalidate"))
 		delete(host.timers, id)
+	}
+}
+
+func (host *nativeWindow) scheduleTimer(id int, ms float64) {
+	if host.closed || host.delegate == 0 {
+		return
+	}
+	if ms < 0 {
+		ms = 0
+	}
+	number := objc.ID(objc.GetClass("NSNumber")).Send(selector("numberWithInt:"), int32(id))
+	timer := objc.ID(objc.GetClass("NSTimer")).Send(
+		selector("timerWithTimeInterval:target:selector:userInfo:repeats:"),
+		ms/1000, host.delegate, selector("vuedrawTimer:"), number, false,
+	)
+	objc.ID(objc.GetClass("NSRunLoop")).Send(selector("mainRunLoop")).Send(
+		selector("addTimer:forMode:"), timer, cocoaRunLoopCommonModes,
+	)
+	host.jsTimers[id] = timer
+}
+
+func (host *nativeWindow) cancelTimer(id int) {
+	if timer := host.jsTimers[id]; timer != 0 {
+		timer.Send(selector("invalidate"))
+		delete(host.jsTimers, id)
 	}
 }
 
@@ -790,6 +826,19 @@ func cocoaAnimationFrame(self objc.ID, _ objc.SEL, timer objc.ID) {
 	delete(host.timers, id)
 	if err := host.app.runAnimationFrame(id); err != nil {
 		host.fatal("dispatch animation frame", err)
+	}
+}
+
+func cocoaTimerFire(self objc.ID, _ objc.SEL, timer objc.ID) {
+	host := cocoaHost(self)
+	if host == nil {
+		return
+	}
+	number := timer.Send(selector("userInfo"))
+	id := int(objc.Send[int32](number, selector("intValue")))
+	delete(host.jsTimers, id)
+	if err := host.app.runTimer(id); err != nil {
+		host.fatal("dispatch timer", err)
 	}
 }
 

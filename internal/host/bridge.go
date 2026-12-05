@@ -51,6 +51,11 @@ type application struct {
 	nativeFocusedID       int
 	nativeLayouts         map[int]nativeLayoutSignature
 	nativeAnimationFrames map[int]func(float64)
+	timerCallbacks        map[int]goja.Callable
+	timerNextID           int
+	pendingTimers         map[int]float64
+	scheduleTimer         func(int, float64)
+	cancelTimer           func(int)
 	nativeFeatures        map[string]bool
 	nativeFeaturesSet     bool
 }
@@ -75,6 +80,8 @@ func newApplicationConfigured(bundleName, bundle string, config Config) (*applic
 	app := &application{
 		renderer: renderer, invalidate: func() {}, native: newNativeBridgeState(), commands: vuedrawnative.NewRegistry(), config: config,
 		animationFrames: make(map[int]goja.Callable), animationNextID: 1,
+		timerCallbacks: make(map[int]goja.Callable), timerNextID: 1,
+		pendingTimers: make(map[int]float64),
 	}
 	app.nativeLayouts = make(map[int]nativeLayoutSignature)
 	app.nativeAnimationFrames = make(map[int]func(float64))
@@ -225,6 +232,40 @@ func (app *application) cancelAnimationFrames() {
 	}
 }
 
+func (app *application) runTimer(id int) error {
+	callback := app.timerCallbacks[id]
+	if callback == nil {
+		return nil
+	}
+	delete(app.timerCallbacks, id)
+	_, err := callback(goja.Undefined())
+	return err
+}
+
+func (app *application) cancelTimers() {
+	for id := range app.timerCallbacks {
+		delete(app.timerCallbacks, id)
+		if app.cancelTimer != nil {
+			app.cancelTimer(id)
+		}
+	}
+	for id := range app.pendingTimers {
+		delete(app.pendingTimers, id)
+	}
+}
+
+func (app *application) flushPendingTimers() {
+	if app.scheduleTimer == nil {
+		return
+	}
+	for id, ms := range app.pendingTimers {
+		delete(app.pendingTimers, id)
+		if _, ok := app.timerCallbacks[id]; ok {
+			app.scheduleTimer(id, ms)
+		}
+	}
+}
+
 func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	runtime := goja.New()
 	app.js = runtime
@@ -263,6 +304,34 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	}
 	if err := native.Set("dragTo", func(call goja.FunctionCall) goja.Value {
 		app.nativeUI.DragTo(int(call.Argument(0).ToInteger()), call.Argument(1).ToFloat(), call.Argument(2).ToFloat())
+		return goja.Undefined()
+	}); err != nil {
+		return err
+	}
+	if err := native.Set("setTimeout", func(call goja.FunctionCall) goja.Value {
+		callback, ok := goja.AssertFunction(call.Argument(1))
+		if !ok {
+			panic(runtime.ToValue("setTimeout requires a callback"))
+		}
+		app.timerNextID++
+		id := app.timerNextID
+		app.timerCallbacks[id] = callback
+		if app.scheduleTimer != nil {
+			app.scheduleTimer(id, call.Argument(0).ToFloat())
+		} else {
+			app.pendingTimers[id] = call.Argument(0).ToFloat()
+		}
+		return runtime.ToValue(id)
+	}); err != nil {
+		return err
+	}
+	if err := native.Set("clearTimeout", func(call goja.FunctionCall) goja.Value {
+		id := int(call.Argument(0).ToInteger())
+		delete(app.timerCallbacks, id)
+		delete(app.pendingTimers, id)
+		if app.cancelTimer != nil {
+			app.cancelTimer(id)
+		}
 		return goja.Undefined()
 	}); err != nil {
 		return err
