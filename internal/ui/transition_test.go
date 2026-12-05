@@ -209,7 +209,7 @@ func TestParseTransition(t *testing.T) {
 	if len(all) != len(transitionProperties) {
 		t.Fatalf("all expanded to %d properties, want %d", len(all), len(transitionProperties))
 	}
-	if specs := parseTransition("width 100ms"); len(specs) != 0 {
+	if specs := parseTransition("margin 100ms"); len(specs) != 0 {
 		t.Fatalf("unsupported property parsed: %+v", specs)
 	}
 	if specs := parseTransition(""); specs != nil {
@@ -274,6 +274,75 @@ func TestSmoothScrollTo(t *testing.T) {
 	}
 	if len(scheduler.callbacks) != 0 {
 		t.Fatal("settled scroll kept an animation frame")
+	}
+}
+
+func TestTransitionHeightInterpolates(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	node := &Node{ID: 1, Type: "view", Style: Style{Width: 100.0, Height: 100.0, BackgroundColor: "#ff0000", Transition: "height 200ms linear"}}
+	engine.Render([]*Node{node}, 0)
+	node.Style.Height = 0.0
+	engine.Render([]*Node{node}, 0)
+	scheduler.advance(0)
+	scheduler.advance(100)
+	if got := engine.Render(engine.roots, 0).Boxes[0].Height; got != 50 {
+		t.Fatalf("midpoint height = %v, want 50", got)
+	}
+	scheduler.advance(200)
+	if got := engine.Render(engine.roots, 0).Boxes[0].Height; got != 0 {
+		t.Fatalf("final height = %v, want 0", got)
+	}
+	if len(scheduler.callbacks) != 0 {
+		t.Fatal("settled height kept an animation frame")
+	}
+}
+
+func TestTransitionHeightAutoAndPercentJump(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	node := &Node{ID: 1, Type: "view", Style: Style{Width: 100.0, BackgroundColor: "#ff0000", Transition: "all 200ms linear"}}
+	engine.Render([]*Node{node}, 0)
+	node.Style.Height = 80.0
+	if got := engine.Render([]*Node{node}, 0).Boxes[0].Height; got != 80 {
+		t.Fatalf("auto to px height = %v, want immediate 80", got)
+	}
+	if len(scheduler.callbacks) != 0 {
+		t.Fatal("auto to px scheduled a frame")
+	}
+	node.Style.Height = "50%"
+	if got := engine.Render([]*Node{node}, 0).Boxes[0].Height; got != 300 {
+		t.Fatalf("percent height = %v, want 300", got)
+	}
+	node.Style.Height = 120.0
+	if got := engine.Render([]*Node{node}, 0).Boxes[0].Height; got != 120 {
+		t.Fatalf("percent to px height = %v, want immediate 120", got)
+	}
+	node.Style.Height = 200.0
+	engine.Render([]*Node{node}, 0)
+	scheduler.advance(0)
+	scheduler.advance(100)
+	if got := engine.FindBox(1).Height; got != 160 {
+		t.Fatalf("px to px midpoint = %v, want 160", got)
+	}
+}
+
+func TestOverflowHiddenClipsWithoutScrollbar(t *testing.T) {
+	engine, _ := transitionEngine()
+	root := &Node{ID: 1, Type: "view", Style: Style{Width: 100.0, Height: 50.0, OverflowY: "hidden"}, Children: []*Node{
+		{ID: 2, Type: "view", Style: Style{Width: 100.0, Height: 100.0, FlexShrink: number(0), BackgroundColor: "#00ff00"}},
+	}}
+	frame := engine.Render([]*Node{root}, 0)
+	if len(frame.Commands) != 1 {
+		t.Fatalf("commands = %d, want the clipped child only", len(frame.Commands))
+	}
+	clip := frame.Commands[0].Clip
+	if clip == nil || clip.Height != 50 {
+		t.Fatalf("clip = %+v, want height 50", clip)
+	}
+	if got := frame.Boxes[0].Children[0].Height; got != 100 {
+		t.Fatalf("clipped child height = %v, want natural 100", got)
+	}
+	if frame.Boxes[0].Scrollbar != nil || frame.Boxes[0].MaxScrollY != 0 {
+		t.Fatal("hidden overflow produced scroll mechanics")
 	}
 }
 

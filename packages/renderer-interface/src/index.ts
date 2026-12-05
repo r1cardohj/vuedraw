@@ -47,7 +47,9 @@ export interface Style {
    * CSS-style transition shorthand, e.g.
    * 'opacity 200ms ease-out, transform 300ms cubic-bezier(0.2, 0, 0, 1)'.
    * Animatable properties: opacity, transform, backgroundColor, color,
-   * borderColor (or 'all'). Times need ms/s units; easings: linear, ease,
+   * borderColor, height, width (or 'all'). Heights and widths interpolate
+   * only between explicit numbers/px; auto and percentages jump. Times
+   * need ms/s units; easings: linear, ease,
    * ease-in, ease-out, ease-in-out, cubic-bezier(x1, y1, x2, y2). A second
    * time is the delay. Colors mix in Oklab. Runs on native animation
    * frames without re-running Vue; new elements start at their target.
@@ -55,7 +57,7 @@ export interface Style {
   transition?: string
   /** 'smooth' animates scrollTop prop changes with the native scroll easing. */
   scrollBehavior?: 'auto' | 'smooth'
-  overflowY?: 'visible' | 'scroll'
+  overflowY?: 'visible' | 'scroll' | 'hidden'
   backgroundColor?: string
   borderRadius?: number
   color?: string

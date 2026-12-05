@@ -75,6 +75,26 @@ func TestFlexGrowRedistributesAroundMaxWidth(t *testing.T) {
 	}
 }
 
+func TestFlexGrowZeroBasisIgnoresPercentContent(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	panel := &Node{ID: 4, Type: "view", Style: Style{Width: 64.0, Height: 20.0}}
+	stage := &Node{ID: 3, Type: "view", Style: Style{Width: "100%", Height: 40.0, FlexDirection: "row"}, Children: []*Node{panel}}
+	right := &Node{ID: 2, Type: "view", Style: Style{FlexGrow: number(1)}, Children: []*Node{stage}}
+	left := &Node{ID: 1, Type: "view", Style: Style{FlexGrow: number(1)}, Children: []*Node{{ID: 5, Type: "text", Text: "hi"}}}
+	root := &Node{ID: 0, Type: "view", Style: Style{Width: 400.0, Height: 100.0, FlexDirection: "row"}, Children: []*Node{left, right}}
+	engine.Render([]*Node{root}, 0)
+	l0, r0 := engine.FindBox(1), engine.FindBox(2)
+	panel.Style.Width = 220.0
+	engine.Render([]*Node{root}, 0)
+	l1, r1 := engine.FindBox(1), engine.FindBox(2)
+	if l0.Width != l1.Width || r0.Width != r1.Width || r0.X != r1.X {
+		t.Fatalf("grow split shifted: left %v->%v right %v@%v->%v@%v", l0.Width, l1.Width, r0.Width, r0.X, r1.Width, r1.X)
+	}
+	if l1.Width != 200 || r1.Width != 200 {
+		t.Fatalf("equal split = %v/%v, want 200/200", l1.Width, r1.Width)
+	}
+}
+
 func TestFlexShrinkRespectsMinWidth(t *testing.T) {
 	engine := NewEngine(testMeasurer{})
 	root := &Node{ID: 1, Type: "view", Style: Style{Width: 100.0, Height: 50.0, FlexDirection: "row"}, Children: []*Node{

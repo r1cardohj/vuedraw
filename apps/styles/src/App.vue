@@ -154,6 +154,34 @@
         <Text class="hint">scrollTop 目标变化走原生缓动</Text>
       </View>
     </View>
+
+    <View class="row">
+      <View class="card">
+        <Text class="card-title">Collapse（高度插值）</Text>
+        <View class="btn-row">
+          <Button class="btn" @click="collapsed = !collapsed">{{ collapsed ? '展开' : '收起' }}</Button>
+        </View>
+        <Collapse :open="!collapsed" :duration="250">
+          <View class="collapse-content">
+            <Text class="collapse-line">内容常驻挂载，状态不丢</Text>
+            <Text class="collapse-line">高度 0 ↔ 测量值，裁剪揭示</Text>
+            <Text class="collapse-line">Go 侧每帧插值，不经过 Vue</Text>
+          </View>
+        </Collapse>
+        <Text class="hint">onLayout 测量自然高度作为目标</Text>
+      </View>
+
+      <View class="card">
+        <Text class="card-title">width transition（侧栏）</Text>
+        <View class="btn-row">
+          <Button class="btn" @click="wide = !wide">{{ wide ? '收窄' : '展开' }}</Button>
+        </View>
+        <View class="width-stage">
+          <View class="width-panel" :style="{ width: wide ? 220 : 64, transition: 'width 250ms ease-out' }" />
+        </View>
+        <Text class="hint">width 与 height 走同一套插值</Text>
+      </View>
+    </View>
   </View>
 </template>
 
@@ -180,6 +208,9 @@ const springX = spring(springTarget, { duration: 500, bounce: 0.3 })
 
 const panel = ref(false)
 const scrollY = ref(0)
+
+const collapsed = ref(true)
+const wide = ref(false)
 
 const swapZ = () => {
   const previous = zA.value
@@ -417,6 +448,35 @@ const swapZ = () => {
 .scroll-item-label {
   color: #374151;
   font-size: 13px;
+}
+
+.collapse-content {
+  width: 100%;
+  padding: 12px;
+  background-color: #eef2ff;
+  border-radius: 8px;
+  gap: 6px;
+}
+
+.collapse-line {
+  color: #374151;
+  font-size: 13px;
+}
+
+.width-stage {
+  flex-direction: row;
+  align-items: center;
+  width: 100%;
+  background-color: #f1f5f9;
+  border-radius: 8px;
+  height: 100px;
+  padding: 12px;
+}
+
+.width-panel {
+  height: 76px;
+  background-color: #0ea5e9;
+  border-radius: 8px;
 }
 
 .anchor {

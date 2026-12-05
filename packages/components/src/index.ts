@@ -1,5 +1,6 @@
 import { defineComponent, h, type Plugin } from '@vue/runtime-core'
 import { CheckBox } from './checkbox'
+import { Collapse } from './collapse'
 import { Image } from './image'
 import { Input } from './input'
 import { Link } from './link'
@@ -10,6 +11,7 @@ import { VTransition } from './transition'
 import { VirtualList } from './virtual-list'
 
 export { CheckBox } from './checkbox'
+export { Collapse } from './collapse'
 export { Image } from './image'
 export { Input } from './input'
 export { Link, openURL, safeToOpen } from './link'
@@ -54,6 +56,7 @@ export const VuedrawComponents: Plugin = {
     app.component('Text', Text)
     app.component('Button', Button)
     app.component('CheckBox', CheckBox)
+    app.component('Collapse', Collapse)
     app.component('Image', Image)
     app.component('Input', Input)
     app.component('Link', Link)

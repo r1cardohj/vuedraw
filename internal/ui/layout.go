@@ -286,6 +286,67 @@ func grow(style Style) float64 {
 	return math.Max(0, *style.FlexGrow)
 }
 
+// flexGrowZero distributes free main space by grow weights from a zero
+// basis (CSS flex: 1 = 1 1 0%), so the content and percentage sizes of
+// growing items cannot shift the split. Non-growing items keep their
+// measured main size.
+func flexGrowZero(flow []*Node, sizes []Size, margins []edges, gap, innerMain, innerWidth, innerHeight float64, isRow bool) {
+	weights := make([]float64, len(flow))
+	for index, child := range flow {
+		weights[index] = grow(child.Style)
+	}
+	mainOf := func(s Size) float64 {
+		if isRow {
+			return s.Width
+		}
+		return s.Height
+	}
+	frozen := make([]bool, len(flow))
+	for {
+		occupied := math.Max(0, float64(len(flow)-1)) * gap
+		weightSum := 0.0
+		for index := range flow {
+			if isRow {
+				occupied += margins[index].left + margins[index].right
+			} else {
+				occupied += margins[index].top + margins[index].bottom
+			}
+			if weights[index] == 0 || frozen[index] {
+				occupied += mainOf(sizes[index])
+			} else {
+				weightSum += weights[index]
+			}
+		}
+		free := innerMain - occupied
+		if weightSum <= 0 || free <= 0 {
+			return
+		}
+		violation := false
+		for index := range flow {
+			if weights[index] == 0 || frozen[index] {
+				continue
+			}
+			value := math.Max(0, free*weights[index]/weightSum)
+			candidate := sizes[index]
+			if isRow {
+				candidate.Width = value
+			} else {
+				candidate.Height = value
+			}
+			clamped := clampSize(flow[index].Style, candidate, innerWidth, innerHeight)
+			if mainOf(clamped) != value {
+				frozen[index] = true
+				sizes[index] = clamped
+				violation = true
+			} else {
+				sizes[index] = candidate
+			}
+		}
+		if !violation {
+			return
+		}
+	}
+}
 func shrink(style Style) float64 {
 	if style.FlexShrink == nil {
 		return 1
@@ -371,22 +432,38 @@ func (e *Engine) layoutBox(node *Node, x, y, availableWidth, availableHeight flo
 	}
 	gap := style.Gap
 	isRow := style.FlexDirection == "row"
-	occupiedMain := flowMainExtent(sizes, margins, gap, isRow)
+	basis := make([]Size, len(flow))
+	copy(basis, sizes)
+	for index, child := range flow {
+		if grow(child.Style) > 0 {
+			if isRow {
+				basis[index].Width = 0
+			} else {
+				basis[index].Height = 0
+			}
+		}
+	}
+	occupiedMain := flowMainExtent(basis, margins, gap, isRow)
 	innerMain := innerHeight
 	if isRow {
 		innerMain = innerWidth
 	}
+	if style.OverflowY == "scroll" && !isRow {
+		occupiedContent := flowMainExtent(sizes, margins, gap, isRow)
+		if occupiedContent < innerMain {
+			flexResolve(flow, sizes, margins, gap, innerMain, innerWidth, innerHeight, isRow, true)
+		}
+		occupiedMain = flowMainExtent(sizes, margins, gap, isRow)
+	} else {
+		if occupiedMain > innerMain {
+			flexResolve(flow, basis, margins, gap, innerMain, innerWidth, innerHeight, isRow, false)
+			copy(sizes, basis)
+			occupiedMain = flowMainExtent(basis, margins, gap, isRow)
+		}
+		flexGrowZero(flow, sizes, margins, gap, innerMain, innerWidth, innerHeight, isRow)
+		occupiedMain = flowMainExtent(sizes, margins, gap, isRow)
+	}
 	freeMain := math.Max(0, innerMain-occupiedMain)
-	if occupiedMain > innerMain && !(style.OverflowY == "scroll" && !isRow) {
-		flexResolve(flow, sizes, margins, gap, innerMain, innerWidth, innerHeight, isRow, false)
-		occupiedMain = flowMainExtent(sizes, margins, gap, isRow)
-		freeMain = math.Max(0, innerMain-occupiedMain)
-	}
-	if freeMain > 0 {
-		flexResolve(flow, sizes, margins, gap, innerMain, innerWidth, innerHeight, isRow, true)
-		occupiedMain = flowMainExtent(sizes, margins, gap, isRow)
-		freeMain = math.Max(0, innerMain-occupiedMain)
-	}
 	if style.OverflowY == "scroll" {
 		contentHeight := occupiedMain
 		if isRow {
@@ -945,7 +1022,7 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 	}
 	childClip := parentClip
 	childClipped := parentClipped
-	if style.OverflowY == "scroll" {
+	if style.OverflowY == "scroll" || style.OverflowY == "hidden" {
 		childClip = intersectClip(parentClip, boxClip(box))
 		childClipped = true
 	}

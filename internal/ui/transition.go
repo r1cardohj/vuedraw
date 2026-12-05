@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-var transitionProperties = []string{"opacity", "transform", "backgroundColor", "color", "borderColor"}
+var transitionProperties = []string{"opacity", "transform", "backgroundColor", "color", "borderColor", "height", "width"}
 
 type transitionSpec struct {
 	duration float64
@@ -140,6 +140,18 @@ func transitionTarget(style Style, property string) ([]float64, bool) {
 	case "transform":
 		t := parseTransform(style.Transform)
 		return []float64{t.tx, t.ty, t.sx, t.sy}, true
+	case "height", "width":
+		var raw any
+		if property == "height" {
+			raw = style.Height
+		} else {
+			raw = style.Width
+		}
+		value, ok := fixedLength(raw)
+		if !ok {
+			return nil, false
+		}
+		return []float64{value}, true
 	default:
 		var raw string
 		switch property {
@@ -173,6 +185,10 @@ func (state transitionState) apply(style *Style) {
 			style.Opacity = &current
 		case "transform":
 			style.Transform = formatTransformValue(value.current)
+		case "height":
+			style.Height = value.current[0]
+		case "width":
+			style.Width = value.current[0]
 		case "backgroundColor", "borderColor":
 			var c [4]float64
 			copy(c[:], value.current)
@@ -213,6 +229,10 @@ func (e *Engine) syncTransitions(node *Node) {
 				continue
 			}
 			target, interpolable := transitionTarget(node.Style, property)
+			if target == nil {
+				delete(state, property)
+				continue
+			}
 			if !interpolable {
 				spec.duration = 0
 			}
@@ -351,6 +371,10 @@ func normalizeTransitionProperty(name string) string {
 		return "color"
 	case "bordercolor":
 		return "borderColor"
+	case "height":
+		return "height"
+	case "width":
+		return "width"
 	case "all":
 		return "all"
 	default:
