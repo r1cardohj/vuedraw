@@ -188,6 +188,7 @@ type Engine struct {
 	buttonStates        map[int]*buttonState
 	buttonHoverID       int
 	buttonPressID       int
+	reduceMotion        bool
 }
 
 func NewEngine(measurer Measurer) *Engine {
@@ -214,6 +215,15 @@ func (e *Engine) SetFrameScheduler(request func(func(float64)) (int, error), can
 
 func (e *Engine) SetOnChange(callback func()) {
 	e.onChange = callback
+}
+
+// SetReduceMotion makes transitions and smooth scrolling land immediately.
+func (e *Engine) SetReduceMotion(value bool) {
+	e.reduceMotion = value
+}
+
+func (e *Engine) ReduceMotion() bool {
+	return e.reduceMotion
 }
 
 func (e *Engine) Boxes() []*Box {

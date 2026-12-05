@@ -182,6 +182,39 @@
         <Text class="hint">width 与 height 走同一套插值</Text>
       </View>
     </View>
+
+    <View class="row">
+      <View class="card">
+        <Text class="card-title">TransitionGroup（列表错峰）</Text>
+        <View class="btn-row">
+          <Button class="btn" @click="addItem">添加</Button>
+          <Button class="btn" @click="removeItem">删除</Button>
+        </View>
+        <View class="group-stage">
+          <VTransitionGroup :stagger="40" :duration="200" name="slide-up">
+            <View v-for="it in items" :key="it" class="group-row">
+              <Text class="group-label">{{ it }}</Text>
+            </View>
+          </VTransitionGroup>
+        </View>
+        <Text class="hint">增删走 enter/leave，入场按索引错峰</Text>
+      </View>
+
+      <View class="card">
+        <Text class="card-title">Accordion（互斥 Collapse）</Text>
+        <Accordion initial="a">
+          <AccordionItem item-key="a" class="acc-header">
+            <template #header><Text class="acc-title">Section A</Text></template>
+            <View class="acc-body"><Text class="collapse-line">Content A</Text></View>
+          </AccordionItem>
+          <AccordionItem item-key="b" class="acc-header">
+            <template #header><Text class="acc-title">Section B</Text></template>
+            <View class="acc-body"><Text class="collapse-line">Content B</Text></View>
+          </AccordionItem>
+        </Accordion>
+        <Text class="hint">同一时刻只展开一节</Text>
+      </View>
+    </View>
   </View>
 </template>
 
@@ -211,6 +244,11 @@ const scrollY = ref(0)
 
 const collapsed = ref(true)
 const wide = ref(false)
+
+const items = ref(['#1', '#2', '#3'])
+let labelSeq = 3
+const addItem = () => { items.value = [...items.value, `#${++labelSeq}`] }
+const removeItem = () => { items.value = items.value.slice(0, -1) }
 
 const swapZ = () => {
   const previous = zA.value
@@ -476,6 +514,46 @@ const swapZ = () => {
 .width-panel {
   height: 76px;
   background-color: #0ea5e9;
+  border-radius: 8px;
+}
+
+.group-stage {
+  flex-direction: column;
+  gap: 6px;
+}
+
+.group-row {
+  width: 100%;
+  height: 28px;
+  background-color: #eef2ff;
+  border-radius: 6px;
+  padding-left: 10px;
+  justify-content: center;
+}
+
+.group-label {
+  color: #374151;
+  font-size: 13px;
+}
+
+.acc-header {
+  padding-top: 8px;
+  padding-right: 12px;
+  padding-bottom: 8px;
+  padding-left: 12px;
+  background-color: #2563eb;
+  border-radius: 8px;
+  align-items: flex-start;
+}
+
+.acc-title {
+  color: #ffffff;
+  font-size: 13px;
+}
+
+.acc-body {
+  padding: 10px;
+  background-color: #f1f5f9;
   border-radius: 8px;
 }
 

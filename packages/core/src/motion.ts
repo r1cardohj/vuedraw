@@ -3,6 +3,17 @@ import type { Style } from '@vuedraw/renderer-interface'
 
 export type Easing = (t: number) => number
 
+let reducedMotion = false
+
+/** Makes tween/spring land on their targets immediately, as the native engine does. */
+export function setReducedMotion(value: boolean): void {
+  reducedMotion = value
+}
+
+export function prefersReducedMotion(): boolean {
+  return reducedMotion
+}
+
 export const linear: Easing = (t) => t
 
 /**
@@ -80,7 +91,7 @@ export interface AnimationHandle {
 export function tween(options: TweenOptions): AnimationHandle {
   const from = options.from ?? 0
   const { to, onUpdate } = options
-  const duration = options.duration
+  const duration = reducedMotion ? 0 : options.duration
   const delay = options.delay ?? 0
   const easeFn = options.ease ?? easeOut
   let resolveFinished: () => void = () => {}
@@ -254,6 +265,12 @@ export function spring(source: Ref<number> | (() => number), options: SpringOpti
 
   watch(read, (next) => {
     if (next === target) return
+    if (reducedMotion) {
+      target = next
+      output.value = next
+      stop()
+      return
+    }
     if (running) {
       const [x, v] = evaluate((lastTimestamp - startTime) / 1000)
       offset = target + x - next

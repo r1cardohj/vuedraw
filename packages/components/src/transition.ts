@@ -14,6 +14,8 @@ const poses: Record<string, { from: Style; to: Style }> = {
   },
 }
 
+export const transitionPoses = poses
+
 function styleObject(value: unknown): Style {
   if (Array.isArray(value)) {
     return value.reduce<Style>((merged, item) => ({ ...merged, ...styleObject(item) }), {})
@@ -21,6 +23,8 @@ function styleObject(value: unknown): Style {
   if (value && typeof value === 'object') return value as Style
   return {}
 }
+
+export { styleObject }
 
 export const VTransition = defineComponent({
   name: 'VTransition',

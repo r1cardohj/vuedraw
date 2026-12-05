@@ -6,6 +6,7 @@ import type {
   NativeFrameInput,
   RenderHost,
 } from '@vuedraw/renderer-interface'
+import { setReducedMotion } from '@vuedraw/core'
 
 interface NativeBridge {
   requestAnimationFrame(callback: (timestamp: number) => void): number
@@ -14,6 +15,7 @@ interface NativeBridge {
   graphemeBoundaries(value: string): string
   log(level: string, message: string): void
   invoke(method: string, payload: string): Promise<string>
+  reduceMotion?(): boolean
 }
 
 declare global {
@@ -111,6 +113,8 @@ export function createDesktopHost(): RenderHost {
     Promise.resolve().then(callback)
   }
   const host = new DesktopHost()
+  const reduceMotion = globalThis.__vuedrawNative.reduceMotion
+  setReducedMotion(typeof reduceMotion === 'function' ? reduceMotion() : false)
   globalThis.requestAnimationFrame = (callback) => globalThis.__vuedrawNative.requestAnimationFrame(callback)
   globalThis.cancelAnimationFrame = (id) => globalThis.__vuedrawNative.cancelAnimationFrame(id)
   globalThis.__vuedrawDesktop = {

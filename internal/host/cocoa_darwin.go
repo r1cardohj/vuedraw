@@ -121,3 +121,12 @@ func dispatchTextInput(app *application, text string) error {
 	_, err := app.textInput(goja.Undefined(), app.js.ToValue(text))
 	return err
 }
+
+func platformReduceMotion() bool {
+	workspace := objc.ID(objc.GetClass("NSWorkspace")).Send(selector("sharedWorkspace"))
+	query := selector("accessibilityDisplayShouldReduceMotion")
+	if !objc.Send[bool](workspace, selector("respondsToSelector:"), query) {
+		return false
+	}
+	return objc.Send[bool](workspace, query)
+}

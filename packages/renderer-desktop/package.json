@@ -8,6 +8,7 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
+    "@vuedraw/core": "0.1.1",
     "@vuedraw/renderer-interface": "0.1.1"
   }
 }

@@ -64,7 +64,7 @@ describe('Collapse', () => {
     await flushRender()
     const opening = findNativeType(host.frames.at(-1), 'view')!
     expect(opening.style.height).toBe(120)
-    expect(opening.style.transition).toBe('height 250ms ease-out, opacity 250ms ease-out')
+    expect(opening.style.transition).toBe('height 250ms ease-out 0ms, opacity 250ms ease-out 0ms')
     host.transitionEnd(opening.id)
     expect(opened).toHaveBeenCalledTimes(1)
   })

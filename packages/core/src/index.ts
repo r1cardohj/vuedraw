@@ -12,6 +12,8 @@ export {
   linear,
   spring,
   tween,
+  setReducedMotion,
+  prefersReducedMotion,
   useAnimatedStyle,
   type AnimatedStyleOptions,
   type AnimationHandle,

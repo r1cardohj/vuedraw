@@ -8,6 +8,7 @@ export const Collapse = defineComponent({
     open: { type: Boolean, required: true },
     duration: { type: Number, default: 250 },
     ease: { type: String, default: 'ease-out' },
+    delay: { type: Number, default: 0 },
   },
   emits: ['opened', 'closed'],
   setup(props, { slots, emit }) {
@@ -24,7 +25,7 @@ export const Collapse = defineComponent({
         opacity: props.open ? 1 : 0,
         overflowY: 'hidden',
         flexShrink: 0,
-        transition: `height ${props.duration}ms ${props.ease}, opacity ${props.duration}ms ${props.ease}`,
+        transition: `height ${props.duration}ms ${props.ease} ${props.delay}ms, opacity ${props.duration}ms ${props.ease} ${props.delay}ms`,
       }
       return h('view', {
         style,

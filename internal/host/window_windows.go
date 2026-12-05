@@ -930,3 +930,7 @@ func (host *nativeWindow) requestReload(source string) {
 	}
 	postMessageW(host.hwnd, wmAppReload, 0, 0)
 }
+
+func platformReduceMotion() bool {
+	return false
+}

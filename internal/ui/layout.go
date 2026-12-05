@@ -473,7 +473,7 @@ func (e *Engine) layoutBox(node *Node, x, y, availableWidth, availableHeight flo
 			}
 		}
 		box.MaxScrollY = math.Max(0, contentHeight-innerHeight)
-		box.ScrollTop = e.layoutScroll(node.ID, node.ScrollTop, box.MaxScrollY, node.Style.ScrollBehavior == "smooth")
+		box.ScrollTop = e.layoutScroll(node.ID, node.ScrollTop, box.MaxScrollY, node.Style.ScrollBehavior == "smooth" && !e.reduceMotion)
 	}
 	box.Scrollbar = e.resolveScrollbar(box)
 	if isRow && style.AlignItems == "stretch" {

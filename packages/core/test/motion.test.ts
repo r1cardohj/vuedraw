@@ -1,6 +1,6 @@
 import { effectScope, ref } from '@vue/reactivity'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cubicBezier, easeOut, linear, spring, tween } from '../src/motion'
+import { cubicBezier, easeOut, linear, setReducedMotion, spring, tween } from '../src/motion'
 
 let queue: Map<number, (timestamp: number) => void>
 let nextFrameID: number
@@ -81,6 +81,20 @@ describe('tween', () => {
     expect(values).toEqual([0, 50])
     expect(queue.size).toBe(0)
     await expect(handle.finished).resolves.toBeUndefined()
+  })
+
+  it('lands immediately under reduced motion', async () => {
+    setReducedMotion(true)
+    const values: number[] = []
+    const handle = tween({ to: 50, duration: 100, onUpdate: (v) => values.push(v) })
+    expect(values).toEqual([50])
+    await expect(handle.finished).resolves.toBeUndefined()
+    const target = ref(0)
+    const value = spring(target)
+    target.value = 10
+    expect(value.value).toBe(10)
+    expect(queue.size).toBe(0)
+    setReducedMotion(false)
   })
 })
 

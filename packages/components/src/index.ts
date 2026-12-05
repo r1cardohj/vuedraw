@@ -1,6 +1,8 @@
 import { defineComponent, h, type Plugin } from '@vue/runtime-core'
 import { CheckBox } from './checkbox'
 import { Collapse } from './collapse'
+import { Accordion, AccordionItem } from './accordion'
+import { TransitionGroup } from './transition-group'
 import { Image } from './image'
 import { Input } from './input'
 import { Link } from './link'
@@ -12,6 +14,9 @@ import { VirtualList } from './virtual-list'
 
 export { CheckBox } from './checkbox'
 export { Collapse } from './collapse'
+export { Accordion, AccordionItem } from './accordion'
+export { TransitionGroup } from './transition-group'
+export { VTransitionGroup } from './transition-group'
 export { Image } from './image'
 export { Input } from './input'
 export { Link, openURL, safeToOpen } from './link'
@@ -57,6 +62,10 @@ export const VuedrawComponents: Plugin = {
     app.component('Button', Button)
     app.component('CheckBox', CheckBox)
     app.component('Collapse', Collapse)
+    app.component('Accordion', Accordion)
+    app.component('AccordionItem', AccordionItem)
+    app.component('TransitionGroup', TransitionGroup)
+    app.component('VTransitionGroup', TransitionGroup)
     app.component('Image', Image)
     app.component('Input', Input)
     app.component('Link', Link)

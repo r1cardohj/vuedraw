@@ -1,4 +1,4 @@
-import type { Button, CheckBox, Collapse, Input, Markdown, ScrollView, Text, View, VirtualList, VTransition } from '@vuedraw/components'
+import type { Accordion, AccordionItem, Button, CheckBox, Collapse, Input, Markdown, ScrollView, Text, TransitionGroup, View, VirtualList, VTransition } from '@vuedraw/components'
 
 declare module 'vue' {
   export interface GlobalComponents {
@@ -7,6 +7,10 @@ declare module 'vue' {
     Button: typeof Button
     CheckBox: typeof CheckBox
     Collapse: typeof Collapse
+    Accordion: typeof Accordion
+    AccordionItem: typeof AccordionItem
+    TransitionGroup: typeof TransitionGroup
+    VTransitionGroup: typeof TransitionGroup
     Input: typeof Input
     Markdown: typeof Markdown
     ScrollView: typeof ScrollView

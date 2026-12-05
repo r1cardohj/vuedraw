@@ -233,7 +233,7 @@ func (e *Engine) syncTransitions(node *Node) {
 				delete(state, property)
 				continue
 			}
-			if !interpolable {
+			if !interpolable || e.reduceMotion {
 				spec.duration = 0
 			}
 			value := state[property]

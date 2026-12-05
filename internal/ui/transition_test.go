@@ -346,6 +346,40 @@ func TestOverflowHiddenClipsWithoutScrollbar(t *testing.T) {
 	}
 }
 
+func TestReduceMotionJumpsTransitions(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	engine.SetReduceMotion(true)
+	node := transitionFixture()
+	engine.Render([]*Node{node}, 0)
+	node.Style.Opacity = number(0)
+	engine.Render([]*Node{node}, 0)
+	if got := engine.Render(engine.roots, 0).Commands[0].Color; got != "#ff000000" {
+		t.Fatalf("reduced motion color = %q, want immediate #ff000000", got)
+	}
+	if len(scheduler.callbacks) != 0 {
+		t.Fatal("reduced motion scheduled an animation frame")
+	}
+	ends := engine.TakeTransitionEnds()
+	if len(ends) != 1 || ends[0] != 1 {
+		t.Fatalf("reduced motion ends = %v, want [1]", ends)
+	}
+}
+
+func TestReduceMotionScrollImmediate(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	engine.SetReduceMotion(true)
+	root := scrollFixture()
+	root.Style.ScrollBehavior = "smooth"
+	engine.Render([]*Node{root}, 0)
+	root.ScrollTop = 40
+	if got := engine.Render([]*Node{root}, 0).Boxes[0].ScrollTop; got != 40 {
+		t.Fatalf("reduced motion scroll = %v, want immediate 40", got)
+	}
+	if len(scheduler.callbacks) != 0 {
+		t.Fatal("reduced motion scroll scheduled a frame")
+	}
+}
+
 func TestMixColorEndpoints(t *testing.T) {
 	red, _ := parseColor("#ff0000")
 	blue, _ := parseColor("#0000ff")

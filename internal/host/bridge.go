@@ -98,6 +98,7 @@ func newApplicationConfigured(bundleName, bundle string, config Config) (*applic
 		}
 		app.invalidate()
 	})
+	app.nativeUI.SetReduceMotion(platformReduceMotion())
 	app.registerNativeCommands()
 	if err := app.initializeJavaScript(bundleName, bundle); err != nil {
 		return nil, err
@@ -251,6 +252,11 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	if err := native.Set("cancelAnimationFrame", func(call goja.FunctionCall) goja.Value {
 		app.cancelAnimationFrame(int(call.Argument(0).ToInteger()))
 		return goja.Undefined()
+	}); err != nil {
+		return err
+	}
+	if err := native.Set("reduceMotion", func() bool {
+		return app.nativeUI.ReduceMotion()
 	}); err != nil {
 		return err
 	}
