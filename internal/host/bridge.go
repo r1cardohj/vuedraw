@@ -261,6 +261,12 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	}); err != nil {
 		return err
 	}
+	if err := native.Set("dragTo", func(call goja.FunctionCall) goja.Value {
+		app.nativeUI.DragTo(int(call.Argument(0).ToInteger()), call.Argument(1).ToFloat(), call.Argument(2).ToFloat())
+		return goja.Undefined()
+	}); err != nil {
+		return err
+	}
 	if err := native.Set("renderTree", func(call goja.FunctionCall) goja.Value {
 		if err := app.renderNativeTree(call.Argument(0).String()); err != nil {
 			panic(runtime.ToValue(err.Error()))

@@ -261,6 +261,9 @@ func (e *Engine) advanceDrag(st *dragState, id int, timestamp float64) (bool, bo
 	nx, ny := st.targetX+x, st.targetY+y
 	changed := nx != st.offsetX || ny != st.offsetY
 	st.offsetX, st.offsetY = nx, ny
+	if changed {
+		e.emitDrag("move", id, st)
+	}
 	if math.Abs(x) < dragRestDelta && math.Abs(vx) < dragRestSpeed && math.Abs(y) < dragRestDelta && math.Abs(vy) < dragRestSpeed {
 		st.offsetX, st.offsetY = st.targetX, st.targetY
 		st.settling = false
@@ -330,4 +333,21 @@ func (e *Engine) ReposeDrag() Frame {
 	}
 	e.boxes = e.lastBoxes
 	return Frame{Viewport: e.viewport, Boxes: e.lastBoxes, Commands: e.lastCommands, Caret: e.lastCaret}
+}
+
+// DragTo springs a draggable element's offset to a programmatic target, as
+// setting the offset point does in mygo.
+func (e *Engine) DragTo(id int, x, y float64) {
+	st := e.dragState(id, nil)
+	if e.reduceMotion {
+		st.offsetX, st.offsetY = x, y
+		e.notifyChange()
+		return
+	}
+	st.fromX, st.fromY = st.offsetX, st.offsetY
+	st.targetX, st.targetY = x, y
+	st.svX, st.svY = 0, 0
+	st.startT = nil
+	st.settling = true
+	e.requestScrollFrame(id)
 }

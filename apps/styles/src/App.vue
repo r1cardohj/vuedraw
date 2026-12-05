@@ -243,6 +243,31 @@
         <Text class="hint">越界阻尼，松手 spring 回边界内</Text>
       </View>
     </View>
+
+    <View class="row">
+      <View class="card">
+        <Text class="card-title">Switch / Progress（Liquid Glass）</Text>
+        <View class="ctl-row">
+          <Switch v-model="switchOn" />
+          <Text class="group-label">{{ switchOn ? 'On' : 'Off' }}</Text>
+        </View>
+        <Progress :value="progressValue" />
+        <View class="btn-row">
+          <Button class="btn" @click="progressValue = Math.min(1, progressValue + 0.25)">+25%</Button>
+          <Button class="btn" @click="indeterminate = !indeterminate">{{ indeterminate ? '确定' : '不确定' }}</Button>
+        </View>
+        <Progress :indeterminate="indeterminate" />
+        <Text class="hint">胶囊轨道 + 半透明玻璃 + vibrant 填充</Text>
+      </View>
+
+      <View class="card">
+        <Text class="card-title">Slider（原生拖拽受控）</Text>
+        <Slider v-model="sliderValue" :min="0" :max="100" />
+        <Text class="hint">value = {{ Math.round(sliderValue) }} · 拖 knob 或点轨道</Text>
+        <Slider v-model="sliderValue2" :min="0" :max="1" />
+        <Text class="hint">0..1 · {{ sliderValue2.toFixed(2) }}</Text>
+      </View>
+    </View>
   </View>
 </template>
 
@@ -282,6 +307,12 @@ const dragItems = ref(['A', 'B', 'C'])
 const onSwipe = (key: string, event: { x: number }) => {
   if (event.x < -100) dragItems.value = dragItems.value.filter((it) => it !== key)
 }
+
+const switchOn = ref(false)
+const progressValue = ref(0.3)
+const indeterminate = ref(false)
+const sliderValue = ref(40)
+const sliderValue2 = ref(0.5)
 
 const swapZ = () => {
   const previous = zA.value
@@ -611,6 +642,12 @@ const swapZ = () => {
   height: 48px;
   background-color: #ef4444;
   border-radius: 24px;
+}
+
+.ctl-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
 }
 
 .anchor {

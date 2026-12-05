@@ -155,6 +155,31 @@ func TestDragLiftsOutOfScrollClip(t *testing.T) {
 	}
 }
 
+func TestDragSettleEmitsMoveEvents(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	node := dragFixture()
+	engine.Render([]*Node{node}, 0)
+	engine.Pointer(engine.HitTest(10, 10), "pointerdown", 10, 10)
+	scheduler.current = 16
+	engine.Pointer(nil, "pointermove", 60, 10)
+	engine.Pointer(nil, "pointerup", 60, 10)
+	engine.TakeDragEvents()
+	moves := 0
+	timestamp := 16.0
+	for len(scheduler.callbacks) > 0 && timestamp < 2000 {
+		scheduler.advance(timestamp)
+		timestamp += 16
+		for _, event := range engine.TakeDragEvents() {
+			if event.Type == "move" {
+				moves++
+			}
+		}
+	}
+	if moves == 0 {
+		t.Fatal("settle spring emitted no move events; followers would lag")
+	}
+}
+
 func TestDragBoundsRubberband(t *testing.T) {
 	engine, _ := transitionEngine()
 	node := dragFixture()

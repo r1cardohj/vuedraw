@@ -3,6 +3,9 @@ import { CheckBox } from './checkbox'
 import { Collapse } from './collapse'
 import { Accordion, AccordionItem } from './accordion'
 import { TransitionGroup } from './transition-group'
+import { Switch } from './switch'
+import { Progress } from './progress'
+import { Slider } from './slider'
 import { Image } from './image'
 import { Input } from './input'
 import { Link } from './link'
@@ -17,6 +20,9 @@ export { Collapse } from './collapse'
 export { Accordion, AccordionItem } from './accordion'
 export { TransitionGroup } from './transition-group'
 export { VTransitionGroup } from './transition-group'
+export { Switch } from './switch'
+export { Progress } from './progress'
+export { Slider } from './slider'
 export { Image } from './image'
 export { Input } from './input'
 export { Link, openURL, safeToOpen } from './link'
@@ -66,6 +72,9 @@ export const VuedrawComponents: Plugin = {
     app.component('AccordionItem', AccordionItem)
     app.component('TransitionGroup', TransitionGroup)
     app.component('VTransitionGroup', TransitionGroup)
+    app.component('Switch', Switch)
+    app.component('Progress', Progress)
+    app.component('Slider', Slider)
     app.component('Image', Image)
     app.component('Input', Input)
     app.component('Link', Link)

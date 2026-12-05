@@ -6,6 +6,12 @@ import type {
 } from '@vuedraw/renderer-interface'
 import { resolveStyle } from './styles'
 
+/** Springs a draggable element's offset to a programmatic target (native). */
+export function dragTo(id: number, x: number, y: number): void {
+  const bridge = (globalThis as { __vuedrawNative?: { dragTo?(id: number, x: number, y: number): void } }).__vuedrawNative
+  bridge?.dragTo?.(id, x, y)
+}
+
 function text(node: HostNode): string {
   if (node.kind === 'text') return node.text
   if (node.kind === 'comment') return ''
