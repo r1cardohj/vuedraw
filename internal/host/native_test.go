@@ -34,6 +34,43 @@ func renderNativeFixture(t *testing.T, app *application, roots []*ui.Node) {
 	}
 }
 
+func TestNativeTransitionEndReachesJavaScript(t *testing.T) {
+	app, err := newApplicationFromSource("app.js", `
+globalThis.transitionEnds = [];
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {},
+  transitionEnd(id) { globalThis.transitionEnds.push(id); }
+};
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := &ui.Node{ID: 7, Type: "view", Style: ui.Style{Width: 100.0, Height: 50.0, BackgroundColor: "#ff0000", Transition: "opacity 200ms linear"}}
+	renderNativeFixture(t, app, []*ui.Node{node})
+	timestamp := 0.0
+	app.frameTimestamp = func() float64 { return timestamp }
+	app.scheduleFrame = func(int) {}
+	opacity := 0.0
+	node.Style.Opacity = &opacity
+	renderNativeFixture(t, app, []*ui.Node{node})
+	for len(app.nativeAnimationFrames) > 0 {
+		ids := make([]int, 0, len(app.nativeAnimationFrames))
+		for id := range app.nativeAnimationFrames {
+			ids = append(ids, id)
+		}
+		for _, id := range ids {
+			if err := app.runAnimationFrame(id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		timestamp += 100
+	}
+	ends := app.js.Get("transitionEnds").ToObject(app.js)
+	if ends.Get("length").ToInteger() != 1 || ends.Get("0").ToInteger() != 7 {
+		t.Fatalf("transitionEnds = %v, want [7]", ends)
+	}
+}
+
 func TestNativeTreeSurvivesFullReload(t *testing.T) {
 	app := newNativeTestApplication(t)
 	renderNativeFixture(t, app, []*ui.Node{{ID: 1, Type: "text", Text: "Before"}})

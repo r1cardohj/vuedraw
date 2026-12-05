@@ -41,17 +41,24 @@ func (e *Engine) scrollState(id int) *scrollState {
 	return state
 }
 
-func (e *Engine) layoutScroll(id int, requested, maximum float64) float64 {
+func (e *Engine) layoutScroll(id int, requested, maximum float64, smooth bool) float64 {
 	state := e.scrollState(id)
 	state.maximum = maximum
 	if !state.hasRequested || state.requested != requested {
 		state.requested = requested
 		state.hasRequested = true
 		if requested != state.current {
-			state.current = clampScroll(requested, maximum)
-			state.target = state.current
-			state.from = state.current
-			state.started = nil
+			if smooth && !state.dragging {
+				state.from = state.current
+				state.target = clampScroll(requested, maximum)
+				state.started = nil
+				e.requestScrollFrame(id)
+			} else {
+				state.current = clampScroll(requested, maximum)
+				state.target = state.current
+				state.from = state.current
+				state.started = nil
+			}
 		}
 	}
 	state.current = clampScroll(state.current, maximum)
@@ -166,7 +173,11 @@ func (e *Engine) advanceScrollAndSchedule(timestamp float64, schedule bool) {
 			changed = changed || stateChanged
 		}
 		if state := e.transitions[id]; state != nil {
+			wasInFlight := state.inFlight()
 			stateActive, stateChanged := state.advance(timestamp)
+			if wasInFlight && !state.inFlight() {
+				e.recordTransitionEnd(id)
+			}
 			active = active || stateActive
 			changed = changed || stateChanged
 		}
@@ -351,6 +362,7 @@ func (e *Engine) Close() {
 	clear(e.active)
 	clear(e.buttonStates)
 	clear(e.transitions)
+	e.transitionEnds = nil
 	e.buttonHoverID = 0
 	e.buttonPressID = 0
 }

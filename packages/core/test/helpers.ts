@@ -99,6 +99,7 @@ export class TestHost implements RenderHost {
   private textInputHandler: ((text: string) => void) | null = null
   private resizeHandler: (() => void) | null = null
   private layoutHandler: ((id: number, event: LayoutEvent) => void) | null = null
+  private transitionEndHandler: ((id: number) => void) | null = null
 
   renderTree(frame: NativeFrameInput): void {
     this.frames.push(frame)
@@ -126,6 +127,14 @@ export class TestHost implements RenderHost {
 
   setLayoutHandler(handler: (id: number, event: LayoutEvent) => void): void {
     this.layoutHandler = handler
+  }
+
+  setTransitionEndHandler(handler: (id: number) => void): void {
+    this.transitionEndHandler = handler
+  }
+
+  transitionEnd(id: number): void {
+    this.transitionEndHandler?.(id)
   }
 
   pointer(type: HostPointerEvent['type'], x: number, y: number, targetId?: number, details: Partial<HostPointerEvent> = {}): void {

@@ -12,11 +12,14 @@ export {
   linear,
   spring,
   tween,
+  useAnimatedStyle,
+  type AnimatedStyleOptions,
   type AnimationHandle,
   type Easing,
   type SpringOptions,
   type TweenOptions,
 } from './motion'
+export { usePresence, type Presence, type PresenceStage } from './presence'
 export type {
   HostElement,
   HostPointerEvent,

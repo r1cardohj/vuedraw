@@ -1,4 +1,5 @@
-import { getCurrentScope, onScopeDispose, readonly, ref, watch, type Ref } from '@vue/reactivity'
+import { getCurrentScope, onScopeDispose, readonly, ref, watch, computed, type Ref, type ComputedRef } from '@vue/reactivity'
+import type { Style } from '@vuedraw/renderer-interface'
 
 export type Easing = (t: number) => number
 
@@ -121,6 +122,32 @@ export function tween(options: TweenOptions): AnimationHandle {
   }
   frameID = request(step)
   return { cancel: stop, finished }
+}
+
+export interface AnimatedStyleOptions {
+  /** Milliseconds; defaults to 200. */
+  duration?: number
+  /** CSS easing name or cubic-bezier(...); defaults to 'ease-out'. */
+  ease?: string
+  /** Milliseconds; defaults to 0. */
+  delay?: number
+  /** Properties to animate; defaults to 'all'. */
+  properties?: string[]
+}
+
+/**
+ * Returns a computed style that applies `target()` with a native
+ * transition declaration, so changes animate on native frames without
+ * re-running Vue per frame.
+ */
+export function useAnimatedStyle(target: () => Style, options: AnimatedStyleOptions = {}): ComputedRef<Style> {
+  const duration = options.duration ?? 200
+  const ease = options.ease ?? 'ease-out'
+  const delay = options.delay ?? 0
+  const spec = `${duration}ms ${ease}${delay > 0 ? ` ${delay}ms` : ''}`
+  const properties = options.properties?.length ? options.properties : ['all']
+  const transition = properties.map((property) => `${property} ${spec}`).join(', ')
+  return computed(() => ({ ...target(), transition }))
 }
 
 export interface SpringOptions {

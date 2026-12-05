@@ -123,6 +123,37 @@
         <Text class="hint">x = {{ Math.round(springX) }} · duration 500ms · bounce 0.3，中途换目标保留速度</Text>
       </View>
     </View>
+
+    <View class="row">
+      <View class="card">
+        <Text class="card-title">VTransition（进出场）</Text>
+        <View class="btn-row">
+          <Button class="btn" @click="panel = !panel">{{ panel ? '离场' : '入场' }}</Button>
+        </View>
+        <View class="stage">
+          <VTransition :show="panel" name="slide-up" :duration="250">
+            <View class="transition-panel">
+              <Text class="target-label">离场动画结束后才卸载</Text>
+            </View>
+          </VTransition>
+        </View>
+        <Text class="hint">离场中途再点入场可平滑掉头</Text>
+      </View>
+
+      <View class="card">
+        <Text class="card-title">ScrollView 平滑滚动</Text>
+        <View class="btn-row">
+          <Button class="btn" @click="scrollY = 0">顶部</Button>
+          <Button class="btn" @click="scrollY = 240">滚到 240</Button>
+        </View>
+        <ScrollView class="smooth-scroll" :scrollTop="scrollY" :style="{ scrollBehavior: 'smooth' }">
+          <View v-for="i in 12" :key="i" class="scroll-item">
+            <Text class="scroll-item-label">第 {{ i }} 行</Text>
+          </View>
+        </ScrollView>
+        <Text class="hint">scrollTop 目标变化走原生缓动</Text>
+      </View>
+    </View>
   </View>
 </template>
 
@@ -146,6 +177,9 @@ const overlay = ref(false)
 const moved = ref(false)
 const springTarget = ref(0)
 const springX = spring(springTarget, { duration: 500, bounce: 0.3 })
+
+const panel = ref(false)
+const scrollY = ref(0)
 
 const swapZ = () => {
   const previous = zA.value
@@ -356,6 +390,33 @@ const swapZ = () => {
   height: 48px;
   background-color: #10b981;
   border-radius: 8px;
+}
+
+.transition-panel {
+  width: 220px;
+  height: 64px;
+  background-color: #7c3aed;
+  border-radius: 10px;
+  align-items: center;
+  justify-content: center;
+}
+
+.smooth-scroll {
+  width: 100%;
+  height: 150px;
+  background-color: #f1f5f9;
+  border-radius: 8px;
+}
+
+.scroll-item {
+  height: 40px;
+  padding-left: 12px;
+  justify-content: center;
+}
+
+.scroll-item-label {
+  color: #374151;
+  font-size: 13px;
 }
 
 .anchor {

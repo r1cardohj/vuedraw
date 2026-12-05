@@ -39,6 +39,7 @@ const supportedProperties = new Set([
   'opacity',
   'transform',
   'transition',
+  'scrollBehavior',
   'overflowY',
   'backgroundColor',
   'borderRadius',

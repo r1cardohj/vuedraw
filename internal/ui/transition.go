@@ -27,6 +27,36 @@ type transitionValue struct {
 
 type transitionState map[string]*transitionValue
 
+func (v *transitionValue) inFlight() bool {
+	return v.started != nil || !slicesEqual(v.current, v.target)
+}
+
+func (state transitionState) inFlight() bool {
+	for _, value := range state {
+		if value.inFlight() {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Engine) recordTransitionEnd(id int) {
+	for _, existing := range e.transitionEnds {
+		if existing == id {
+			return
+		}
+	}
+	e.transitionEnds = append(e.transitionEnds, id)
+}
+
+// TakeTransitionEnds returns the ids whose transitions reached their
+// targets since the last call, clearing the queue.
+func (e *Engine) TakeTransitionEnds() []int {
+	ends := e.transitionEnds
+	e.transitionEnds = nil
+	return ends
+}
+
 func slicesEqual(a, b []float64) bool {
 	if len(a) != len(b) {
 		return false
@@ -195,8 +225,11 @@ func (e *Engine) syncTransitions(node *Node) {
 				value = &transitionValue{mix: mix}
 				state[property] = value
 			}
+			previous := value.target
 			if value.setTarget(target, spec) {
 				e.requestScrollFrame(node.ID)
+			} else if previous != nil && !slicesEqual(previous, target) {
+				e.recordTransitionEnd(node.ID)
 			}
 		}
 	}

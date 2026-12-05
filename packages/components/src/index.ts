@@ -6,6 +6,7 @@ import { Link } from './link'
 import { Markdown } from './markdown'
 import { ScrollView } from './scroll-view'
 import { TextArea } from './textarea'
+import { VTransition } from './transition'
 import { VirtualList } from './virtual-list'
 
 export { CheckBox } from './checkbox'
@@ -16,6 +17,7 @@ export { Markdown } from './markdown'
 export type { MdNode } from './markdown'
 export { ScrollView } from './scroll-view'
 export { TextArea } from './textarea'
+export { VTransition } from './transition'
 export { VirtualList } from './virtual-list'
 
 export const View = defineComponent({
@@ -58,6 +60,7 @@ export const VuedrawComponents: Plugin = {
     app.component('Markdown', Markdown)
     app.component('ScrollView', ScrollView)
     app.component('TextArea', TextArea)
+    app.component('VTransition', VTransition)
     app.component('VirtualList', VirtualList)
   },
 }

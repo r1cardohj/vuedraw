@@ -108,7 +108,18 @@ func (app *application) renderNative() error {
 		caret = &value
 	}
 	app.renderer.frame = renderFrame{Viewport: size(frame.Viewport), Commands: commands, Caret: caret}
-	return app.emitNativeLayout(frame.Boxes)
+	if err := app.emitNativeLayout(frame.Boxes); err != nil {
+		return err
+	}
+	ends := app.nativeUI.TakeTransitionEnds()
+	if app.transitionEnd != nil {
+		for _, id := range ends {
+			if _, err := app.transitionEnd(goja.Undefined(), app.js.ToValue(id)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (app *application) emitNativeLayout(boxes []*ui.Box) error {

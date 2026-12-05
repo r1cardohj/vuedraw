@@ -25,6 +25,7 @@ declare global {
     textInput(text: string): void
     resize(): void
     layout(id: number, event: string): void
+    transitionEnd(id: number): void
   }
 }
 
@@ -35,6 +36,7 @@ class DesktopHost implements RenderHost {
   private textInputHandler: ((text: string) => void) | null = null
   private resizeHandler: (() => void) | null = null
   private layoutHandler: ((id: number, event: LayoutEvent) => void) | null = null
+  private transitionEndHandler: ((id: number) => void) | null = null
 
   setPointerHandler(handler: (event: HostPointerEvent) => void): void {
     this.pointerHandler = handler
@@ -62,6 +64,10 @@ class DesktopHost implements RenderHost {
 
   setLayoutHandler(handler: (id: number, event: LayoutEvent) => void): void {
     this.layoutHandler = handler
+  }
+
+  setTransitionEndHandler(handler: (id: number) => void): void {
+    this.transitionEndHandler = handler
   }
 
   dispatchPointer(type: HostPointerEvent['type'], x: number, y: number, targetId?: number, textOffset?: number, clickCount?: number): void {
@@ -94,6 +100,10 @@ class DesktopHost implements RenderHost {
   layout(id: number, event: string): void {
     this.layoutHandler?.(id, JSON.parse(event) as LayoutEvent)
   }
+
+  transitionEnd(id: number): void {
+    this.transitionEndHandler?.(id)
+  }
 }
 
 export function createDesktopHost(): RenderHost {
@@ -110,6 +120,7 @@ export function createDesktopHost(): RenderHost {
     textInput: (text) => host.textInput(text),
     resize: () => host.resize(),
     layout: (id, event) => host.layout(id, event),
+    transitionEnd: (id) => host.transitionEnd(id),
   }
   globalThis.console = {
     log: (...values: unknown[]) => globalThis.__vuedrawNative.log('log', values.join(' ')),

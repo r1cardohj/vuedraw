@@ -45,6 +45,7 @@ type Style struct {
 	Opacity         *float64 `json:"opacity"`
 	Transform       string   `json:"transform"`
 	Transition      string   `json:"transition"`
+	ScrollBehavior  string   `json:"scrollBehavior"`
 	OverflowY       string   `json:"overflowY"`
 	BackgroundColor string   `json:"backgroundColor"`
 	BorderRadius    float64  `json:"borderRadius"`
@@ -169,6 +170,7 @@ type Engine struct {
 	boxes               []*Box
 	states              map[int]*scrollState
 	transitions         map[int]transitionState
+	transitionEnds      []int
 	active              map[int]bool
 	requestFrame        func(func(float64)) (int, error)
 	cancelFrame         func(int)

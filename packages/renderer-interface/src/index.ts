@@ -53,6 +53,8 @@ export interface Style {
    * frames without re-running Vue; new elements start at their target.
    */
   transition?: string
+  /** 'smooth' animates scrollTop prop changes with the native scroll easing. */
+  scrollBehavior?: 'auto' | 'smooth'
   overflowY?: 'visible' | 'scroll'
   backgroundColor?: string
   borderRadius?: number
@@ -158,4 +160,5 @@ export interface RenderHost {
   setResizeHandler(handler: () => void): void
   renderTree(frame: NativeFrameInput): void
   setLayoutHandler(handler: (id: number, event: LayoutEvent) => void): void
+  setTransitionEndHandler(handler: (id: number) => void): void
 }

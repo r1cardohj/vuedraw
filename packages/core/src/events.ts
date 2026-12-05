@@ -65,6 +65,10 @@ export function dispatchNativeLayout(element: HostElement | null, event: LayoutE
   if (element) invokeHandler(element, 'onLayout', event)
 }
 
+export function dispatchTransitionEnd(element: HostElement | null): void {
+  if (element) invokeHandler(element, 'onTransitionEnd', { type: 'transitionend' })
+}
+
 export function dispatchKey(element: HostElement, event: HostKeyEvent): void {
   let current: HostNode | null = element
   while (current?.kind === 'element') {

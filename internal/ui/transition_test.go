@@ -217,6 +217,66 @@ func TestParseTransition(t *testing.T) {
 	}
 }
 
+func TestTransitionEndEvents(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	node := transitionFixture()
+	engine.Render([]*Node{node}, 0)
+	node.Style.Opacity = number(0)
+	engine.Render([]*Node{node}, 0)
+	if ends := engine.TakeTransitionEnds(); len(ends) != 0 {
+		t.Fatalf("ends before flight = %v, want none", ends)
+	}
+	scheduler.advance(0)
+	scheduler.advance(100)
+	if ends := engine.TakeTransitionEnds(); len(ends) != 0 {
+		t.Fatalf("ends mid-flight = %v, want none", ends)
+	}
+	scheduler.advance(200)
+	ends := engine.TakeTransitionEnds()
+	if len(ends) != 1 || ends[0] != 1 {
+		t.Fatalf("settled ends = %v, want [1]", ends)
+	}
+	if ends := engine.TakeTransitionEnds(); len(ends) != 0 {
+		t.Fatalf("ends not drained: %v", ends)
+	}
+}
+
+func TestTransitionEndOnImmediateJump(t *testing.T) {
+	engine, _ := transitionEngine()
+	node := transitionFixture()
+	node.Style.Transition = "opacity 0ms linear"
+	engine.Render([]*Node{node}, 0)
+	node.Style.Opacity = number(0)
+	engine.Render([]*Node{node}, 0)
+	ends := engine.TakeTransitionEnds()
+	if len(ends) != 1 || ends[0] != 1 {
+		t.Fatalf("zero-duration ends = %v, want [1]", ends)
+	}
+}
+
+func TestSmoothScrollTo(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	root := scrollFixture()
+	root.Style.ScrollBehavior = "smooth"
+	engine.Render([]*Node{root}, 0)
+	root.ScrollTop = 40
+	if got := engine.Render([]*Node{root}, 0).Boxes[0].ScrollTop; got != 0 {
+		t.Fatalf("smooth scroll jumped to %v, want held 0", got)
+	}
+	scheduler.advance(0)
+	scheduler.advance(75)
+	if got := engine.FindBox(1).ScrollTop; got != 35 {
+		t.Fatalf("midpoint scroll = %v, want 35", got)
+	}
+	scheduler.advance(150)
+	if got := engine.FindBox(1).ScrollTop; got != 40 {
+		t.Fatalf("final scroll = %v, want 40", got)
+	}
+	if len(scheduler.callbacks) != 0 {
+		t.Fatal("settled scroll kept an animation frame")
+	}
+}
+
 func TestMixColorEndpoints(t *testing.T) {
 	red, _ := parseColor("#ff0000")
 	blue, _ := parseColor("#0000ff")

@@ -31,6 +31,7 @@ type application struct {
 	textInput             goja.Callable
 	resize                goja.Callable
 	layout                goja.Callable
+	transitionEnd         goja.Callable
 	renderer              *renderer
 	invalidate            func()
 	reloadChannel         <-chan string
@@ -356,6 +357,7 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	app.textInput = textInput
 	app.resize = resize
 	app.layout, _ = goja.AssertFunction(desktop.Get("layout"))
+	app.transitionEnd, _ = goja.AssertFunction(desktop.Get("transitionEnd"))
 	if app.nativeEnabled {
 		return app.renderNative()
 	}
