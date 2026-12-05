@@ -165,6 +165,11 @@ func (e *Engine) advanceScrollAndSchedule(timestamp float64, schedule bool) {
 			active = active || stateActive
 			changed = changed || stateChanged
 		}
+		if state := e.transitions[id]; state != nil {
+			stateActive, stateChanged := state.advance(timestamp)
+			active = active || stateActive
+			changed = changed || stateChanged
+		}
 		if !active {
 			delete(e.active, id)
 		}
@@ -317,6 +322,12 @@ func (e *Engine) prune(seen map[int]bool) {
 			delete(e.active, id)
 		}
 	}
+	for id := range e.transitions {
+		if !seen[id] {
+			delete(e.transitions, id)
+			delete(e.active, id)
+		}
+	}
 	if !seen[e.buttonHoverID] {
 		e.buttonHoverID = 0
 	}
@@ -339,6 +350,7 @@ func (e *Engine) Close() {
 	e.frameID = 0
 	clear(e.active)
 	clear(e.buttonStates)
+	clear(e.transitions)
 	e.buttonHoverID = 0
 	e.buttonPressID = 0
 }

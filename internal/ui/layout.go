@@ -963,11 +963,14 @@ func (e *Engine) Render(roots []*Node, focusedID int) Frame {
 	e.syncCaret(roots, focusedID)
 	e.roots = roots
 	e.focusedID = focusedID
+	for _, root := range roots {
+		e.syncTransitions(root)
+	}
 	boxes := make([]*Box, len(roots))
 	seen := make(map[int]bool)
 	for index, root := range roots {
 		margin := marginsOf(root.Style)
-		boxes[index] = e.layoutElement(root, margin.left, margin.top, e.viewport.Width, e.viewport.Height, nil)
+		boxes[index] = e.layoutElement(e.transitionNode(root), margin.left, margin.top, e.viewport.Width, e.viewport.Height, nil)
 		markSeen(root, seen)
 	}
 	sort.SliceStable(boxes, func(i, j int) bool {

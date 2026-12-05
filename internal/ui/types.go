@@ -44,6 +44,7 @@ type Style struct {
 	ZIndex          float64  `json:"zIndex"`
 	Opacity         *float64 `json:"opacity"`
 	Transform       string   `json:"transform"`
+	Transition      string   `json:"transition"`
 	OverflowY       string   `json:"overflowY"`
 	BackgroundColor string   `json:"backgroundColor"`
 	BorderRadius    float64  `json:"borderRadius"`
@@ -167,6 +168,7 @@ type Engine struct {
 	inputPointerCapture int
 	boxes               []*Box
 	states              map[int]*scrollState
+	transitions         map[int]transitionState
 	active              map[int]bool
 	requestFrame        func(func(float64)) (int, error)
 	cancelFrame         func(int)
@@ -191,6 +193,7 @@ func NewEngine(measurer Measurer) *Engine {
 		measurer:     measurer,
 		viewport:     Size{Width: 800, Height: 600},
 		states:       make(map[int]*scrollState),
+		transitions:  make(map[int]transitionState),
 		active:       make(map[int]bool),
 		caretVisible: true,
 		buttonStates: make(map[int]*buttonState),

@@ -38,6 +38,7 @@ const supportedProperties = new Set([
   'zIndex',
   'opacity',
   'transform',
+  'transition',
   'overflowY',
   'backgroundColor',
   'borderRadius',

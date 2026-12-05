@@ -1,0 +1,229 @@
+package ui
+
+import "testing"
+
+func transitionEngine() (*Engine, *testScheduler) {
+	scheduler := newTestScheduler()
+	engine := NewEngine(testMeasurer{})
+	engine.SetFrameScheduler(scheduler.request, scheduler.cancel, scheduler.now)
+	engine.SetOnChange(func() { engine.Render(engine.roots, engine.focusedID) })
+	return engine, scheduler
+}
+
+func transitionFixture() *Node {
+	return &Node{
+		ID: 1, Type: "view",
+		Style: Style{Width: 100.0, Height: 100.0, BackgroundColor: "#ff0000", Transition: "opacity 200ms linear"},
+	}
+}
+
+func TestTransitionOpacityInterpolates(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	node := transitionFixture()
+	if got := engine.Render([]*Node{node}, 0).Commands[0].Color; got != "#ff0000" {
+		t.Fatalf("initial color = %q, want #ff0000", got)
+	}
+	node.Style.Opacity = number(0)
+	if got := engine.Render([]*Node{node}, 0).Commands[0].Color; got != "#ff0000" {
+		t.Fatalf("target change jumped to %q, want held #ff0000", got)
+	}
+	scheduler.advance(0)
+	scheduler.advance(100)
+	if got := engine.Render(engine.roots, 0).Commands[0].Color; got != "#ff000080" {
+		t.Fatalf("midpoint color = %q, want #ff000080", got)
+	}
+	scheduler.advance(200)
+	if got := engine.Render(engine.roots, 0).Commands[0].Color; got != "#ff000000" {
+		t.Fatalf("final color = %q, want #ff000000", got)
+	}
+	if len(scheduler.callbacks) != 0 {
+		t.Fatal("settled transition kept an animation frame")
+	}
+}
+
+func TestTransitionTransformTranslate(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	root := &Node{ID: 1, Type: "view", Style: Style{Width: 100.0, Height: 100.0}, Children: []*Node{
+		{ID: 2, Type: "view", Style: Style{Width: 40.0, Height: 20.0, Transform: "translate(0px, 0px)", Transition: "transform 200ms linear"}},
+	}}
+	engine.Render([]*Node{root}, 0)
+	root.Children[0].Style.Transform = "translate(100px, 0px)"
+	engine.Render([]*Node{root}, 0)
+	scheduler.advance(0)
+	scheduler.advance(100)
+	engine.Render(engine.roots, 0)
+	if got := engine.FindBox(2).X; got != 50 {
+		t.Fatalf("midpoint X = %v, want 50", got)
+	}
+	scheduler.advance(200)
+	engine.Render(engine.roots, 0)
+	if got := engine.FindBox(2).X; got != 100 {
+		t.Fatalf("final X = %v, want 100", got)
+	}
+	if len(scheduler.callbacks) != 0 {
+		t.Fatal("settled transition kept an animation frame")
+	}
+}
+
+func TestTransitionColorMixesInOklab(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	node := transitionFixture()
+	node.Style.Transition = "background-color 200ms linear"
+	engine.Render([]*Node{node}, 0)
+	node.Style.BackgroundColor = "#0000ff"
+	engine.Render([]*Node{node}, 0)
+	scheduler.advance(0)
+	scheduler.advance(100)
+	midpoint := engine.Render(engine.roots, 0).Commands[0].Color
+	if midpoint == "#800080" || midpoint == "#7f007f" {
+		t.Fatalf("midpoint %q is an sRGB mix, want Oklab", midpoint)
+	}
+	scheduler.advance(200)
+	if got := engine.Render(engine.roots, 0).Commands[0].Color; got != "#0000ff" {
+		t.Fatalf("final color = %q, want #0000ff", got)
+	}
+}
+
+func TestTransitionFadeFromTransparentKeepsHue(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	node := transitionFixture()
+	node.Style.BackgroundColor = ""
+	node.Style.Transition = "background-color 200ms linear"
+	engine.Render([]*Node{node}, 0)
+	node.Style.BackgroundColor = "#ff0000"
+	engine.Render([]*Node{node}, 0)
+	scheduler.advance(0)
+	scheduler.advance(100)
+	if got := engine.Render(engine.roots, 0).Commands[0].Color; got != "#ff000080" {
+		t.Fatalf("midpoint color = %q, want #ff000080", got)
+	}
+}
+
+func TestTransitionDelayHoldsFrom(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	node := transitionFixture()
+	node.Style.Transition = "opacity 100ms linear 100ms"
+	engine.Render([]*Node{node}, 0)
+	node.Style.Opacity = number(0)
+	engine.Render([]*Node{node}, 0)
+	scheduler.advance(0)
+	scheduler.advance(50)
+	if got := engine.Render(engine.roots, 0).Commands[0].Color; got != "#ff0000" {
+		t.Fatalf("delay color = %q, want held #ff0000", got)
+	}
+	scheduler.advance(150)
+	if got := engine.Render(engine.roots, 0).Commands[0].Color; got != "#ff000080" {
+		t.Fatalf("midpoint color = %q, want #ff000080", got)
+	}
+	scheduler.advance(200)
+	if got := engine.Render(engine.roots, 0).Commands[0].Color; got != "#ff000000" {
+		t.Fatalf("final color = %q, want #ff000000", got)
+	}
+}
+
+func TestTransitionRetargetKeepsCurrentValue(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	node := transitionFixture()
+	engine.Render([]*Node{node}, 0)
+	node.Style.Opacity = number(0)
+	engine.Render([]*Node{node}, 0)
+	scheduler.advance(0)
+	scheduler.advance(100)
+	node.Style.Opacity = number(1)
+	engine.Render([]*Node{node}, 0)
+	scheduler.advance(200)
+	scheduler.advance(300)
+	if got := engine.Render(engine.roots, 0).Commands[0].Color; got != "#ff0000bf" {
+		t.Fatalf("retarget midpoint color = %q, want #ff0000bf", got)
+	}
+	scheduler.advance(400)
+	if got := engine.Render(engine.roots, 0).Commands[0].Color; got != "#ff0000" {
+		t.Fatalf("retarget final color = %q, want #ff0000", got)
+	}
+}
+
+func TestTransitionNewElementStartsAtTarget(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	node := transitionFixture()
+	node.Style.Opacity = number(0)
+	if got := engine.Render([]*Node{node}, 0).Commands[0].Color; got != "#ff000000" {
+		t.Fatalf("new element color = %q, want #ff000000", got)
+	}
+	if len(scheduler.callbacks) != 0 {
+		t.Fatal("new element scheduled an animation frame")
+	}
+}
+
+func TestTransitionUnlistedPropertyJumps(t *testing.T) {
+	engine, _ := transitionEngine()
+	node := transitionFixture()
+	engine.Render([]*Node{node}, 0)
+	node.Style.BackgroundColor = "#00ff00"
+	if got := engine.Render([]*Node{node}, 0).Commands[0].Color; got != "#00ff00" {
+		t.Fatalf("unlisted property color = %q, want immediate #00ff00", got)
+	}
+}
+
+func TestTransitionPruneAndClose(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	node := transitionFixture()
+	engine.Render([]*Node{node}, 0)
+	node.Style.Opacity = number(0)
+	engine.Render([]*Node{node}, 0)
+	if len(engine.transitions) != 1 {
+		t.Fatalf("transitions = %d, want 1", len(engine.transitions))
+	}
+	engine.Render([]*Node{}, 0)
+	if len(engine.transitions) != 0 {
+		t.Fatalf("removed element kept transition state: %d", len(engine.transitions))
+	}
+	engine.Render([]*Node{node}, 0)
+	node.Style.Opacity = number(1)
+	engine.Render([]*Node{node}, 0)
+	engine.Close()
+	if len(engine.transitions) != 0 || len(scheduler.callbacks) != 0 {
+		t.Fatal("Close kept transition state or frames")
+	}
+}
+
+func TestParseTransition(t *testing.T) {
+	specs := parseTransition("opacity 200ms ease-out, transform 0.3s cubic-bezier(0.2, 0, 0, 1) 50ms, background-color 150ms")
+	if len(specs) != 3 {
+		t.Fatalf("specs = %d, want 3", len(specs))
+	}
+	opacity := specs["opacity"]
+	if opacity.duration != 200 || opacity.delay != 0 || opacity.ease(0.5) <= 0.5 {
+		t.Fatalf("opacity spec = %+v", opacity)
+	}
+	transform := specs["transform"]
+	if transform.duration != 300 || transform.delay != 50 {
+		t.Fatalf("transform spec = %+v", transform)
+	}
+	if transform.ease(0) != 0 || transform.ease(1) != 1 {
+		t.Fatal("cubic-bezier endpoints not pinned")
+	}
+	if specs["backgroundColor"].duration != 150 {
+		t.Fatalf("backgroundColor spec = %+v", specs["backgroundColor"])
+	}
+	all := parseTransition("all 100ms linear")
+	if len(all) != len(transitionProperties) {
+		t.Fatalf("all expanded to %d properties, want %d", len(all), len(transitionProperties))
+	}
+	if specs := parseTransition("width 100ms"); len(specs) != 0 {
+		t.Fatalf("unsupported property parsed: %+v", specs)
+	}
+	if specs := parseTransition(""); specs != nil {
+		t.Fatalf("empty transition parsed: %+v", specs)
+	}
+}
+
+func TestMixColorEndpoints(t *testing.T) {
+	red, _ := parseColor("#ff0000")
+	blue, _ := parseColor("#0000ff")
+	if got := formatColor(mixColor(red, blue, 0)); got != "#ff0000" {
+		t.Fatalf("mix at 0 = %q, want #ff0000", got)
+	}
+	if got := formatColor(mixColor(red, blue, 1)); got != "#0000ff" {
+		t.Fatalf("mix at 1 = %q, want #0000ff", got)
+	}
+}

@@ -43,6 +43,16 @@ export interface Style {
    * element center. Does not affect layout of siblings.
    */
   transform?: string
+  /**
+   * CSS-style transition shorthand, e.g.
+   * 'opacity 200ms ease-out, transform 300ms cubic-bezier(0.2, 0, 0, 1)'.
+   * Animatable properties: opacity, transform, backgroundColor, color,
+   * borderColor (or 'all'). Times need ms/s units; easings: linear, ease,
+   * ease-in, ease-out, ease-in-out, cubic-bezier(x1, y1, x2, y2). A second
+   * time is the delay. Colors mix in Oklab. Runs on native animation
+   * frames without re-running Vue; new elements start at their target.
+   */
+  transition?: string
   overflowY?: 'visible' | 'scroll'
   backgroundColor?: string
   borderRadius?: number

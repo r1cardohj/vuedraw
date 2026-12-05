@@ -2,7 +2,7 @@
   <View class="page">
     <View class="header">
       <Text class="title">Style Lab</Text>
-      <Text class="subtitle">position / inset / zIndex · opacity · transform · margin · min/max</Text>
+      <Text class="subtitle">position / inset / zIndex · opacity · transform · transition · margin · min/max</Text>
     </View>
 
     <View class="row">
@@ -87,11 +87,47 @@
         <Text class="hint">重叠区命中: {{ hit || '无' }} · 角标 top/right: -6px</Text>
       </View>
     </View>
+
+    <View class="row">
+      <View class="card">
+        <Text class="card-title">transition（原生帧插值）</Text>
+        <View class="btn-row">
+          <Button class="btn" @click="moved = !moved">{{ moved ? '回到原位' : '移动 + 变色 + 半透明' }}</Button>
+        </View>
+        <View class="stage">
+          <View
+            class="transition-target"
+            :style="{
+              opacity: moved ? 0.35 : 1,
+              transform: moved ? 'translate(120px, 20px) scale(1.2)' : 'translate(0px, 0px) scale(1)',
+              backgroundColor: moved ? '#7c3aed' : '#2563eb',
+              transition: 'opacity 400ms ease-in-out, transform 400ms cubic-bezier(0.2, 0, 0, 1), background-color 400ms ease',
+            }"
+          >
+            <Text class="target-label">动画中不经过 Vue</Text>
+          </View>
+        </View>
+        <Text class="hint">目标变化后由 Go 侧按帧插值，颜色走 Oklab</Text>
+      </View>
+
+      <View class="card">
+        <Text class="card-title">spring（JS 每帧驱动）</Text>
+        <View class="btn-row">
+          <Button class="btn" @click="springTarget = 0">0</Button>
+          <Button class="btn" @click="springTarget = 160">160</Button>
+          <Button class="btn" @click="springTarget = 80">80（中途换目标）</Button>
+        </View>
+        <View class="stage">
+          <View class="spring-target" :style="{ transform: `translate(${Math.round(springX)}px, 0px)` }" />
+        </View>
+        <Text class="hint">x = {{ Math.round(springX) }} · duration 500ms · bounce 0.3，中途换目标保留速度</Text>
+      </View>
+    </View>
   </View>
 </template>
 
 <script setup lang="ts">
-import { ref } from '@vuedraw/core'
+import { ref, spring } from '@vuedraw/core'
 
 const constrained = ref(true)
 const growA = ref(0)
@@ -106,6 +142,11 @@ const zA = ref(2)
 const zB = ref(1)
 const hit = ref('')
 const overlay = ref(false)
+
+const moved = ref(false)
+const springTarget = ref(0)
+const springX = spring(springTarget, { duration: 500, bounce: 0.3 })
+
 const swapZ = () => {
   const previous = zA.value
   zA.value = zB.value
@@ -121,6 +162,7 @@ const swapZ = () => {
   background-color: #f3f4f6;
   flex-direction: column;
   gap: 16px;
+  overflow-y: scroll;
 }
 
 .header {
@@ -298,6 +340,22 @@ const swapZ = () => {
 .target-label {
   color: #ffffff;
   font-size: 14px;
+}
+
+.transition-target {
+  width: 120px;
+  height: 48px;
+  background-color: #2563eb;
+  border-radius: 8px;
+  align-items: center;
+  justify-content: center;
+}
+
+.spring-target {
+  width: 48px;
+  height: 48px;
+  background-color: #10b981;
+  border-radius: 8px;
 }
 
 .anchor {
