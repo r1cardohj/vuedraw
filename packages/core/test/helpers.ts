@@ -4,6 +4,7 @@ import type {
   HostNode,
   HostPointerEvent,
   HostWheelEvent,
+  HostDragEvent,
   LayoutEvent,
   NativeFrameInput,
   NativeNode,
@@ -100,6 +101,7 @@ export class TestHost implements RenderHost {
   private resizeHandler: (() => void) | null = null
   private layoutHandler: ((id: number, event: LayoutEvent) => void) | null = null
   private transitionEndHandler: ((id: number) => void) | null = null
+  private dragEventHandler: ((id: number, event: HostDragEvent) => void) | null = null
 
   renderTree(frame: NativeFrameInput): void {
     this.frames.push(frame)
@@ -131,6 +133,14 @@ export class TestHost implements RenderHost {
 
   setTransitionEndHandler(handler: (id: number) => void): void {
     this.transitionEndHandler = handler
+  }
+
+  setDragEventHandler(handler: (id: number, event: HostDragEvent) => void): void {
+    this.dragEventHandler = handler
+  }
+
+  dragEvent(id: number, event: HostDragEvent): void {
+    this.dragEventHandler?.(id, event)
   }
 
   transitionEnd(id: number): void {

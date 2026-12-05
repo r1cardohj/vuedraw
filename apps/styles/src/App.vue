@@ -215,6 +215,34 @@
         <Text class="hint">同一时刻只展开一节</Text>
       </View>
     </View>
+
+    <View class="row">
+      <View class="card">
+        <Text class="card-title">Draggable（滑动删除）</Text>
+        <View class="group-stage">
+          <VTransitionGroup :stagger="0" :duration="200">
+            <View
+              v-for="it in dragItems"
+              :key="it"
+              class="drag-row"
+              :drag="{ axis: 'x', snap: [[0, 0]], duration: 300, bounce: 0.2 }"
+              @dragEnd="onSwipe(it, $event)"
+            >
+              <Text class="group-label">{{ it }} ← 左滑删除</Text>
+            </View>
+          </VTransitionGroup>
+        </View>
+        <Text class="hint">拖拽/回弹在 Go 侧，JS 只收 dragEnd 决定删除</Text>
+      </View>
+
+      <View class="card">
+        <Text class="card-title">Draggable（二维 + 边界阻尼）</Text>
+        <View class="drag-stage">
+          <View class="drag-ball" :drag="{ axis: 'both', bounds: { minX: 0, maxX: 260, minY: 0, maxY: 120 }, duration: 400, bounce: 0.3 }" />
+        </View>
+        <Text class="hint">越界阻尼，松手 spring 回边界内</Text>
+      </View>
+    </View>
   </View>
 </template>
 
@@ -249,6 +277,11 @@ const items = ref(['#1', '#2', '#3'])
 let labelSeq = 3
 const addItem = () => { items.value = [...items.value, `#${++labelSeq}`] }
 const removeItem = () => { items.value = items.value.slice(0, -1) }
+
+const dragItems = ref(['A', 'B', 'C'])
+const onSwipe = (key: string, event: { x: number }) => {
+  if (event.x < -100) dragItems.value = dragItems.value.filter((it) => it !== key)
+}
 
 const swapZ = () => {
   const previous = zA.value
@@ -555,6 +588,29 @@ const swapZ = () => {
   padding: 10px;
   background-color: #f1f5f9;
   border-radius: 8px;
+}
+
+.drag-row {
+  width: 100%;
+  height: 36px;
+  background-color: #fef3c7;
+  border-radius: 6px;
+  padding-left: 10px;
+  justify-content: center;
+}
+
+.drag-stage {
+  width: 100%;
+  height: 160px;
+  background-color: #f1f5f9;
+  border-radius: 8px;
+}
+
+.drag-ball {
+  width: 48px;
+  height: 48px;
+  background-color: #ef4444;
+  border-radius: 24px;
 }
 
 .anchor {

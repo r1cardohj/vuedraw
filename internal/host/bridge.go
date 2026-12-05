@@ -32,6 +32,7 @@ type application struct {
 	resize                goja.Callable
 	layout                goja.Callable
 	transitionEnd         goja.Callable
+	dragEvent             goja.Callable
 	renderer              *renderer
 	invalidate            func()
 	reloadChannel         <-chan string
@@ -364,6 +365,7 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	app.resize = resize
 	app.layout, _ = goja.AssertFunction(desktop.Get("layout"))
 	app.transitionEnd, _ = goja.AssertFunction(desktop.Get("transitionEnd"))
+	app.dragEvent, _ = goja.AssertFunction(desktop.Get("dragEvent"))
 	if app.nativeEnabled {
 		return app.renderNative()
 	}

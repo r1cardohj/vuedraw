@@ -2,6 +2,7 @@ import type {
   HostKeyEvent,
   HostPointerEvent,
   HostWheelEvent,
+  HostDragEvent,
   LayoutEvent,
   NativeFrameInput,
   RenderHost,
@@ -28,6 +29,7 @@ declare global {
     resize(): void
     layout(id: number, event: string): void
     transitionEnd(id: number): void
+    dragEvent(id: number, event: string): void
   }
 }
 
@@ -39,6 +41,7 @@ class DesktopHost implements RenderHost {
   private resizeHandler: (() => void) | null = null
   private layoutHandler: ((id: number, event: LayoutEvent) => void) | null = null
   private transitionEndHandler: ((id: number) => void) | null = null
+  private dragEventHandler: ((id: number, event: HostDragEvent) => void) | null = null
 
   setPointerHandler(handler: (event: HostPointerEvent) => void): void {
     this.pointerHandler = handler
@@ -70,6 +73,10 @@ class DesktopHost implements RenderHost {
 
   setTransitionEndHandler(handler: (id: number) => void): void {
     this.transitionEndHandler = handler
+  }
+
+  setDragEventHandler(handler: (id: number, event: HostDragEvent) => void): void {
+    this.dragEventHandler = handler
   }
 
   dispatchPointer(type: HostPointerEvent['type'], x: number, y: number, targetId?: number, textOffset?: number, clickCount?: number): void {
@@ -106,6 +113,10 @@ class DesktopHost implements RenderHost {
   transitionEnd(id: number): void {
     this.transitionEndHandler?.(id)
   }
+
+  dragEvent(id: number, event: string): void {
+    this.dragEventHandler?.(id, JSON.parse(event) as HostDragEvent)
+  }
 }
 
 export function createDesktopHost(): RenderHost {
@@ -125,6 +136,7 @@ export function createDesktopHost(): RenderHost {
     resize: () => host.resize(),
     layout: (id, event) => host.layout(id, event),
     transitionEnd: (id) => host.transitionEnd(id),
+    dragEvent: (id, event) => host.dragEvent(id, event),
   }
   globalThis.console = {
     log: (...values: unknown[]) => globalThis.__vuedrawNative.log('log', values.join(' ')),

@@ -181,6 +181,11 @@ func (e *Engine) advanceScrollAndSchedule(timestamp float64, schedule bool) {
 			active = active || stateActive
 			changed = changed || stateChanged
 		}
+		if state := e.dragStates[id]; state != nil {
+			stateActive, stateChanged := e.advanceDrag(state, id, timestamp)
+			active = active || stateActive
+			changed = changed || stateChanged
+		}
 		if !active {
 			delete(e.active, id)
 		}
@@ -268,6 +273,9 @@ func (e *Engine) WheelImmediate(box *Box, deltaY float64) {
 }
 
 func (e *Engine) Pointer(box *Box, eventType string, x, y float64) {
+	if e.pointerDrag(box, eventType, x, y) {
+		return
+	}
 	e.pointerButtons(box, eventType)
 	e.pointerTextHover(box, eventType, x, y)
 	if eventType == "pointerdown" && box != nil && box.Scrollbar != nil &&
@@ -339,6 +347,15 @@ func (e *Engine) prune(seen map[int]bool) {
 			delete(e.active, id)
 		}
 	}
+	for id := range e.dragStates {
+		if !seen[id] {
+			delete(e.dragStates, id)
+			delete(e.active, id)
+		}
+	}
+	if !seen[e.dragCapture] {
+		e.dragCapture = 0
+	}
 	if !seen[e.buttonHoverID] {
 		e.buttonHoverID = 0
 	}
@@ -362,6 +379,9 @@ func (e *Engine) Close() {
 	clear(e.active)
 	clear(e.buttonStates)
 	clear(e.transitions)
+	clear(e.dragStates)
+	e.dragCapture = 0
+	e.dragEvents = nil
 	e.transitionEnds = nil
 	e.buttonHoverID = 0
 	e.buttonPressID = 0

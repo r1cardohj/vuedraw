@@ -15,6 +15,7 @@ import {
   dispatchNativeWheel,
   dispatchTextInput,
   dispatchTransitionEnd,
+  dispatchDrag,
   findFocusable,
 } from './events'
 import { serializeNativeFrame } from './native'
@@ -163,6 +164,9 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   })
   host.setTransitionEndHandler((id) => {
     dispatchTransitionEnd(nativeElements.get(id) ?? null)
+  })
+  host.setDragEventHandler((id, event) => {
+    dispatchDrag(nativeElements.get(id) ?? null, event)
   })
   const unsubscribeStyles = onStylesChange(invalidate)
 

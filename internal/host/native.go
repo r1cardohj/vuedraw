@@ -85,7 +85,12 @@ func (app *application) renderNative() error {
 		return nil
 	}
 	app.nativeUI.SetViewport(ui.Size(app.renderer.viewport))
-	frame := app.nativeUI.Render(app.nativeRoots, app.nativeFocusedID)
+	var frame ui.Frame
+	if app.nativeUI.TakeDragPaint() {
+		frame = app.nativeUI.ReposeDrag()
+	} else {
+		frame = app.nativeUI.Render(app.nativeRoots, app.nativeFocusedID)
+	}
 	commands := make([]renderCommand, len(frame.Commands))
 	for index, command := range frame.Commands {
 		var clip *clipRect
@@ -115,6 +120,15 @@ func (app *application) renderNative() error {
 	if app.transitionEnd != nil {
 		for _, id := range ends {
 			if _, err := app.transitionEnd(goja.Undefined(), app.js.ToValue(id)); err != nil {
+				return err
+			}
+		}
+	}
+	drags := app.nativeUI.TakeDragEvents()
+	if app.dragEvent != nil {
+		for _, event := range drags {
+			payload, _ := json.Marshal(event)
+			if _, err := app.dragEvent(goja.Undefined(), app.js.ToValue(event.ID), app.js.ToValue(string(payload))); err != nil {
 				return err
 			}
 		}

@@ -378,6 +378,14 @@ func (e *Engine) resolveScrollbar(box *Box) *Scrollbar {
 }
 
 func (e *Engine) layoutElement(node *Node, x, y, availableWidth, availableHeight float64, override *Size) *Box {
+	box := e.layoutElementInner(node, x, y, availableWidth, availableHeight, override)
+	if st := e.dragStates[node.ID]; st != nil && (st.offsetX != 0 || st.offsetY != 0) {
+		shiftBox(box, st.offsetX, st.offsetY)
+	}
+	return box
+}
+
+func (e *Engine) layoutElementInner(node *Node, x, y, availableWidth, availableHeight float64, override *Size) *Box {
 	t := parseTransform(node.Style.Transform)
 	if t.sx != 1 || t.sy != 1 {
 		base := Size{}
@@ -389,7 +397,11 @@ func (e *Engine) layoutElement(node *Node, x, y, availableWidth, availableHeight
 		scaled := scaleNode(node, t.sx, t.sy)
 		scaled.Style.Transform = ""
 		scaledOverride := Size{Width: base.Width * t.sx, Height: base.Height * t.sy}
+		prevSX, prevSY := e.worldSX, e.worldSY
+		e.worldSX *= t.sx
+		e.worldSY *= t.sy
 		box := e.layoutElement(scaled, x, y, availableWidth*t.sx, availableHeight*t.sy, &scaledOverride)
+		e.worldSX, e.worldSY = prevSX, prevSY
 		shiftBox(box, (base.Width-box.Width)/2+t.tx, (base.Height-box.Height)/2+t.ty)
 		return box
 	}
@@ -409,7 +421,7 @@ func (e *Engine) layoutBox(node *Node, x, y, availableWidth, availableHeight flo
 		measured = *override
 	}
 	edge := edgesOf(style)
-	box := &Box{Node: node, X: x, Y: y, Width: measured.Width, Height: measured.Height}
+	box := &Box{Node: node, X: x, Y: y, Width: measured.Width, Height: measured.Height, SX: e.worldSX, SY: e.worldSY}
 	if isText(node) {
 		return box
 	}
@@ -729,6 +741,7 @@ func (e *Engine) inputDisplay(box *Box) inputDisplay {
 }
 
 func (e *Engine) textareaCommands(box *Box, focusedID int, parentClip *ClipRect, bg string, opacity float64) []Command {
+	owner := box.Node.ID
 	edge := edgesOf(box.Node.Style)
 	size := fontSize(box.Node.Style)
 	contentWidth := math.Max(0, box.Width-edge.left-edge.right)
@@ -749,7 +762,7 @@ func (e *Engine) textareaCommands(box *Box, focusedID int, parentClip *ClipRect,
 	end := max(box.Node.SelectionStart, box.Node.SelectionEnd)
 	if focused && start != end {
 		for _, rect := range layout.Selection(utf16ToRuneIndex(box.Node.Value, start), utf16ToRuneIndex(box.Node.Value, end)) {
-			commands = append(commands, Command{Kind: "rect", X: originX + float64(rect.X), Y: originY + float64(rect.Y), Width: float64(rect.W), Height: float64(rect.H), Color: withOpacity("#007aff66", opacity), Clip: textClip})
+			commands = append(commands, Command{Owner: owner, Kind: "rect", X: originX + float64(rect.X), Y: originY + float64(rect.Y), Width: float64(rect.W), Height: float64(rect.H), Color: withOpacity("#007aff66", opacity), Clip: textClip})
 		}
 	}
 	textColor := box.Node.Style.Color
@@ -771,10 +784,10 @@ func (e *Engine) textareaCommands(box *Box, focusedID int, parentClip *ClipRect,
 		selStart = utf16ToRuneIndex(box.Node.Value, start)
 		selEnd = utf16ToRuneIndex(box.Node.Value, end)
 	}
-	commands = append(commands, Command{Kind: "text", Text: elementText(box.Node), X: originX, Y: originY + baseline, Width: contentWidth, Color: withOpacity(textColor, opacity), FontSize: size, FontWeight: fontWeight(box.Node.Style), LineHeight: box.Node.Style.LineHeight, Opaque: textBg != "" && opacity >= 1, Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
+	commands = append(commands, Command{Owner: owner, Kind: "text", Text: elementText(box.Node), X: originX, Y: originY + baseline, Width: contentWidth, Color: withOpacity(textColor, opacity), FontSize: size, FontWeight: fontWeight(box.Node.Style), LineHeight: box.Node.Style.LineHeight, Opaque: textBg != "" && opacity >= 1, Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
 	if focused && start == end && e.caretVisible {
 		caret := e.inputCaret(box)
-		commands = append(commands, Command{Kind: "rect", X: caret.X, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: withOpacity("#007aff", opacity), Radius: 1, Clip: textClip})
+		commands = append(commands, Command{Owner: owner, Kind: "rect", X: caret.X, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: withOpacity("#007aff", opacity), Radius: 1, Clip: textClip})
 	}
 	return commands
 }
@@ -907,6 +920,11 @@ func withOpacity(color string, opacity float64) string {
 }
 
 func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentClipped bool, parentBg string, opacity float64) []Command {
+	owner := box.Node.ID
+	if st := e.dragStates[box.Node.ID]; st != nil && (st.pressed || st.active || st.settling || st.offsetX != 0 || st.offsetY != 0) {
+		parentClip = nil
+		parentClipped = false
+	}
 	commands := []Command{}
 	if parentClipped && parentClip == nil {
 		return commands
@@ -931,10 +949,10 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 			if fill == "" {
 				fill = "#00000000"
 			}
-			commands = append(commands, Command{Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: withOpacity(fill, opacity), Radius: style.BorderRadius, Radii: cornerRadii(style), BorderWidth: style.BorderWidth, BorderColor: withOpacity(style.BorderColor, opacity), BorderWidths: widths, Clip: clip})
+			commands = append(commands, Command{Owner: owner, Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: withOpacity(fill, opacity), Radius: style.BorderRadius, Radii: cornerRadii(style), BorderWidth: style.BorderWidth, BorderColor: withOpacity(style.BorderColor, opacity), BorderWidths: widths, Clip: clip})
 			if box.Node.Type == "button" {
 				if overlay := e.buttonOverlay(box.Node.ID); overlay != "" {
-					commands = append(commands, Command{Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: withOpacity(overlay, opacity), Radius: style.BorderRadius, Radii: cornerRadii(style), Clip: clip})
+					commands = append(commands, Command{Owner: owner, Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: withOpacity(overlay, opacity), Radius: style.BorderRadius, Radii: cornerRadii(style), Clip: clip})
 				}
 			}
 		}
@@ -974,7 +992,7 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 				start := e.measurer.Measure(utf16Prefix(box.Node.Value, selectionStart), size, fontWeight(style), style.LineHeight).Width
 				end := e.measurer.Measure(utf16Prefix(box.Node.Value, selectionEnd), size, fontWeight(style), style.LineHeight).Width
 				caret := e.inputCaret(box)
-				commands = append(commands, Command{Kind: "rect", X: box.X + edge.left + start - display.offset, Y: caret.Y, Width: end - start, Height: caret.Height, Color: withOpacity("#007aff66", opacity), Clip: textClip})
+				commands = append(commands, Command{Owner: owner, Kind: "rect", X: box.X + edge.left + start - display.offset, Y: caret.Y, Width: end - start, Height: caret.Height, Color: withOpacity("#007aff66", opacity), Clip: textClip})
 			}
 			textBg := bg
 			if overlay := e.buttonOverlay(box.Node.ID); overlay != "" {
@@ -1004,10 +1022,10 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 				}
 			}
 		}
-		commands = append(commands, Command{Kind: "text", Text: display.text, X: display.x, Y: baseline, Width: textWidth, Color: withOpacity(textColor, opacity), FontSize: size, FontWeight: fontWeight(style), LineHeight: style.LineHeight, Spans: box.Node.Spans, HoverSpan: hoverSpan, Opaque: textBg != "" && opacity >= 1, Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
+		commands = append(commands, Command{Owner: owner, Kind: "text", Text: display.text, X: display.x, Y: baseline, Width: textWidth, Color: withOpacity(textColor, opacity), FontSize: size, FontWeight: fontWeight(style), LineHeight: style.LineHeight, Spans: box.Node.Spans, HoverSpan: hoverSpan, Opaque: textBg != "" && opacity >= 1, Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
 			if focusedInput && !hasSelection && e.caretVisible {
 				caret := e.inputCaret(box)
-				commands = append(commands, Command{Kind: "rect", X: caret.X - display.offset, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: withOpacity("#007aff", opacity), Radius: 1, Clip: textClip})
+				commands = append(commands, Command{Owner: owner, Kind: "rect", X: caret.X - display.offset, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: withOpacity("#007aff", opacity), Radius: 1, Clip: textClip})
 			}
 		}
 	}
@@ -1017,7 +1035,7 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 			clip = intersectClip(parentClip, boxClip(box))
 		}
 		if !parentClipped || clip != nil {
-			commands = append(commands, Command{Kind: "image", Src: box.Node.Src, X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Radius: style.BorderRadius, Color: withOpacity("#ffffff", opacity), Clip: clip})
+			commands = append(commands, Command{Owner: owner, Kind: "image", Src: box.Node.Src, X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Radius: style.BorderRadius, Color: withOpacity("#ffffff", opacity), Clip: clip})
 		}
 	}
 	childClip := parentClip
@@ -1031,7 +1049,7 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 	}
 	if box.Scrollbar != nil {
 		bar := box.Scrollbar
-		commands = append(commands, Command{Kind: "rect", X: bar.X, Y: bar.ThumbY, Width: bar.Width, Height: bar.ThumbHeight, Color: withOpacity(bar.Color, opacity), Radius: bar.Width / 2, Clip: parentClip})
+		commands = append(commands, Command{Owner: owner, Kind: "rect", X: bar.X, Y: bar.ThumbY, Width: bar.Width, Height: bar.ThumbHeight, Color: withOpacity(bar.Color, opacity), Radius: bar.Width / 2, Clip: parentClip})
 	}
 	return commands
 }
@@ -1065,6 +1083,12 @@ func (e *Engine) Render(roots []*Node, focusedID int) Frame {
 			value := e.inputCaret(box)
 			caret = &value
 		}
+	}
+	e.lastBoxes = boxes
+	e.lastCommands = commands
+	e.lastCaret = caret
+	for _, st := range e.dragStates {
+		st.appliedX, st.appliedY = st.offsetX, st.offsetY
 	}
 	return Frame{Viewport: e.viewport, Boxes: boxes, Commands: commands, Caret: caret}
 }

@@ -89,6 +89,29 @@ export interface HostComment {
 
 export type HostNode = HostElement | HostText | HostComment
 
+export interface DragBounds {
+  minX: number
+  maxX: number
+  minY: number
+  maxY: number
+}
+
+export interface DragConfig {
+  axis?: 'x' | 'y' | 'both'
+  bounds?: DragBounds
+  snap?: [number, number][]
+  duration?: number
+  bounce?: number
+}
+
+export interface HostDragEvent {
+  type: 'start' | 'move' | 'end' | 'settle'
+  x: number
+  y: number
+  vx: number
+  vy: number
+}
+
 export interface NativeNode {
   id: number
   type: string
@@ -105,6 +128,7 @@ export interface NativeNode {
   layout: boolean
   rangeItemHeight: number
   rangeOverscan: number
+  drag?: DragConfig
   children: NativeNode[]
 }
 
@@ -163,4 +187,5 @@ export interface RenderHost {
   renderTree(frame: NativeFrameInput): void
   setLayoutHandler(handler: (id: number, event: LayoutEvent) => void): void
   setTransitionEndHandler(handler: (id: number) => void): void
+  setDragEventHandler(handler: (id: number, event: HostDragEvent) => void): void
 }

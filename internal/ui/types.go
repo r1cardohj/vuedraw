@@ -84,6 +84,7 @@ type Node struct {
 	Layout          bool    `json:"layout"`
 	RangeItemHeight float64 `json:"rangeItemHeight"`
 	RangeOverscan   int     `json:"rangeOverscan"`
+	Drag            *DragConfig `json:"drag"`
 	Children        []*Node `json:"children"`
 }
 
@@ -94,8 +95,24 @@ type ClipRect struct {
 	Height float64 `json:"height"`
 }
 
+type DragBounds struct {
+	MinX float64 `json:"minX"`
+	MaxX float64 `json:"maxX"`
+	MinY float64 `json:"minY"`
+	MaxY float64 `json:"maxY"`
+}
+
+type DragConfig struct {
+	Axis     string     `json:"axis"`
+	Bounds   *DragBounds `json:"bounds"`
+	Snap     [][2]float64 `json:"snap"`
+	Duration float64    `json:"duration"`
+	Bounce   float64    `json:"bounce"`
+}
+
 type Command struct {
 	Kind       string    `json:"kind"`
+	Owner      int       `json:"owner"`
 	Src        string    `json:"src"`
 	HoverSpan  int       `json:"hoverSpan"`
 	X          float64   `json:"x"`
@@ -146,6 +163,8 @@ type Box struct {
 	Y          float64
 	Width      float64
 	Height     float64
+	SX         float64
+	SY         float64
 	ScrollTop  float64
 	MaxScrollY float64
 	Scrollbar  *Scrollbar
@@ -189,6 +208,15 @@ type Engine struct {
 	buttonHoverID       int
 	buttonPressID       int
 	reduceMotion        bool
+	dragStates          map[int]*dragState
+	dragEvents          []DragEvent
+	dragCapture         int
+	dragPaint           bool
+	worldSX             float64
+	worldSY             float64
+	lastBoxes           []*Box
+	lastCommands        []Command
+	lastCaret           *Caret
 }
 
 func NewEngine(measurer Measurer) *Engine {
@@ -197,8 +225,11 @@ func NewEngine(measurer Measurer) *Engine {
 		viewport:     Size{Width: 800, Height: 600},
 		states:       make(map[int]*scrollState),
 		transitions:  make(map[int]transitionState),
+		dragStates:   make(map[int]*dragState),
 		active:       make(map[int]bool),
 		caretVisible: true,
+		worldSX:      1,
+		worldSY:      1,
 		buttonStates: make(map[int]*buttonState),
 	}
 }

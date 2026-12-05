@@ -4,6 +4,7 @@ import type {
   HostNode,
   HostPointerEvent,
   HostWheelEvent,
+  HostDragEvent,
   LayoutEvent,
 } from '@vuedraw/renderer-interface'
 
@@ -67,6 +68,17 @@ export function dispatchNativeLayout(element: HostElement | null, event: LayoutE
 
 export function dispatchTransitionEnd(element: HostElement | null): void {
   if (element) invokeHandler(element, 'onTransitionEnd', { type: 'transitionend' })
+}
+
+export function dispatchDrag(element: HostElement | null, event: HostDragEvent): void {
+  if (!element) return
+  const name = {
+    start: 'onDragStart',
+    move: 'onDragMove',
+    end: 'onDragEnd',
+    settle: 'onDragSettle',
+  }[event.type]
+  invokeHandler(element, name, event)
 }
 
 export function dispatchKey(element: HostElement, event: HostKeyEvent): void {
