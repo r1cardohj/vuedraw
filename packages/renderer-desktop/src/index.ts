@@ -5,6 +5,7 @@ import type {
   HostDragEvent,
   LayoutEvent,
   NativeFrameInput,
+  NativeTreePatch,
   RenderHost,
 } from '@vuedraw/renderer-interface'
 import { setReducedMotion } from '@vuedraw/core'
@@ -15,6 +16,7 @@ interface NativeBridge {
   clearTimeout?(id: number): void
   cancelAnimationFrame(id: number): void
   renderTree(frame: string): void
+  patchTree(patch: string): void
   graphemeBoundaries(value: string): string
   log(level: string, message: string): void
   invoke(method: string, payload: string): Promise<string>
@@ -67,6 +69,10 @@ class DesktopHost implements RenderHost {
 
   renderTree(frame: NativeFrameInput): void {
     globalThis.__vuedrawNative.renderTree(JSON.stringify(frame))
+  }
+
+  patchTree(patch: NativeTreePatch): void {
+    globalThis.__vuedrawNative.patchTree(JSON.stringify(patch))
   }
 
   setLayoutHandler(handler: (id: number, event: LayoutEvent) => void): void {

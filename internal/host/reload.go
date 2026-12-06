@@ -81,9 +81,11 @@ func (app *application) reloadFromSource(source string) error {
 	app.nativeAnimationFrames = fresh.nativeAnimationFrames
 	app.nativeUI = fresh.nativeUI
 	app.nativeRoots = fresh.nativeRoots
+	app.nativeNodes = fresh.nativeNodes
 	app.nativeEnabled = fresh.nativeEnabled
 	app.nativeFocusedID = fresh.nativeFocusedID
 	app.nativeLayouts = fresh.nativeLayouts
+	app.canvasPayloads = fresh.canvasPayloads
 	app.nativeFeatures = fresh.nativeFeatures
 	app.nativeFeaturesSet = fresh.nativeFeaturesSet
 	app.js = fresh.js

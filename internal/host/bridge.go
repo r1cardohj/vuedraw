@@ -47,6 +47,7 @@ type application struct {
 	writeClipboard        func(string) error
 	nativeUI              *ui.Engine
 	nativeRoots           []*ui.Node
+	nativeNodes           map[int]*ui.Node
 	nativeEnabled         bool
 	nativeFocusedID       int
 	nativeLayouts         map[int]nativeLayoutSignature
@@ -361,6 +362,15 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	}
 	if err := native.Set("renderTree", func(call goja.FunctionCall) goja.Value {
 		if err := app.renderNativeTree(call.Argument(0).String()); err != nil {
+			panic(runtime.ToValue(err.Error()))
+		}
+		app.invalidate()
+		return goja.Undefined()
+	}); err != nil {
+		return err
+	}
+	if err := native.Set("patchTree", func(call goja.FunctionCall) goja.Value {
+		if err := app.patchNativeTree(call.Argument(0).String()); err != nil {
 			panic(runtime.ToValue(err.Error()))
 		}
 		app.invalidate()

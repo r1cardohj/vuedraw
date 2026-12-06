@@ -3,6 +3,9 @@ import type {
   HostNode,
   NativeFrameInput,
   NativeNode,
+  NativeNodePatch,
+  NativeTreePatch,
+  Style,
 } from '@vuedraw/renderer-interface'
 import { resolveStyle } from './styles'
 
@@ -20,6 +23,77 @@ function text(node: HostNode): string {
 
 function hasHandler(value: unknown): boolean {
   return typeof value === 'function' || Array.isArray(value) && value.some((item) => typeof item === 'function')
+}
+
+function toPatch(node: NativeNode): NativeNodePatch {
+  const { children: _children, ...rest } = node
+  return rest
+}
+
+function sameStyle(previous: Style, next: Style): boolean {
+  return JSON.stringify(previous) === JSON.stringify(next)
+}
+
+function sameOptional(previous: unknown, next: unknown): boolean {
+  if (previous === next) return true
+  if (previous == null && next == null) return true
+  return JSON.stringify(previous) === JSON.stringify(next)
+}
+
+function sameNodeFields(previous: NativeNodePatch, next: NativeNodePatch): boolean {
+  return previous.type === next.type
+    && previous.src === next.src
+    && previous.canvas === next.canvas
+    && previous.text === next.text
+    && previous.value === next.value
+    && previous.placeholder === next.placeholder
+    && previous.spans === next.spans
+    && previous.cursor === next.cursor
+    && previous.selectionStart === next.selectionStart
+    && previous.selectionEnd === next.selectionEnd
+    && previous.scrollTop === next.scrollTop
+    && previous.layout === next.layout
+    && previous.rangeItemHeight === next.rangeItemHeight
+    && previous.rangeOverscan === next.rangeOverscan
+    && sameStyle(previous.style, next.style)
+    && sameOptional(previous.drag, next.drag)
+    && sameOptional(previous.attach, next.attach)
+}
+
+function sameChildIds(previous: number[], next: number[]): boolean {
+  if (previous.length !== next.length) return false
+  for (let index = 0; index < previous.length; index += 1) {
+    if (previous[index] !== next[index]) return false
+  }
+  return true
+}
+
+interface FrameIndex {
+  nodes: Map<number, NativeNodePatch>
+  children: Map<number, number[]>
+}
+
+function indexFrame(frame: NativeFrameInput): FrameIndex {
+  const nodes = new Map<number, NativeNodePatch>()
+  const children = new Map<number, number[]>()
+  children.set(0, frame.roots.map((root) => root.id))
+  const visit = (node: NativeNode) => {
+    nodes.set(node.id, toPatch(node))
+    children.set(node.id, node.children.map((child) => child.id))
+    node.children.forEach(visit)
+  }
+  frame.roots.forEach(visit)
+  return { nodes, children }
+}
+
+export function countNativeNodes(frame: NativeFrameInput): number {
+  let count = 0
+  const visit = (node: NativeNode) => {
+    count += 1
+    node.children.forEach(visit)
+  }
+  frame.roots.forEach(visit)
+  return count
 }
 
 export function serializeNativeFrame(
@@ -56,5 +130,106 @@ export function serializeNativeFrame(
   return {
     roots: root.children.flatMap((child) => child.kind === 'element' ? [serialize(child)] : []),
     focusedId: focused?.id ?? 0,
+  }
+}
+
+/** Diff two frames into a patch, or null when nothing changed. */
+export function diffNativeFrame(previous: NativeFrameInput, next: NativeFrameInput): NativeTreePatch | null {
+  const before = indexFrame(previous)
+  const after = indexFrame(next)
+  const upserts: NativeNodePatch[] = []
+  const removes: number[] = []
+  const children: Record<string, number[]> = {}
+
+  for (const [id, node] of after.nodes) {
+    const prior = before.nodes.get(id)
+    if (!prior || !sameNodeFields(prior, node)) upserts.push(node)
+  }
+  for (const id of before.nodes.keys()) {
+    if (!after.nodes.has(id)) removes.push(id)
+  }
+  for (const [parentId, childIds] of after.children) {
+    const prior = before.children.get(parentId)
+    if (!prior || !sameChildIds(prior, childIds)) {
+      // Upserts create nodes with empty children; skip the redundant rebind.
+      if (!prior && childIds.length === 0 && !before.nodes.has(parentId)) continue
+      children[String(parentId)] = childIds
+    }
+  }
+  // Parents that disappeared still need no children entry; removes cover them.
+  // If a surviving parent lost all tracked children vs missing map entry:
+  for (const [parentId, childIds] of before.children) {
+    if (!after.children.has(parentId) && after.nodes.has(parentId)) {
+      if (!sameChildIds(childIds, [])) children[String(parentId)] = []
+    }
+  }
+
+  if (
+    upserts.length === 0
+    && removes.length === 0
+    && Object.keys(children).length === 0
+    && previous.focusedId === next.focusedId
+  ) {
+    return null
+  }
+  return { focusedId: next.focusedId, upserts, children, removes }
+}
+
+/** Whether a patch is large enough that a full renderTree is cheaper. */
+export function shouldFallbackToFullTree(patch: NativeTreePatch, nodeCount: number): boolean {
+  const changes = patch.upserts.length + patch.removes.length
+  return changes > 200 || (nodeCount > 0 && changes / nodeCount > 0.5)
+}
+
+/** Apply a patch onto a frame snapshot (for tests and materializing hosts). */
+export function applyNativeTreePatch(frame: NativeFrameInput, patch: NativeTreePatch): NativeFrameInput {
+  const nodes = new Map<number, NativeNode>()
+  const visit = (node: NativeNode) => {
+    nodes.set(node.id, {
+      ...toPatch(node),
+      children: node.children.map((child) => {
+        visit(child)
+        return nodes.get(child.id)!
+      }),
+    })
+  }
+  frame.roots.forEach(visit)
+
+  for (const upsert of patch.upserts) {
+    const existing = nodes.get(upsert.id)
+    if (existing) {
+      // Mutate in place so parent children arrays keep a live reference.
+      const children = existing.children
+      Object.assign(existing, upsert)
+      existing.children = children
+    } else {
+      nodes.set(upsert.id, { ...upsert, children: [] })
+    }
+  }
+
+  const bind = (parentId: number, childIds: number[]): NativeNode[] =>
+    childIds.map((id) => {
+      const child = nodes.get(id)
+      if (!child) throw new Error(`unknown child id ${id}`)
+      return child
+    })
+
+  for (const [parentKey, childIds] of Object.entries(patch.children)) {
+    const parentId = Number(parentKey)
+    if (parentId === 0) continue
+    const parent = nodes.get(parentId)
+    if (!parent) throw new Error(`unknown parent id ${parentId}`)
+    parent.children = bind(parentId, childIds)
+  }
+
+  for (const id of patch.removes) nodes.delete(id)
+
+  const rootIds = Object.prototype.hasOwnProperty.call(patch.children, '0')
+    ? patch.children['0']
+    : frame.roots.map((root) => root.id).filter((id) => nodes.has(id))
+
+  return {
+    focusedId: patch.focusedId,
+    roots: bind(0, rootIds),
   }
 }

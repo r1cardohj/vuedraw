@@ -44,6 +44,31 @@ describe('createApp', () => {
     expect(host.frames).toHaveLength(frameCount)
   })
 
+  it('sends patchTree for localized style updates after the first frame', async () => {
+    const host = new TestHost()
+    const color = ref('#111827')
+    const component = defineComponent({
+      setup() {
+        return () => h('view', [
+          h('text', { style: { color: color.value } }, 'static'),
+        ])
+      },
+    })
+    const app = createApp(component, host)
+    app.mount()
+    expect(host.patches).toHaveLength(0)
+    expect(host.frames).toHaveLength(1)
+
+    color.value = '#ff0000'
+    await flushRender()
+    expect(host.patches.length).toBeGreaterThan(0)
+    expect(host.patches.at(-1)?.upserts).toEqual([
+      expect.objectContaining({ id: expect.any(Number), style: expect.objectContaining({ color: '#ff0000' }) }),
+    ])
+    expect(nativeText(host.frames.at(-1))).toEqual(['static'])
+    app.unmount()
+  })
+
   it('connects native clicks to component handlers and redraws after resizing', async () => {
     const host = new TestHost()
     const count = ref(0)

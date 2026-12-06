@@ -1,7 +1,13 @@
 export { computed, reactive, ref, shallowRef, watch } from '@vue/reactivity'
 export { bootstrapApp, installHmrRuntime } from './hmr'
 export { createApp, type VuedrawApp } from './renderer'
-export { dragTo } from './native'
+export {
+  applyNativeTreePatch,
+  countNativeNodes,
+  diffNativeFrame,
+  dragTo,
+  shouldFallbackToFullTree,
+} from './native'
 export { registerStyles } from './styles'
 export {
   cubicBezier,

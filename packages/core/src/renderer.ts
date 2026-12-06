@@ -6,6 +6,7 @@ import type {
   HostPointerEvent,
   HostText,
   HostWheelEvent,
+  NativeFrameInput,
   RenderHost,
 } from '@vuedraw/renderer-interface'
 import {
@@ -18,7 +19,12 @@ import {
   dispatchDrag,
   findFocusable,
 } from './events'
-import { serializeNativeFrame } from './native'
+import {
+  countNativeNodes,
+  diffNativeFrame,
+  serializeNativeFrame,
+  shouldFallbackToFullTree,
+} from './native'
 import { onStylesChange } from './styles'
 import { updatePointer } from './pointer'
 import { dispatchGlobalKey } from './keys'
@@ -118,13 +124,31 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   let scheduled = false
   let focused: HostElement | null = null
   let captured: HostElement | null = null
+  let lastFrame: NativeFrameInput | null = null
+  let forceFullTree = true
   const nativeElements = new Map<number, HostElement>()
 
   const render = () => {
     if (!mounted) return
     if (focused && !isAttached(root, focused)) focused = null
     if (captured && !isAttached(root, captured)) captured = null
-    host.renderTree(serializeNativeFrame(root, focused, nativeElements))
+    const frame = serializeNativeFrame(root, focused, nativeElements)
+    if (forceFullTree || !lastFrame) {
+      host.renderTree(frame)
+      forceFullTree = false
+    } else {
+      const patch = diffNativeFrame(lastFrame, frame)
+      if (!patch) {
+        lastFrame = frame
+        return
+      }
+      if (shouldFallbackToFullTree(patch, countNativeNodes(frame))) {
+        host.renderTree(frame)
+      } else {
+        host.patchTree(patch)
+      }
+    }
+    lastFrame = frame
   }
 
   const invalidate = () => {
@@ -191,6 +215,8 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
     unmount()
     focused = null
     captured = null
+    lastFrame = null
+    forceFullTree = true
     mount(root)
     render()
   }
@@ -199,6 +225,8 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
     mounted = false
     focused = null
     captured = null
+    lastFrame = null
+    forceFullTree = true
     unsubscribeStyles()
   }
 

@@ -8,7 +8,8 @@ import { nextTick } from '@vue/runtime-core'
 import { build } from 'vite'
 import { expect, it } from 'vitest'
 import type { RollupWatcher, RollupWatcherEvent } from 'rollup'
-import type { NativeFrameInput } from '@vuedraw/renderer-interface'
+import type { NativeFrameInput, NativeTreePatch } from '@vuedraw/renderer-interface'
+import { applyNativeTreePatch } from '../../core/src/native'
 import { findNativeText, nativeText } from '../../core/test/helpers'
 import { vuedrawHmr, vuedrawStyles } from '../src/vite-plugin'
 
@@ -120,6 +121,11 @@ bootstrapApp(() => {
           height: fontSize * 1.2,
         }),
         renderTree: (frame: string) => { frames.push(JSON.parse(frame) as NativeFrameInput) },
+        patchTree: (patch: string) => {
+          const previous = frames.at(-1)
+          if (!previous) throw new Error('patchTree called before renderTree')
+          frames.push(applyNativeTreePatch(previous, JSON.parse(patch) as NativeTreePatch))
+        },
         log: () => {},
       },
     }) as vm.Context & { __vuedrawDesktop: DesktopDispatcher; __childSetups: number }

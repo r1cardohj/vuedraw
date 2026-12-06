@@ -172,6 +172,17 @@ export interface NativeFrameInput {
   focusedId: number
 }
 
+/** Flat node payload for patchTree; children are rebinding separately. */
+export type NativeNodePatch = Omit<NativeNode, 'children'>
+
+export interface NativeTreePatch {
+  focusedId: number
+  upserts: NativeNodePatch[]
+  /** parentId -> ordered child ids; "0" means the frame roots. */
+  children: Record<string, number[]>
+  removes: number[]
+}
+
 export interface LayoutEvent {
   id?: number
   x: number
@@ -221,6 +232,7 @@ export interface RenderHost {
   setTextInputHandler(handler: (text: string) => void): void
   setResizeHandler(handler: () => void): void
   renderTree(frame: NativeFrameInput): void
+  patchTree(patch: NativeTreePatch): void
   setLayoutHandler(handler: (id: number, event: LayoutEvent) => void): void
   setTransitionEndHandler(handler: (id: number) => void): void
   setDragEventHandler(handler: (id: number, event: HostDragEvent) => void): void

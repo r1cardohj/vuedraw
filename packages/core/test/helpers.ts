@@ -8,8 +8,10 @@ import type {
   LayoutEvent,
   NativeFrameInput,
   NativeNode,
+  NativeTreePatch,
   RenderHost,
 } from '@vuedraw/renderer-interface'
+import { applyNativeTreePatch } from '../src/native'
 
 export function element(
   type: string,
@@ -93,6 +95,7 @@ export function findNativeText(frame: NativeFrameInput | undefined, value: strin
 
 export class TestHost implements RenderHost {
   frames: NativeFrameInput[] = []
+  patches: NativeTreePatch[] = []
   viewport = { width: 320, height: 200 }
   /** Canvas recordings published out of band, by node id. */
   canvases = new Map<number, string>()
@@ -112,6 +115,13 @@ export class TestHost implements RenderHost {
 
   renderTree(frame: NativeFrameInput): void {
     this.frames.push(frame)
+  }
+
+  patchTree(patch: NativeTreePatch): void {
+    this.patches.push(patch)
+    const previous = this.frames.at(-1)
+    if (!previous) throw new Error('patchTree called before renderTree')
+    this.frames.push(applyNativeTreePatch(previous, patch))
   }
 
   setPointerHandler(handler: (event: HostPointerEvent) => void): void {

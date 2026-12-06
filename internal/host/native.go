@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"strconv"
 
 	"github.com/dop251/goja"
 	"github.com/r1cardohj/vuedraw/internal/text"
@@ -80,6 +81,146 @@ func (app *application) renderNativeTree(source string) error {
 	app.nativeEnabled = true
 	app.nativeRoots = input.Roots
 	app.nativeFocusedID = input.FocusedID
+	app.rebuildNativeIndex()
+	app.pruneCanvasPayloads()
+	app.applyCanvasPayloads()
+	return app.renderNative()
+}
+
+type nativeNodePatch struct {
+	ID              int             `json:"id"`
+	Type            string          `json:"type"`
+	Src             string          `json:"src"`
+	Canvas          string          `json:"canvas"`
+	Text            string          `json:"text"`
+	Value           string          `json:"value"`
+	Placeholder     string          `json:"placeholder"`
+	Spans           string          `json:"spans"`
+	Cursor          int             `json:"cursor"`
+	SelectionStart  int             `json:"selectionStart"`
+	SelectionEnd    int             `json:"selectionEnd"`
+	ScrollTop       float64         `json:"scrollTop"`
+	Style           ui.Style        `json:"style"`
+	Layout          bool            `json:"layout"`
+	RangeItemHeight float64         `json:"rangeItemHeight"`
+	RangeOverscan   int             `json:"rangeOverscan"`
+	Drag            *ui.DragConfig  `json:"drag"`
+	Attach          *ui.AttachConfig `json:"attach"`
+}
+
+type nativeTreePatch struct {
+	FocusedID int                `json:"focusedId"`
+	Upserts   []nativeNodePatch  `json:"upserts"`
+	Children  map[string][]int   `json:"children"`
+	Removes   []int              `json:"removes"`
+}
+
+func (app *application) rebuildNativeIndex() {
+	app.nativeNodes = make(map[int]*ui.Node)
+	var walk func(*ui.Node)
+	walk = func(node *ui.Node) {
+		if node == nil {
+			return
+		}
+		app.nativeNodes[node.ID] = node
+		for _, child := range node.Children {
+			walk(child)
+		}
+	}
+	for _, root := range app.nativeRoots {
+		walk(root)
+	}
+}
+
+func (app *application) applyNativeUpsert(patch nativeNodePatch) {
+	existing := app.nativeNodes[patch.ID]
+	var preservedChildren []*ui.Node
+	preservedCanvas := ""
+	if existing != nil {
+		preservedChildren = existing.Children
+		preservedCanvas = existing.Canvas
+	}
+	node := existing
+	if node == nil {
+		node = &ui.Node{}
+		app.nativeNodes[patch.ID] = node
+	}
+	node.ID = patch.ID
+	node.Type = patch.Type
+	node.Src = patch.Src
+	node.Canvas = patch.Canvas
+	node.Text = patch.Text
+	node.Value = patch.Value
+	node.Placeholder = patch.Placeholder
+	node.Spans = patch.Spans
+	node.Cursor = patch.Cursor
+	node.SelectionStart = patch.SelectionStart
+	node.SelectionEnd = patch.SelectionEnd
+	node.ScrollTop = patch.ScrollTop
+	node.Style = patch.Style
+	node.Layout = patch.Layout
+	node.RangeItemHeight = patch.RangeItemHeight
+	node.RangeOverscan = patch.RangeOverscan
+	node.Drag = patch.Drag
+	node.Attach = patch.Attach
+	node.Children = preservedChildren
+	if patch.Canvas == "" {
+		if payload, ok := app.canvasPayloads[patch.ID]; ok {
+			node.Canvas = payload
+		} else if preservedCanvas != "" {
+			node.Canvas = preservedCanvas
+		}
+	}
+}
+
+func (app *application) rebindNativeChildren(parentID int, childIDs []int) error {
+	children := make([]*ui.Node, len(childIDs))
+	for index, id := range childIDs {
+		child := app.nativeNodes[id]
+		if child == nil {
+			return fmt.Errorf("unknown child id %d", id)
+		}
+		children[index] = child
+	}
+	if parentID == 0 {
+		app.nativeRoots = children
+		return nil
+	}
+	parent := app.nativeNodes[parentID]
+	if parent == nil {
+		return fmt.Errorf("unknown parent id %d", parentID)
+	}
+	parent.Children = children
+	return nil
+}
+
+func (app *application) patchNativeTree(source string) error {
+	var patch nativeTreePatch
+	if err := json.Unmarshal([]byte(source), &patch); err != nil {
+		return fmt.Errorf("parse native UI patch: %w", err)
+	}
+	if !app.nativeEnabled {
+		return fmt.Errorf("patchTree called before renderTree")
+	}
+	if app.nativeNodes == nil {
+		app.rebuildNativeIndex()
+	}
+	for _, upsert := range patch.Upserts {
+		app.applyNativeUpsert(upsert)
+	}
+	for parentKey, childIDs := range patch.Children {
+		parentID, err := strconv.Atoi(parentKey)
+		if err != nil {
+			return fmt.Errorf("invalid parent id %q: %w", parentKey, err)
+		}
+		if err := app.rebindNativeChildren(parentID, childIDs); err != nil {
+			return err
+		}
+	}
+	for _, id := range patch.Removes {
+		delete(app.nativeNodes, id)
+	}
+	app.nativeFocusedID = patch.FocusedID
 	app.pruneCanvasPayloads()
 	app.applyCanvasPayloads()
 	return app.renderNative()
