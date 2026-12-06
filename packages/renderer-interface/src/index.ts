@@ -158,8 +158,12 @@ export interface NativeNode {
 
 export interface AttachConfig {
   target: number
-  offsetX: number
-  offsetY: number
+  placement?: string
+  offset?: number
+  edgeMargin?: number
+  overlayOffset?: number
+  flip?: boolean
+  shift?: boolean
 }
 
 export interface NativeFrameInput {

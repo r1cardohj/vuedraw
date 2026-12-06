@@ -274,6 +274,7 @@ const OverlayPanel = defineComponent({
     return (): VNode => {
       const entry = props.entry
       const ready = entry.measured !== null
+      const attached = entry.anchorId > 0
       const position = computePosition(entry.anchor, entry.measured ?? { width: 0, height: 0 }, props.viewport, entry.options)
       entry.position = position
       const shown = entry.stage === 'shown' && ready && props.viewport.width > 0
@@ -291,13 +292,21 @@ const OverlayPanel = defineComponent({
         }))
       }
       children.push(h('view', {
-        attach: entry.anchorId ? { target: entry.anchorId, offsetX: position.x - entry.anchor.x, offsetY: position.y - entry.anchor.y } : undefined,
+        attach: attached ? {
+          target: entry.anchorId,
+          placement: entry.options.placement ?? 'bottom-start',
+          offset: entry.options.offset ?? 6,
+          edgeMargin: entry.options.edgeMargin ?? 4,
+          overlayOffset: entry.options.overlayOffset ?? 0,
+          flip: entry.options.flip ?? true,
+          shift: entry.options.shift ?? true,
+        } : undefined,
         style: {
           position: 'absolute',
-          left: position.x,
-          top: position.y,
-          maxHeight: ready ? position.maxHeight : undefined,
-          maxWidth: ready ? position.maxWidth : undefined,
+          left: attached ? 0 : position.x,
+          top: attached ? 0 : position.y,
+          maxHeight: attached || !ready ? undefined : position.maxHeight,
+          maxWidth: attached || !ready ? undefined : position.maxWidth,
           overflowY: 'hidden',
           pointerEvents: entry.interactive ? 'auto' : 'none',
           opacity: shown ? 1 : 0,

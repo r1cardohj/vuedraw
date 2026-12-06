@@ -1,10 +1,12 @@
 import { defineComponent, h, nextTick, ref } from '@vue/runtime-core'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, beforeEach } from 'vitest'
 import { createApp } from '@vuedraw/core'
 import { TestHost } from '../../core/test/helpers'
 import type { NativeFrameInput, NativeNode } from '@vuedraw/renderer-interface'
-import { PopperHost } from '../src/popper'
+import { PopperHost, overlayEntries } from '../src/popper'
 import { Select, type SelectOption } from '../src/select'
+
+beforeEach(() => { overlayEntries.splice(0) })
 
 async function flushRender(): Promise<void> {
   await nextTick()
@@ -75,8 +77,8 @@ describe('Select', () => {
     host.layout(panel.id, { x: 0, y: 0, width: 180, height: 102, scrollTop: 0, maxScrollY: 0 })
     await flushRender()
     const placed = collect(host.frames.at(-1), (node) => node.style.backgroundColor === '#FFFFFFFA')[0]!
-    expect(placed.style.top).toBe(50 - 6 - 30)
-    expect(placed.style.left).toBe(100)
+    expect(placed.attach?.target).toBe(trigger.id)
+    expect(placed.attach?.placement).toBe('overlay')
     expect(itemOf(host, 'Alpha')).toBeTruthy()
     expect(itemOf(host, 'Gamma')).toBeTruthy()
     app.unmount()
@@ -153,7 +155,8 @@ describe('Select', () => {
     host.layout(panel.id, { x: 0, y: 0, width: 180, height: 102, scrollTop: 0, maxScrollY: 0 })
     await flushRender()
     const placed = collect(host.frames.at(-1), (node) => node.style.backgroundColor === '#FFFFFFFA')[0]!
-    expect(placed.style.top).toBe(50 + 28 + 4)
+    expect(placed.attach?.placement).toBe('bottom-start')
+    expect(placed.attach?.target).toBe(trigger.id)
     app.unmount()
   })
 })

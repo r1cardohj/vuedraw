@@ -91,16 +91,6 @@ type Node struct {
 	Children        []*Node `json:"children"`
 }
 
-// AttachConfig pins a box to another node's live layout box: each frame the
-// box is translated so its top-left sits at the target's top-left plus the
-// offset, letting an overlay follow its anchor through scroll without the
-// view re-rendering.
-type AttachConfig struct {
-	Target  int     `json:"target"`
-	OffsetX float64 `json:"offsetX"`
-	OffsetY float64 `json:"offsetY"`
-}
-
 type ClipRect struct {
 	X      float64 `json:"x"`
 	Y      float64 `json:"y"`

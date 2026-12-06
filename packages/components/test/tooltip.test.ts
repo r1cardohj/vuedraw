@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '@vuedraw/core'
 import { TestHost } from '../../core/test/helpers'
 import type { NativeFrameInput, NativeNode } from '@vuedraw/renderer-interface'
-import { PopperHost } from '../src/popper'
+import { PopperHost, overlayEntries } from '../src/popper'
 import { Tooltip } from '../src/tooltip'
 
 function collect(frame: NativeFrameInput | undefined, predicate: (node: NativeNode) => boolean): NativeNode[] {
@@ -46,6 +46,7 @@ function tipOf(host: TestHost): NativeNode | undefined {
 
 describe('Tooltip', () => {
   beforeEach(() => {
+    overlayEntries.splice(0)
     vi.useFakeTimers()
     vi.setSystemTime(10_000)
   })
@@ -135,8 +136,8 @@ describe('Tooltip', () => {
     host.layout(panel.id, { x: 0, y: 0, width: 100, height: 20, scrollTop: 0, maxScrollY: 0 })
     await flush()
     const placed = collect(host.frames.at(-1), (node) => node.style.backgroundColor === '#F5F5F7FA')[0]!
-    expect(placed.style.left).toBe(4)
-    expect(placed.style.top).toBe(100 - 6 - 20)
+    expect(placed.attach?.target).toBe(anchor.id)
+    expect(placed.attach?.placement).toBe('top')
     expect(placed.style.pointerEvents).toBe('none')
     app.unmount()
   })

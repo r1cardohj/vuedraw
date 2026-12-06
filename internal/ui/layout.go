@@ -1109,7 +1109,14 @@ func (e *Engine) reattach(boxes []*Box) {
 	walk = func(box *Box) {
 		if att := box.Node.Attach; att != nil && att.Target != 0 {
 			if target := findBox(boxes, att.Target); target != nil {
-				translateBox(box, target.X+att.OffsetX-box.X, target.Y+att.OffsetY-box.Y)
+				pos := attachedPosition(target, Size{Width: box.Width, Height: box.Height}, e.viewport, att)
+				translateBox(box, pos.X-box.X, pos.Y-box.Y)
+				if box.Height > pos.MaxHeight {
+					box.Height = pos.MaxHeight
+				}
+				if box.Width > pos.MaxWidth {
+					box.Width = pos.MaxWidth
+				}
 			}
 		}
 		for _, child := range box.Children {
