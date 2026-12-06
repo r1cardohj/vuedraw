@@ -95,6 +95,9 @@ type gpuContext struct {
 	presenter           *metalPresenter
 	awaitingDrawable    atomic.Bool
 	canvasLibrary       objc.ID
+	canvasEvent         objc.ID
+	canvasDrawn         bool
+	canvasSignal        uint64
 	canvasPipeline      objc.ID
 	canvasErasePipeline objc.ID
 	canvasVersions      map[string]int
@@ -180,6 +183,12 @@ func newGPUContext(layer objc.ID, renderer *renderer, scale float64, wake func()
 		selector("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"),
 		mtlRegion{Size: mtlSize{Width: 1, Height: 1, Depth: 1}}, uint(0), unsafe.Pointer(&white[0]), uint(1),
 	)
+	gpu.canvasEvent = device.Send(selector("newSharedEvent"))
+	if err := gpu.canvasPipelines(); err != nil {
+		// Canvas commands then rasterize on the CPU, which the renderer
+		// picks up because renderer.canvasGPU stays false.
+		renderer.canvasGPU = false
+	}
 	gpu.presenter = newMetalPresenter(layer, wake, &gpu.awaitingDrawable)
 	gpu.presenter.start()
 	return gpu, nil
@@ -221,6 +230,21 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 		if gpu.renderer.native == nil {
 			for _, char := range command.Text {
 				gpu.ensureGlyph(command, char)
+			}
+		}
+	}
+	// Canvas passes run first: the main pass below samples the textures
+	// they write, in a command buffer the queue orders after theirs.
+	var canvasBuffers []objc.ID
+	canvasSignal := uint64(0)
+	if gpu.canvasEnabled() {
+		if canvasBuffer := gpu.queue.Send(selector("commandBuffer")); canvasBuffer != 0 {
+			canvasBuffers = gpu.renderCanvases(canvasBuffer, frame.Commands)
+			if gpu.canvasDrawn {
+				gpu.canvasSignal++
+				canvasSignal = gpu.canvasSignal
+				canvasBuffer.Send(selector("encodeSignalEvent:value:"), gpu.canvasEvent, canvasSignal)
+				canvasBuffer.Send(selector("commit"))
 			}
 		}
 	}
@@ -298,21 +322,8 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 	if commandBuffer == 0 {
 		return fmt.Errorf("create Metal command buffer")
 	}
-	canvasBuffers := gpu.renderCanvases(commandBuffer, frame.Commands)
-
-	if len(canvasBuffers) > 0 {
-		// The offscreen passes must finish before the main pass samples the
-		// textures they drew, so they commit as a stage of their own.
-		commandBuffer.Send(selector("commit"))
-		commandBuffer.Send(selector("waitUntilCompleted"))
-		for _, buffer := range canvasBuffers {
-			buffer.Send(selector("release"))
-		}
-		canvasBuffers = nil
-		commandBuffer = gpu.queue.Send(selector("commandBuffer"))
-		if commandBuffer == 0 {
-			return fmt.Errorf("create Metal command buffer")
-		}
+	if canvasSignal > 0 {
+		commandBuffer.Send(selector("encodeWaitForEvent:value:"), gpu.canvasEvent, canvasSignal)
 	}
 	encoder := commandBuffer.Send(selector("renderCommandEncoderWithDescriptor:"), pass)
 	if encoder == 0 {

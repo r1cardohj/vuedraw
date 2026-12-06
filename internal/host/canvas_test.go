@@ -1,7 +1,6 @@
 package host
 
 import (
-	"encoding/json"
 	"image"
 	"image/color"
 	"math"
@@ -23,9 +22,8 @@ func canvasPixel(img interface{ At(x, y int) color.Color }, x, y int) color.NRGB
 
 func TestCanvasFillRect(t *testing.T) {
 	r := canvasTestRenderer(t)
-	payload := &canvasPayload{W: 10, H: 10, Ops: []canvasOp{
-		{Op: "fillRect", X: 2, Y: 3, W: 4, H: 2, Color: "#ff0000", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}},
-	}}
+	payload := canvasTestPayload(10, 10, 1,
+		canvasOp{Op: "fillRect", X: 2, Y: 3, W: 4, H: 2, Color: "#ff0000", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}})
 	img := r.rasterizeCanvas(payload, 1)
 	if got := canvasPixel(img, 4, 4); got != (color.NRGBA{R: 255, A: 255}) {
 		t.Errorf("inside pixel = %+v", got)
@@ -40,10 +38,9 @@ func TestCanvasFillRect(t *testing.T) {
 
 func TestCanvasClearRect(t *testing.T) {
 	r := canvasTestRenderer(t)
-	payload := &canvasPayload{W: 10, H: 10, Ops: []canvasOp{
-		{Op: "fillRect", X: 0, Y: 0, W: 10, H: 10, Color: "#00ff00", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}},
-		{Op: "clearRect", X: 2, Y: 2, W: 4, H: 4, TF: [6]float64{1, 0, 0, 1, 0, 0}},
-	}}
+	payload := canvasTestPayload(10, 10, 1,
+		canvasOp{Op: "fillRect", X: 0, Y: 0, W: 10, H: 10, Color: "#00ff00", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}},
+		canvasOp{Op: "clearRect", X: 2, Y: 2, W: 4, H: 4, Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}})
 	img := r.rasterizeCanvas(payload, 1)
 	if got := canvasPixel(img, 4, 4); got.A != 0 {
 		t.Errorf("cleared pixel = %+v", got)
@@ -56,14 +53,14 @@ func TestCanvasClearRect(t *testing.T) {
 func TestCanvasPathFill(t *testing.T) {
 	r := canvasTestRenderer(t)
 	// Triangle (0,0) (10,0) (0,10): (2,2) is inside, (8,8) outside.
-	payload := &canvasPayload{W: 10, H: 10, Ops: []canvasOp{
+	payload := canvasTestPayload(10, 10, 1, []canvasOp{
 		{Op: "fill", Color: "#0000ff", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}, Path: []canvasSeg{
 			{T: "M", P: []float64{0, 0}},
 			{T: "L", P: []float64{10, 0}},
 			{T: "L", P: []float64{0, 10}},
 			{T: "Z"},
 		}},
-	}}
+	}...)
 	img := r.rasterizeCanvas(payload, 1)
 	if got := canvasPixel(img, 2, 2); got != (color.NRGBA{B: 255, A: 255}) {
 		t.Errorf("inside pixel = %+v", got)
@@ -75,14 +72,14 @@ func TestCanvasPathFill(t *testing.T) {
 
 func TestCanvasEvenOddHole(t *testing.T) {
 	r := canvasTestRenderer(t)
-	payload := &canvasPayload{W: 20, H: 20, Ops: []canvasOp{
+	payload := canvasTestPayload(20, 20, 1, []canvasOp{
 		{Op: "fill", Rule: "evenodd", Color: "#ff0000", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}, Path: []canvasSeg{
 			{T: "M", P: []float64{20, 10}},
 			{T: "A", P: []float64{10, 10, 10, 0, 6.283185307179586, 0}},
 			{T: "M", P: []float64{15, 10}},
 			{T: "A", P: []float64{10, 10, 5, 0, 6.283185307179586, 0}},
 		}},
-	}}
+	}...)
 	img := r.rasterizeCanvas(payload, 1)
 	if got := canvasPixel(img, 10, 10); got.A != 0 {
 		t.Errorf("hole pixel = %+v", got)
@@ -94,12 +91,12 @@ func TestCanvasEvenOddHole(t *testing.T) {
 
 func TestCanvasStroke(t *testing.T) {
 	r := canvasTestRenderer(t)
-	payload := &canvasPayload{W: 12, H: 12, Ops: []canvasOp{
+	payload := canvasTestPayload(12, 12, 1, []canvasOp{
 		{Op: "stroke", Color: "#000000", Alpha: 1, LW: 2, Cap: "butt", Join: "miter", ML: 10, TF: [6]float64{1, 0, 0, 1, 0, 0}, Path: []canvasSeg{
 			{T: "M", P: []float64{2, 6}},
 			{T: "L", P: []float64{10, 6}},
 		}},
-	}}
+	}...)
 	img := r.rasterizeCanvas(payload, 1)
 	if got := canvasPixel(img, 6, 6); got != (color.NRGBA{A: 255}) {
 		t.Errorf("stroke center = %+v", got)
@@ -111,9 +108,9 @@ func TestCanvasStroke(t *testing.T) {
 
 func TestCanvasTransformAndScale(t *testing.T) {
 	r := canvasTestRenderer(t)
-	payload := &canvasPayload{W: 10, H: 10, Ops: []canvasOp{
+	payload := canvasTestPayload(10, 10, 1, []canvasOp{
 		{Op: "fillRect", X: 0, Y: 0, W: 2, H: 2, Color: "#ff0000", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 4, 4}},
-	}}
+	}...)
 	img := r.rasterizeCanvas(payload, 2)
 	if img.Bounds().Dx() != 20 || img.Bounds().Dy() != 20 {
 		t.Fatalf("bitmap size = %v", img.Bounds())
@@ -128,9 +125,9 @@ func TestCanvasTransformAndScale(t *testing.T) {
 
 func TestCanvasAlpha(t *testing.T) {
 	r := canvasTestRenderer(t)
-	payload := &canvasPayload{W: 4, H: 4, Ops: []canvasOp{
+	payload := canvasTestPayload(4, 4, 1, []canvasOp{
 		{Op: "fillRect", X: 0, Y: 0, W: 4, H: 4, Color: "#ff0000", Alpha: 0.5, TF: [6]float64{1, 0, 0, 1, 0, 0}},
-	}}
+	}...)
 	img := r.rasterizeCanvas(payload, 1)
 	got := canvasPixel(img, 2, 2)
 	if got.R != 255 || got.A < 120 || got.A > 135 {
@@ -161,13 +158,11 @@ func TestPrepareCanvases(t *testing.T) {
 	r.evictImage = func(src string) { evicted = append(evicted, src) }
 	r.refreshImage = func(src string, _ image.Rectangle) { refreshed = append(refreshed, src) }
 	payload := func(version int) string {
-		encoded, _ := json.Marshal(canvasPayload{W: 4, H: 4, V: version, Ops: []canvasOp{
-			{Op: "fillRect", X: 0, Y: 0, W: 4, H: 4, Color: "#ff0000", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}},
-			{Op: "stroke", Color: "#000000", Alpha: 1, LW: 1, Cap: "butt", Join: "miter", ML: 10, TF: [6]float64{1, 0, 0, 1, 0, 0}, Path: []canvasSeg{
+		return canvasTestJSON(canvasTestPayload(4, 4, version,
+			canvasOp{Op: "fillRect", X: 0, Y: 0, W: 4, H: 4, Color: "#ff0000", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}},
+			canvasOp{Op: "stroke", Color: "#000000", Alpha: 1, LW: 1, Cap: "butt", Join: "miter", ML: 10, TF: [6]float64{1, 0, 0, 1, 0, 0}, Path: []canvasSeg{
 				{T: "M", P: []float64{0, 0}}, {T: "L", P: []float64{4, 4}},
-			}},
-		}})
-		return string(encoded)
+			}}))
 	}
 	commands := []renderCommand{{Kind: "canvas", Owner: 7, Canvas: payload(1)}}
 	r.prepareCanvases(commands)
@@ -211,27 +206,25 @@ func TestPrepareCanvases(t *testing.T) {
 func TestCanvasGPUEligibleSplit(t *testing.T) {
 	r := canvasTestRenderer(t)
 	r.canvasGPU = true
-	gpuPayload, _ := json.Marshal(canvasPayload{W: 4, H: 4, V: 1, Ops: []canvasOp{
-		{Op: "fill", Color: "#ff0000", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}, Path: []canvasSeg{
+	gpuPayload := canvasTestJSON(canvasTestPayload(4, 4, 1,
+		canvasOp{Op: "fill", Color: "#ff0000", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}, Path: []canvasSeg{
 			{T: "M", P: []float64{0, 0}}, {T: "L", P: []float64{4, 0}}, {T: "L", P: []float64{0, 4}}, {T: "Z"},
-		}},
-	}})
-	commands := []renderCommand{{Kind: "canvas", Owner: 3, Canvas: string(gpuPayload)}}
+		}}))
+	commands := []renderCommand{{Kind: "canvas", Owner: 3, Canvas: gpuPayload}}
 	r.prepareCanvases(commands)
 	if commands[0].Kind != "canvas" {
 		t.Fatalf("GPU-eligible payload was rasterized on CPU: %+v", commands[0])
 	}
-	textPayload, _ := json.Marshal(canvasPayload{W: 4, H: 4, V: 1, Ops: []canvasOp{
-		{Op: "fillText", Text: "a", X: 0, Y: 4, Color: "#000000", Alpha: 1, FS: 4, TF: [6]float64{1, 0, 0, 1, 0, 0}},
-	}})
-	commands = []renderCommand{{Kind: "canvas", Owner: 4, Canvas: string(textPayload)}}
+	textPayload := canvasTestJSON(canvasTestPayload(4, 4, 1,
+		canvasOp{Op: "fillText", Text: "a", X: 0, Y: 4, Color: "#000000", Alpha: 1, FS: 4, TF: [6]float64{1, 0, 0, 1, 0, 0}}))
+	commands = []renderCommand{{Kind: "canvas", Owner: 4, Canvas: textPayload}}
 	r.prepareCanvases(commands)
 	if commands[0].Kind != "image" || commands[0].Src != "canvas:4" {
 		t.Fatalf("text payload did not fall back to CPU: %+v", commands[0])
 	}
 
 	r.canvasGPU = false
-	commands = []renderCommand{{Kind: "canvas", Owner: 5, Canvas: string(gpuPayload)}}
+	commands = []renderCommand{{Kind: "canvas", Owner: 5, Canvas: gpuPayload}}
 	r.prepareCanvases(commands)
 	if commands[0].Kind != "image" {
 		t.Fatalf("without a GPU renderer the payload must rasterize on CPU: %+v", commands[0])
@@ -239,13 +232,13 @@ func TestCanvasGPUEligibleSplit(t *testing.T) {
 }
 
 func TestCanvasOpsBounds(t *testing.T) {
-	payload := &canvasPayload{W: 100, H: 100, Ops: []canvasOp{
+	payload := canvasTestPayload(100, 100, 1, []canvasOp{
 		{Op: "fillRect", X: 10, Y: 20, W: 5, H: 5, TF: [6]float64{1, 0, 0, 1, 0, 0}},
 		{Op: "stroke", LW: 2, TF: [6]float64{1, 0, 0, 1, 0, 0}, Path: []canvasSeg{
 			{T: "M", P: []float64{50, 50}},
 			{T: "L", P: []float64{60, 50}},
 		}},
-	}}
+	}...)
 	bounds := canvasOpsBounds(payload, 2)
 	if !image.Rect(20, 40, 31, 51).In(bounds) {
 		t.Errorf("bounds %v miss the fillRect at 2x", bounds)
@@ -260,9 +253,9 @@ func TestCanvasOpsBounds(t *testing.T) {
 
 func TestCanvasFillText(t *testing.T) {
 	r := canvasTestRenderer(t)
-	payload := &canvasPayload{W: 60, H: 20, Ops: []canvasOp{
+	payload := canvasTestPayload(60, 20, 1, []canvasOp{
 		{Op: "fillText", Text: "Ag", X: 2, Y: 14, Color: "#000000", Alpha: 1, FS: 13, FW: 400, TF: [6]float64{1, 0, 0, 1, 0, 0}},
-	}}
+	}...)
 	img := r.rasterizeCanvas(payload, 1)
 	ink := 0
 	for y := 0; y < 20; y++ {
@@ -302,7 +295,7 @@ func BenchmarkRasterizeWave(b *testing.B) {
 		}
 	}
 	ops = append(ops, wave)
-	payload := &canvasPayload{W: 660, H: 300, V: 1, Ops: ops}
+	payload := canvasTestPayload(660, 300, 1, ops...)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		r.rasterizeCanvas(payload, 2)
@@ -331,7 +324,7 @@ func BenchmarkRasterizeWaveDynamic(b *testing.B) {
 	ops = append(ops, canvasOp{Op: "fill", Color: "#FBBF24", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}, Path: []canvasSeg{
 		{T: "M", P: []float64{306, 150}}, {T: "A", P: []float64{300, 150, 6, 0, 6.283185307179586, 0}},
 	}})
-	payload := &canvasPayload{W: 660, H: 300, V: 1, Ops: ops}
+	payload := canvasTestPayload(660, 300, 1, ops...)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		r.rasterizeCanvas(payload, 2)
@@ -345,11 +338,11 @@ func TestCanvasMaskNotReusedAcrossFrames(t *testing.T) {
 			{T: "M", P: []float64{5, y}}, {T: "L", P: []float64{25, y}},
 		}}}
 	}
-	first := r.rasterizeCanvas(&canvasPayload{W: 30, H: 60, V: 1, Ops: line(10)}, 1)
+	first := r.rasterizeCanvas(canvasTestPayload(30, 60, 1, line(10)...), 1)
 	if canvasPixel(first, 15, 10).A == 0 {
 		t.Fatal("first frame stroke missing")
 	}
-	second := r.rasterizeCanvas(&canvasPayload{W: 30, H: 60, V: 2, Ops: line(50)}, 1)
+	second := r.rasterizeCanvas(canvasTestPayload(30, 60, 2, line(50)...), 1)
 	if got := canvasPixel(second, 15, 10); got.A != 0 {
 		t.Errorf("previous frame's stroke leaked into the next: %+v", got)
 	}

@@ -132,7 +132,13 @@ func (gpu *gpuContext) canvasPipelines() error {
 
 // renderCanvases draws canvas commands into persistent textures before the
 // frame's main pass; the main pass then shows them as image quads.
+// canvasEnabled reports whether canvas commands can render on the GPU.
+func (gpu *gpuContext) canvasEnabled() bool {
+	return gpu.renderer.canvasGPU && gpu.canvasEvent != 0
+}
+
 func (gpu *gpuContext) renderCanvases(commandBuffer objc.ID, commands []renderCommand) []objc.ID {
+	gpu.canvasDrawn = false
 	var released []objc.ID
 	seen := make(map[string]bool)
 	for _, command := range commands {
@@ -202,6 +208,7 @@ func (gpu *gpuContext) renderCanvases(commandBuffer objc.ID, commands []renderCo
 			encoder.Send(selector("drawPrimitives:vertexStart:vertexCount:"), uint(mtlPrimitiveTriangle), uint(0), uint(6))
 		}
 		encoder.Send(selector("endEncoding"))
+		gpu.canvasDrawn = true
 		if edgeBuffer != 0 {
 			released = append(released, edgeBuffer)
 		}

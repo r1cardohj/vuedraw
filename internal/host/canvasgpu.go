@@ -2,27 +2,6 @@ package host
 
 import "math"
 
-// Canvas ops the GPU path shader can draw: rect and path fills, clears and
-// round-capped round-joined strokes. Text, images and other cap/join
-// combinations fall back to the CPU rasterizer.
-func canvasGPUEligible(payload *canvasPayload) bool {
-	if len(payload.Ops) == 0 {
-		return false
-	}
-	for _, op := range payload.Ops {
-		switch op.Op {
-		case "fillRect", "clearRect", "fill":
-		case "stroke", "strokeRect":
-			if op.Cap != "round" || op.Join != "round" {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return true
-}
-
 const (
 	canvasModeFill float32 = iota
 	canvasModeStroke
@@ -42,8 +21,8 @@ type canvasGPUOp struct {
 // bounding quads for the path shader. Coverage, winding and stroke
 // distance are evaluated per pixel on the GPU.
 func canvasGPUOps(payload *canvasPayload, scale float64) []canvasGPUOp {
-	ops := make([]canvasGPUOp, 0, len(payload.Ops))
-	for _, op := range payload.Ops {
+	ops := make([]canvasGPUOp, 0, len(payload.O))
+	for _, op := range payload.ops() {
 		t := newCanvasTransform(op.TF, scale)
 		var out canvasGPUOp
 		clr := canvasColor(op.Color)

@@ -53,6 +53,19 @@ function initialState(): CanvasState {
   }
 }
 
+/** Op codes shared with the Go decoder in internal/host/canvaspayload.go. */
+export const CanvasOp = {
+  fillRect: 1,
+  strokeRect: 2,
+  clearRect: 3,
+  fill: 4,
+  stroke: 5,
+  fillText: 6,
+  drawImage: 7,
+} as const
+
+const segmentCode: Record<CanvasSegment['t'], number> = { M: 0, L: 1, C: 2, Q: 3, A: 4, Z: 5 }
+
 /**
  * Records Canvas2D-style drawing into a command list the native host
  * rasterizes. Supported: rect fills/strokes/clears, paths (lines, beziers,
@@ -62,12 +75,37 @@ function initialState(): CanvasState {
  * rotation and shear; it is placed and sized by the transform.
  */
 export class CanvasContext2D {
-  ops: Record<string, unknown>[] = []
+  ops: number[][] = []
   path: CanvasSegment[] = []
   current: [number, number] | null = null
   subpathStart: [number, number] | null = null
   state: CanvasState = initialState()
   stack: CanvasState[] = []
+  strings: string[] = []
+
+  intern(value: string): number {
+    const index = this.strings.indexOf(value)
+    if (index >= 0) return index
+    this.strings.push(value)
+    return this.strings.length - 1
+  }
+
+  /** Prefix shared by every op: code, box, color, alpha, transform. */
+  head(code: number, x: number, y: number, w: number, h: number, color: string): number[] {
+    const tf = this.state.transform
+    return [
+      code, x, y, w, h, color ? this.intern(color) : -1, this.state.globalAlpha,
+      tf[0], tf[1], tf[2], tf[3], tf[4], tf[5],
+    ]
+  }
+
+  appendPath(op: number[]): void {
+    op.push(this.path.length)
+    for (const segment of this.path) {
+      op.push(segmentCode[segment.t], segment.p.length)
+      for (const value of segment.p) op.push(value)
+    }
+  }
 
   get fillStyle(): string { return this.state.fillStyle }
   set fillStyle(value: string) { this.state.fillStyle = value }
@@ -184,63 +222,67 @@ export class CanvasContext2D {
 
   fill(rule: CanvasFillRule = 'nonzero'): void {
     if (this.path.length === 0) return
-    this.ops.push({
-      op: 'fill', path: this.path, rule,
-      color: this.state.fillStyle, alpha: this.state.globalAlpha, tf: this.state.transform,
-    })
+    const op = this.head(CanvasOp.fill, 0, 0, 0, 0, this.state.fillStyle)
+    op.push(rule === 'evenodd' ? 1 : 0)
+    this.appendPath(op)
+    this.ops.push(op)
   }
 
   stroke(): void {
     if (this.path.length === 0 || this.state.lineWidth <= 0) return
-    this.ops.push({
-      op: 'stroke', path: this.path,
-      color: this.state.strokeStyle, alpha: this.state.globalAlpha, tf: this.state.transform,
-      lw: this.state.lineWidth, cap: this.state.lineCap, join: this.state.lineJoin, ml: this.state.miterLimit,
-    })
+    const op = this.head(CanvasOp.stroke, 0, 0, 0, 0, this.state.strokeStyle)
+    op.push(this.state.lineWidth, this.state.miterLimit, lineCapCode(this.state.lineCap), lineJoinCode(this.state.lineJoin))
+    this.appendPath(op)
+    this.ops.push(op)
   }
 
   fillRect(x: number, y: number, w: number, h: number): void {
-    this.ops.push({ op: 'fillRect', x, y, w, h, color: this.state.fillStyle, alpha: this.state.globalAlpha, tf: this.state.transform })
+    this.ops.push(this.head(CanvasOp.fillRect, x, y, w, h, this.state.fillStyle))
   }
 
   strokeRect(x: number, y: number, w: number, h: number): void {
     if (this.state.lineWidth <= 0) return
-    this.ops.push({
-      op: 'strokeRect', x, y, w, h, color: this.state.strokeStyle, alpha: this.state.globalAlpha, tf: this.state.transform,
-      lw: this.state.lineWidth, cap: this.state.lineCap, join: this.state.lineJoin, ml: this.state.miterLimit,
-    })
+    const op = this.head(CanvasOp.strokeRect, x, y, w, h, this.state.strokeStyle)
+    op.push(this.state.lineWidth, this.state.miterLimit, lineCapCode(this.state.lineCap), lineJoinCode(this.state.lineJoin))
+    this.ops.push(op)
   }
 
   clearRect(x: number, y: number, w: number, h: number): void {
-    this.ops.push({ op: 'clearRect', x, y, w, h, tf: this.state.transform })
+    this.ops.push(this.head(CanvasOp.clearRect, x, y, w, h, ''))
   }
 
   fillText(text: string, x: number, y: number): void {
     if (!text) return
-    this.ops.push({
-      op: 'fillText', text, x, y,
-      color: this.state.fillStyle, alpha: this.state.globalAlpha, tf: this.state.transform,
-      fs: this.state.fontSize, fw: this.state.fontWeight,
-    })
+    const op = this.head(CanvasOp.fillText, x, y, 0, 0, this.state.fillStyle)
+    op.push(this.intern(text), this.state.fontSize, this.state.fontWeight)
+    this.ops.push(op)
   }
 
   /** Draws an image already loaded by the host (via Image or image.load). */
   drawImage(src: string, x: number, y: number, w: number, h: number): void {
     if (!src || w <= 0 || h <= 0) return
-    this.ops.push({ op: 'drawImage', src, x, y, w, h, alpha: this.state.globalAlpha, tf: this.state.transform })
+    const op = this.head(CanvasOp.drawImage, x, y, w, h, '')
+    op.push(this.intern(src))
+    this.ops.push(op)
   }
 
   /** Drops all recorded commands and resets the drawing state. */
   reset(): void {
     this.ops = []
+    this.strings = []
     this.beginPath()
     this.state = initialState()
     this.stack = []
   }
 
-  /** The recorded commands as JSON, for comparing frames. */
+  /** The recorded commands as compact JSON: numbers only, strings in a table. */
   serialize(): string {
-    return JSON.stringify(this.ops)
+    return JSON.stringify({ s: this.strings, o: this.ops })
+  }
+
+  /** True when nothing has been recorded since the last reset. */
+  get empty(): boolean {
+    return this.ops.length === 0
   }
 }
 
@@ -260,20 +302,29 @@ export const Canvas = defineComponent({
   setup(props, { expose }) {
     const context = new CanvasContext2D()
     const payload = ref('')
-    let lastFrame = ''
+    let lastBody = ''
+    let lastSize = ''
     let version = 0
 
+    // serialize() is the costly part of a frame, so it runs only when the
+    // recorded commands differ from the ones already published: a canvas
+    // whose drawing settles stops costing anything per frame.
     const redraw = (): void => {
-      const ops = context.serialize()
-      const frame = `${props.width}x${props.height}:${ops}`
-      if (frame === lastFrame) return
-      lastFrame = frame
-      if (ops === '[]') {
-        payload.value = ''
+      if (context.empty) {
+        if (lastBody !== '') {
+          lastBody = ''
+          lastSize = ''
+          payload.value = ''
+        }
         return
       }
+      const size = `${props.width}x${props.height}`
+      const body = context.serialize()
+      if (body === lastBody && size === lastSize) return
+      lastBody = body
+      lastSize = size
       version += 1
-      payload.value = `{"w":${props.width},"h":${props.height},"v":${version},"ops":${ops}}`
+      payload.value = `{"w":${props.width},"h":${props.height},"v":${version},` + body.slice(1)
     }
 
     // watchEffect tracks reactive reads inside the draw callback too, so
@@ -292,3 +343,10 @@ export const Canvas = defineComponent({
     })
   },
 })
+function lineCapCode(cap: CanvasLineCap): number {
+  return cap === 'round' ? 1 : cap === 'square' ? 2 : 0
+}
+
+function lineJoinCode(join: CanvasLineJoin): number {
+  return join === 'round' ? 1 : join === 'bevel' ? 2 : 0
+}

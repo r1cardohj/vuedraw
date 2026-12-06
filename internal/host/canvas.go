@@ -1,13 +1,11 @@
 package host
 
 import (
-	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 	"math"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,37 +14,31 @@ import (
 	"golang.org/x/image/math/fixed"
 )
 
-type canvasPayload struct {
-	W   int        `json:"w"`
-	H   int        `json:"h"`
-	V   int        `json:"v"`
-	Ops []canvasOp `json:"ops"`
-}
-
+// canvasOp is one expanded drawing op, what the CPU rasterizer reads.
 type canvasOp struct {
-	Op    string      `json:"op"`
-	X     float64     `json:"x"`
-	Y     float64     `json:"y"`
-	W     float64     `json:"w"`
-	H     float64     `json:"h"`
-	Color string      `json:"color"`
-	Alpha float64     `json:"alpha"`
-	TF    [6]float64  `json:"tf"`
-	Path  []canvasSeg `json:"path"`
-	Rule  string      `json:"rule"`
-	LW    float64     `json:"lw"`
-	Cap   string      `json:"cap"`
-	Join  string      `json:"join"`
-	ML    float64     `json:"ml"`
-	Text  string      `json:"text"`
-	FS    float64     `json:"fs"`
-	FW    any         `json:"fw"`
-	Src   string      `json:"src"`
+	Op    string
+	X     float64
+	Y     float64
+	W     float64
+	H     float64
+	Color string
+	Alpha float64
+	TF    [6]float64
+	Path  []canvasSeg
+	Rule  string
+	LW    float64
+	Cap   string
+	Join  string
+	ML    float64
+	Text  string
+	FS    float64
+	FW    any
+	Src   string
 }
 
 type canvasSeg struct {
-	T string    `json:"t"`
-	P []float64 `json:"p"`
+	T string
+	P []float64
 }
 
 type canvasPoint struct{ x, y float64 }
@@ -626,8 +618,12 @@ func canvasColor(value string) color.NRGBA {
 // rasterizeCanvas paints a recorded command list into a transparent bitmap
 // at the display scale.
 func (r *renderer) rasterizeCanvas(payload *canvasPayload, scale float64) *image.RGBA {
-	width := max(1, int(math.Ceil(float64(payload.W)*scale)))
-	height := max(1, int(math.Ceil(float64(payload.H)*scale)))
+	return r.rasterizeCanvasOps(payload.W, payload.H, payload.ops(), scale)
+}
+
+func (r *renderer) rasterizeCanvasOps(widthPx, heightPx int, payloadOps []canvasOp, scale float64) *image.RGBA {
+	width := max(1, int(math.Ceil(float64(widthPx)*scale)))
+	height := max(1, int(math.Ceil(float64(heightPx)*scale)))
 	target := image.NewRGBA(image.Rect(0, 0, width, height))
 	r.scratch.grow(width)
 	if len(r.canvasMask) < width*height {
@@ -636,7 +632,7 @@ func (r *renderer) rasterizeCanvas(payload *canvasPayload, scale float64) *image
 	mask := r.canvasMask[:width*height]
 	clear(mask)
 	strokeDirty := image.Rectangle{}
-	for _, op := range payload.Ops {
+	for _, op := range payloadOps {
 		t := newCanvasTransform(op.TF, scale)
 		switch op.Op {
 		case "fillRect":
@@ -754,6 +750,7 @@ func (r *renderer) canvasImage(target *image.RGBA, op canvasOp, t canvasTransfor
 
 // prepareCanvases rasterizes canvas commands into the image cache and
 // rewrites them as image commands, evicting each node's previous version.
+// Payloads the GPU draws stay as they are.
 func (r *renderer) prepareCanvases(commands []renderCommand) {
 	seen := make(map[int]bool)
 	for index := range commands {
@@ -762,15 +759,15 @@ func (r *renderer) prepareCanvases(commands []renderCommand) {
 			continue
 		}
 		seen[command.Owner] = true
-		var payload canvasPayload
-		if json.Unmarshal([]byte(command.Canvas), &payload) != nil || payload.W <= 0 || payload.H <= 0 {
+		payload := r.canvasPayload(command.Owner, command.Canvas)
+		if payload == nil {
 			command.Kind = ""
 			continue
 		}
-		if r.canvasGPU && os.Getenv("VUEDRAW_NOGPU") == "" && canvasGPUEligible(&payload) {
+		if r.canvasGPU && payload.gpuEligible() {
 			continue
 		}
-		src := r.renderCanvas(command.Owner, command.Canvas)
+		src := r.rasterizeCanvasCommand(command.Owner, payload)
 		if src == "" {
 			command.Kind = ""
 			continue
@@ -787,25 +784,39 @@ func (r *renderer) prepareCanvases(commands []renderCommand) {
 	}
 }
 
-func (r *renderer) renderCanvas(owner int, source string) string {
-	var payload canvasPayload
-	if source == "" || json.Unmarshal([]byte(source), &payload) != nil || payload.W <= 0 || payload.H <= 0 {
-		return ""
+// canvasPayload decodes a canvas command's payload, reusing the previous
+// decode while the recording is unchanged: a still canvas then costs a
+// string compare instead of a parse every frame.
+func (r *renderer) canvasPayload(owner int, source string) *canvasPayload {
+	if cached, ok := r.canvasParsed[owner]; ok && r.canvasSource[owner] == source {
+		return cached
 	}
+	payload, err := parseCanvasPayload(source)
+	if err != nil {
+		delete(r.canvasParsed, owner)
+		delete(r.canvasSource, owner)
+		return nil
+	}
+	r.canvasParsed[owner] = payload
+	r.canvasSource[owner] = source
+	return payload
+}
+
+func (r *renderer) rasterizeCanvasCommand(owner int, payload *canvasPayload) string {
 	key := fmt.Sprintf("canvas:%d", owner)
 	if r.canvasKeys[owner] == payload.V {
 		if _, ok := cachedImage(key); ok {
 			return key
 		}
 	}
-	img := r.rasterizeCanvas(&payload, r.scale)
+	img := r.rasterizeCanvas(payload, r.scale)
 	bounds := img.Bounds()
 	dirty := bounds
 	images.Lock()
 	previous := images.m[key]
 	resized := previous != nil && previous.Bounds() != bounds
-	if previous != nil && !resized && len(payload.Ops) > 0 {
-		if region := canvasOpsBounds(&payload, r.scale).Intersect(bounds); !region.Empty() {
+	if previous != nil && !resized && len(payload.O) > 0 {
+		if region := canvasOpsBounds(payload, r.scale).Intersect(bounds); !region.Empty() {
 			dirty = region
 		}
 	}
@@ -842,6 +853,11 @@ func (r *renderer) resetCanvases() {
 // canvasOpsBounds is the device-pixel region the payload's ops can touch,
 // used to refresh only the changed part of a canvas texture.
 func canvasOpsBounds(payload *canvasPayload, scale float64) image.Rectangle {
+	ops := payload.ops()
+	return canvasOpBounds(ops, scale)
+}
+
+func canvasOpBounds(ops []canvasOp, scale float64) image.Rectangle {
 	dirty := image.Rectangle{}
 	add := func(x0, y0, x1, y1 float64) {
 		rect := image.Rect(int(math.Floor(x0)), int(math.Floor(y0)), int(math.Ceil(x1))+1, int(math.Ceil(y1))+1)
@@ -851,7 +867,7 @@ func canvasOpsBounds(payload *canvasPayload, scale float64) image.Rectangle {
 			dirty = dirty.Union(rect)
 		}
 	}
-	for _, op := range payload.Ops {
+	for _, op := range ops {
 		t := newCanvasTransform(op.TF, scale)
 		switch op.Op {
 		case "fillRect", "clearRect", "strokeRect", "drawImage":

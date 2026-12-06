@@ -103,6 +103,8 @@ type renderer struct {
 	evictImage      func(string)
 	refreshImage    func(string, image.Rectangle)
 	canvasKeys      map[int]int
+	canvasParsed    map[int]*canvasPayload
+	canvasSource    map[int]string
 	canvasGPU       bool
 	scratch         canvasScratch
 	canvasMask      []byte
@@ -134,6 +136,8 @@ func newRenderer() (*renderer, error) {
 		measurements:  make(map[measurementKey]size),
 		scale:         1,
 		canvasKeys:    make(map[int]int),
+		canvasParsed:  make(map[int]*canvasPayload),
+		canvasSource:  make(map[int]string),
 	}
 	r.initNativeText()
 	return r, nil
@@ -235,7 +239,12 @@ func (r *renderer) rasterize() frameBuffer {
 		case "image":
 			drawImage(target, command)
 		case "canvas":
-			if src := r.renderCanvas(command.Owner, command.Canvas); src != "" {
+			payload := r.canvasPayload(command.Owner, command.Canvas)
+			src := ""
+			if payload != nil {
+				src = r.rasterizeCanvasCommand(command.Owner, payload)
+			}
+			if src != "" {
 				image := command
 				image.Kind = "image"
 				image.Src = src

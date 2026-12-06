@@ -24,7 +24,32 @@ interface Payload {
   w: number
   h: number
   v: number
-  ops: Record<string, unknown>[]
+  s: string[]
+  o: number[][]
+}
+
+/** Pulls the paths a flat fill or stroke op carries. */
+function pathOf(op: number[]): { t: string; p: number[] }[] {
+  let i = 13
+  if (op[0] === 4) i += 1
+  else if (op[0] === 5) i += 4
+  const count = op[i] ?? 0
+  i += 1
+  const names = ['M', 'L', 'C', 'Q', 'A', 'Z']
+  const out: { t: string; p: number[] }[] = []
+  for (let n = 0; n < count; n++) {
+    const code = op[i]!
+    const size = op[i + 1] ?? 0
+    i += 2
+    out.push({ t: names[code]!, p: op.slice(i, i + size) })
+    i += size
+  }
+  return out
+}
+
+function colorOf(payload: Payload, op: number[]): string {
+  const index = op[5]!
+  return index < 0 ? '' : payload.s[index]!
 }
 
 function payloadOf(frame: NativeFrameInput | undefined): Payload {
@@ -40,10 +65,13 @@ describe('CanvasContext2D', () => {
     ctx.globalAlpha = 0.5
     ctx.translate(10, 20)
     ctx.fillRect(1, 2, 3, 4)
-    const ops = JSON.parse(ctx.serialize()) as Record<string, unknown>[]
-    expect(ops).toHaveLength(1)
-    expect(ops[0]).toMatchObject({ op: 'fillRect', x: 1, y: 2, w: 3, h: 4, color: '#ff0000', alpha: 0.5 })
-    expect(ops[0]!.tf).toEqual([1, 0, 0, 1, 10, 20])
+    const payload = JSON.parse(ctx.serialize()) as { s: string[]; o: number[][] }
+    expect(payload.o).toHaveLength(1)
+    const op = payload.o[0]!
+    expect(op.slice(0, 5)).toEqual([1, 1, 2, 3, 4])
+    expect(payload.s[op[5]!]).toBe('#ff0000')
+    expect(op[6]).toBe(0.5)
+    expect(op.slice(7, 13)).toEqual([1, 0, 0, 1, 10, 20])
   })
 
   it('composes transforms in call order', () => {
@@ -51,9 +79,9 @@ describe('CanvasContext2D', () => {
     ctx.translate(10, 0)
     ctx.scale(2, 2)
     ctx.fillRect(1, 1, 1, 1)
-    const ops = JSON.parse(ctx.serialize()) as Record<string, unknown>[]
+    const payload = JSON.parse(ctx.serialize()) as { o: number[][] }
     // scale applies first, then translate: x' = 2x + 10
-    expect(ops[0]!.tf).toEqual([2, 0, 0, 2, 10, 0])
+    expect(payload.o[0]!.slice(7, 13)).toEqual([2, 0, 0, 2, 10, 0])
   })
 
   it('save and restore isolate state', () => {
@@ -64,20 +92,19 @@ describe('CanvasContext2D', () => {
     ctx.translate(5, 5)
     ctx.restore()
     ctx.fillRect(0, 0, 1, 1)
-    const ops = JSON.parse(ctx.serialize()) as Record<string, unknown>[]
-    expect(ops[0]!.color).toBe('#111111')
-    expect(ops[0]!.tf).toEqual([1, 0, 0, 1, 0, 0])
+    const payload = JSON.parse(ctx.serialize()) as { s: string[]; o: number[][] }
+    expect(colorOf(payload as Payload, payload.o[0]!)).toBe('#111111')
+    expect(payload.o[0]!.slice(7, 13)).toEqual([1, 0, 0, 1, 0, 0])
   })
 
   it('connects an arc to the current point', () => {
     const ctx = new CanvasContext2D()
     ctx.moveTo(0, 0)
     ctx.arc(10, 0, 5, Math.PI, 0)
-    const ops = JSON.parse(ctx.serialize()) as Record<string, unknown>[]
-    expect(ops).toHaveLength(0)
+    expect((JSON.parse(ctx.serialize()) as { o: number[][] }).o).toHaveLength(0)
     ctx.fill()
-    const filled = JSON.parse(ctx.serialize()) as Record<string, unknown>[]
-    const path = filled[0]!.path as { t: string; p: number[] }[]
+    const payload = JSON.parse(ctx.serialize()) as { o: number[][] }
+    const path = pathOf(payload.o[0]!)
     expect(path[0]).toEqual({ t: 'M', p: [0, 0] })
     expect(path[1]!.t).toBe('L')
     expect(path[1]!.p[0]).toBeCloseTo(5)
@@ -90,7 +117,8 @@ describe('CanvasContext2D', () => {
     ctx.fillStyle = '#ff0000'
     ctx.fillRect(0, 0, 1, 1)
     ctx.reset()
-    expect(ctx.serialize()).toBe('[]')
+    expect(ctx.serialize()).toBe('{"s":[],"o":[]}')
+    expect(ctx.empty).toBe(true)
     expect(ctx.fillStyle).toBe('#000000')
   })
 })
@@ -116,7 +144,7 @@ describe('Canvas', () => {
     expect(payload.w).toBe(100)
     expect(payload.h).toBe(50)
     expect(payload.v).toBe(1)
-    expect(payload.ops).toHaveLength(1)
+    expect(payload.o).toHaveLength(1)
     const node = findNativeType(host.frames.at(-1), 'canvas')!
     expect(node.style.width).toBe(100)
     expect(node.style.height).toBe(50)
@@ -149,7 +177,7 @@ describe('Canvas', () => {
     await flushRender()
     const changed = payloadOf(host.frames.at(-1))
     expect(changed.v).toBe(2)
-    expect(changed.ops[0]!.color).toBe('#0000ff')
+    expect(colorOf(changed, changed.o[0]!)).toBe('#0000ff')
 
     tick.value += 1
     await flushRender()
@@ -175,7 +203,7 @@ describe('Canvas', () => {
     await flushRender()
     const payload = payloadOf(host.frames.at(-1))
     expect(payload.v).toBe(1)
-    expect(payload.ops[0]!.color).toBe('#123456')
+    expect(colorOf(payload, payload.o[0]!)).toBe('#123456')
 
     exposed.redraw()
     await flushRender()
