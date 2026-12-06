@@ -840,6 +840,34 @@ func (gpu *gpuContext) evictImage(src string) {
 	}
 }
 
+func (gpu *gpuContext) refreshImage(src string, region image.Rectangle) {
+	tex, ok := gpu.imageTextures[src]
+	if !ok {
+		return
+	}
+	img, ok := cachedImage(src)
+	if !ok {
+		return
+	}
+	rect := region.Intersect(img.Bounds())
+	if rect.Empty() {
+		return
+	}
+	w, h := rect.Dx(), rect.Dy()
+	pix := make([]byte, w*h*4)
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			r, g, b, a := img.At(rect.Min.X+x, rect.Min.Y+y).RGBA()
+			i := (y*w + x) * 4
+			pix[i], pix[i+1], pix[i+2], pix[i+3] = byte(b>>8), byte(g>>8), byte(r>>8), byte(a>>8)
+		}
+	}
+	glBindTexture(glTexture2D, tex)
+	unpackPixels(w*4, 4)
+	glTexSubImage2D(glTexture2D, 0, int32(rect.Min.X), int32(rect.Min.Y), int32(w), int32(h), glBGRA, glUnsignedByte, uintptr(unsafe.Pointer(&pix[0])))
+	unpackReset()
+}
+
 func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange, command renderCommand) ([]gpuVertex, []drawRange) {
 	r := gpu.renderer
 	params := text.Params{Text: command.Text, Style: textStyle(command.FontSize, command.FontWeight, command.LineHeight), KeepSpaces: true}

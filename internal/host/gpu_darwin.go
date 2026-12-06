@@ -624,6 +624,38 @@ func (gpu *gpuContext) evictImage(src string) {
 	delete(gpu.imageTextures, src)
 }
 
+func (gpu *gpuContext) refreshImage(src string, region image.Rectangle) {
+	id, ok := gpu.imageTextures[src]
+	if !ok {
+		return
+	}
+	img, ok := cachedImage(src)
+	if !ok {
+		return
+	}
+	rect := region.Intersect(img.Bounds())
+	if rect.Empty() {
+		return
+	}
+	w, h := rect.Dx(), rect.Dy()
+	pix := make([]byte, w*h*4)
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			r, g, b, a := img.At(rect.Min.X+x, rect.Min.Y+y).RGBA()
+			i := (y*w + x) * 4
+			pix[i], pix[i+1], pix[i+2], pix[i+3] = byte(r>>8), byte(g>>8), byte(b>>8), byte(a>>8)
+		}
+	}
+	gpu.textures[id].Send(
+		selector("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"),
+		mtlRegion{
+			Origin: mtlOrigin{X: uint(rect.Min.X), Y: uint(rect.Min.Y)},
+			Size:   mtlSize{Width: uint(w), Height: uint(h), Depth: 1},
+		},
+		uint(0), unsafe.Pointer(&pix[0]), uint(w*4),
+	)
+}
+
 func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi text.GlyphImage, subX int, shade text.Shade) *glyphEntry {
 	key := nativeGlyphKey(command, g, gpu.scale, subX, shade)
 	if entry, ok := gpu.glyphs.entries[key]; ok && !(entry.empty && gi.OK) {

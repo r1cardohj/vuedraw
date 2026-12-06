@@ -101,7 +101,8 @@ type renderer struct {
 	repaint         func()
 	scale           float64
 	evictImage      func(string)
-	canvasKeys      map[int]string
+	refreshImage    func(string, image.Rectangle)
+	canvasKeys      map[int]int
 }
 
 type measurementKey struct {
@@ -129,7 +130,7 @@ func newRenderer() (*renderer, error) {
 		fallbackFaces: make(map[*opentype.Font]map[int]font.Face),
 		measurements:  make(map[measurementKey]size),
 		scale:         1,
-		canvasKeys:    make(map[int]string),
+		canvasKeys:    make(map[int]int),
 	}
 	r.initNativeText()
 	return r, nil

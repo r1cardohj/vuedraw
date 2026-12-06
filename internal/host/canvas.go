@@ -659,9 +659,9 @@ func (r *renderer) prepareCanvases(commands []renderCommand) {
 		command.Src = src
 		command.Canvas = ""
 	}
-	for owner, key := range r.canvasKeys {
+	for owner := range r.canvasKeys {
 		if !seen[owner] {
-			r.dropCanvas(key)
+			r.dropCanvas(fmt.Sprintf("canvas:%d", owner))
 			delete(r.canvasKeys, owner)
 		}
 	}
@@ -672,21 +672,32 @@ func (r *renderer) renderCanvas(owner int, source string) string {
 	if source == "" || json.Unmarshal([]byte(source), &payload) != nil || payload.W <= 0 || payload.H <= 0 {
 		return ""
 	}
-	key := fmt.Sprintf("canvas:%d:%d", owner, payload.V)
-	if _, ok := cachedImage(key); ok {
-		return key
-	}
-	img := r.rasterizeCanvas(&payload, r.scale)
-	images.Lock()
-	images.m[key] = img
-	if old := r.canvasKeys[owner]; old != "" && old != key {
-		delete(images.m, old)
-		if r.evictImage != nil {
-			r.evictImage(old)
+	key := fmt.Sprintf("canvas:%d", owner)
+	if r.canvasKeys[owner] == payload.V {
+		if _, ok := cachedImage(key); ok {
+			return key
 		}
 	}
-	r.canvasKeys[owner] = key
+	img := r.rasterizeCanvas(&payload, r.scale)
+	bounds := img.Bounds()
+	dirty := bounds
+	images.Lock()
+	previous := images.m[key]
+	resized := previous != nil && previous.Bounds() != bounds
+	if previous != nil && !resized && len(payload.Ops) > 0 {
+		if region := canvasOpsBounds(&payload, r.scale).Intersect(bounds); !region.Empty() {
+			dirty = region
+		}
+	}
+	images.m[key] = img
+	r.canvasKeys[owner] = payload.V
 	images.Unlock()
+	if resized && r.evictImage != nil {
+		r.evictImage(key)
+	}
+	if previous != nil && !resized && r.refreshImage != nil {
+		r.refreshImage(key, dirty)
+	}
 	return key
 }
 
@@ -702,8 +713,56 @@ func (r *renderer) dropCanvas(key string) {
 // resetCanvases drops every cached canvas bitmap so the next frame
 // rasterizes them again at the current display scale.
 func (r *renderer) resetCanvases() {
-	for _, key := range r.canvasKeys {
-		r.dropCanvas(key)
+	for owner := range r.canvasKeys {
+		r.dropCanvas(fmt.Sprintf("canvas:%d", owner))
 	}
 	clear(r.canvasKeys)
+}
+
+// canvasOpsBounds is the device-pixel region the payload's ops can touch,
+// used to refresh only the changed part of a canvas texture.
+func canvasOpsBounds(payload *canvasPayload, scale float64) image.Rectangle {
+	dirty := image.Rectangle{}
+	add := func(x0, y0, x1, y1 float64) {
+		rect := image.Rect(int(math.Floor(x0)), int(math.Floor(y0)), int(math.Ceil(x1))+1, int(math.Ceil(y1))+1)
+		if dirty.Empty() {
+			dirty = rect
+		} else {
+			dirty = dirty.Union(rect)
+		}
+	}
+	for _, op := range payload.Ops {
+		t := newCanvasTransform(op.TF, scale)
+		switch op.Op {
+		case "fillRect", "clearRect", "strokeRect", "drawImage":
+			pad := op.LW * t.scale()
+			minX, minY := math.Inf(1), math.Inf(1)
+			maxX, maxY := math.Inf(-1), math.Inf(-1)
+			for _, corner := range [4][2]float64{{op.X, op.Y}, {op.X + op.W, op.Y}, {op.X + op.W, op.Y + op.H}, {op.X, op.Y + op.H}} {
+				p := t.apply(corner[0], corner[1])
+				minX, minY = math.Min(minX, p.x), math.Min(minY, p.y)
+				maxX, maxY = math.Max(maxX, p.x), math.Max(maxY, p.y)
+			}
+			add(minX-pad, minY-pad, maxX+pad, maxY+pad)
+		case "fill", "stroke":
+			pad := op.LW*t.scale()*5 + 1
+			for _, seg := range op.Path {
+				if seg.T == "A" && len(seg.P) >= 3 {
+					c := t.apply(seg.P[0], seg.P[1])
+					radius := seg.P[2] * t.scale()
+					add(c.x-radius-pad, c.y-radius-pad, c.x+radius+pad, c.y+radius+pad)
+					continue
+				}
+				for i := 0; i+1 < len(seg.P); i += 2 {
+					p := t.apply(seg.P[i], seg.P[i+1])
+					add(p.x-pad, p.y-pad, p.x+pad, p.y+pad)
+				}
+			}
+		case "fillText":
+			p := t.apply(op.X, op.Y)
+			size := op.FS * t.scale()
+			add(p.x-1, p.y-size*1.3, p.x+size*float64(len([]rune(op.Text)))+2, p.y+size*0.4)
+		}
+	}
+	return dirty
 }

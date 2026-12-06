@@ -416,6 +416,7 @@ func (host *nativeWindow) present() {
 		}
 		host.gpu = gpu
 		host.app.renderer.evictImage = gpu.evictImage
+		host.app.renderer.refreshImage = gpu.refreshImage
 		host.app.renderer.scale = host.scale
 	}
 	frame := host.app.renderer.frame

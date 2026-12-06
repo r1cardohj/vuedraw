@@ -2,6 +2,7 @@ package host
 
 import (
 	"encoding/json"
+	"image"
 	"image/color"
 	"testing"
 )
@@ -155,7 +156,9 @@ func TestCanvasColor(t *testing.T) {
 func TestPrepareCanvases(t *testing.T) {
 	r := canvasTestRenderer(t)
 	evicted := []string{}
+	refreshed := []string{}
 	r.evictImage = func(src string) { evicted = append(evicted, src) }
+	r.refreshImage = func(src string, _ image.Rectangle) { refreshed = append(refreshed, src) }
 	payload := func(version int) string {
 		encoded, _ := json.Marshal(canvasPayload{W: 4, H: 4, V: version, Ops: []canvasOp{
 			{Op: "fillRect", X: 0, Y: 0, W: 4, H: 4, Color: "#ff0000", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}},
@@ -164,37 +167,60 @@ func TestPrepareCanvases(t *testing.T) {
 	}
 	commands := []renderCommand{{Kind: "canvas", Owner: 7, Canvas: payload(1)}}
 	r.prepareCanvases(commands)
-	if commands[0].Kind != "image" || commands[0].Src != "canvas:7:1" {
+	if commands[0].Kind != "image" || commands[0].Src != "canvas:7" {
 		t.Fatalf("command = %+v", commands[0])
 	}
-	if _, ok := cachedImage("canvas:7:1"); !ok {
+	if _, ok := cachedImage("canvas:7"); !ok {
 		t.Fatal("canvas bitmap not cached")
 	}
 
 	commands = []renderCommand{{Kind: "canvas", Owner: 7, Canvas: payload(1)}}
 	r.prepareCanvases(commands)
-	if len(evicted) != 0 {
-		t.Fatalf("same version evicted %v", evicted)
+	if len(evicted) != 0 || len(refreshed) != 0 {
+		t.Fatalf("same version evicted %v refreshed %v", evicted, refreshed)
 	}
 
 	commands[0] = renderCommand{Kind: "canvas", Owner: 7, Canvas: payload(2)}
 	r.prepareCanvases(commands)
-	if commands[0].Src != "canvas:7:2" {
+	if commands[0].Src != "canvas:7" {
 		t.Fatalf("command = %+v", commands[0])
 	}
-	if _, ok := cachedImage("canvas:7:1"); ok {
-		t.Error("old version still cached")
+	if len(refreshed) != 1 || refreshed[0] != "canvas:7" {
+		t.Errorf("refreshed = %v", refreshed)
 	}
-	if len(evicted) != 1 || evicted[0] != "canvas:7:1" {
+	if len(evicted) != 0 {
 		t.Errorf("evicted = %v", evicted)
 	}
 
 	r.prepareCanvases(nil)
-	if _, ok := cachedImage("canvas:7:2"); ok {
+	if _, ok := cachedImage("canvas:7"); ok {
 		t.Error("removed node's canvas still cached")
 	}
 	if len(r.canvasKeys) != 0 {
 		t.Errorf("canvasKeys = %v", r.canvasKeys)
+	}
+	if len(evicted) != 1 || evicted[0] != "canvas:7" {
+		t.Errorf("evicted = %v", evicted)
+	}
+}
+
+func TestCanvasOpsBounds(t *testing.T) {
+	payload := &canvasPayload{W: 100, H: 100, Ops: []canvasOp{
+		{Op: "fillRect", X: 10, Y: 20, W: 5, H: 5, TF: [6]float64{1, 0, 0, 1, 0, 0}},
+		{Op: "stroke", LW: 2, TF: [6]float64{1, 0, 0, 1, 0, 0}, Path: []canvasSeg{
+			{T: "M", P: []float64{50, 50}},
+			{T: "L", P: []float64{60, 50}},
+		}},
+	}}
+	bounds := canvasOpsBounds(payload, 2)
+	if !image.Rect(20, 40, 31, 51).In(bounds) {
+		t.Errorf("bounds %v miss the fillRect at 2x", bounds)
+	}
+	if !image.Rect(100, 100, 121, 101).In(bounds) {
+		t.Errorf("bounds %v miss the stroke at 2x", bounds)
+	}
+	if bounds.Min.X != 20 || bounds.Max.X > 142 {
+		t.Errorf("bounds %v wider than the ops", bounds)
 	}
 }
 

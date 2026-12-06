@@ -36,7 +36,10 @@
       >
         <Canvas :width="boardW" :height="boardH" :draw="paintBackground" />
         <View class="overlay">
-          <Canvas :width="boardW" :height="boardH" :draw="paintStrokes" />
+          <Canvas :width="boardW" :height="boardH" :draw="paintCommitted" />
+        </View>
+        <View class="overlay">
+          <Canvas :width="boardW" :height="boardH" :draw="paintActive" />
         </View>
       </View>
     </ContextMenu>
@@ -189,9 +192,19 @@ function drawStroke(ctx: CanvasContext2D, stroke: Stroke): void {
   }
   ctx.beginPath()
   ctx.moveTo(first.x, first.y)
-  for (let i = 1; i < stroke.points.length; i++) {
-    const p = stroke.points[i]!
+  if (stroke.points.length === 2) {
+    const p = stroke.points[1]!
     ctx.lineTo(p.x, p.y)
+  } else {
+    // Quadratic curves through segment midpoints hide the faceting of
+    // coalesced pointer samples.
+    for (let i = 1; i < stroke.points.length - 1; i++) {
+      const p = stroke.points[i]!
+      const next = stroke.points[i + 1]!
+      ctx.quadraticCurveTo(p.x, p.y, (p.x + next.x) / 2, (p.y + next.y) / 2)
+    }
+    const last = stroke.points[stroke.points.length - 1]!
+    ctx.lineTo(last.x, last.y)
   }
   ctx.stroke()
 }
@@ -215,9 +228,12 @@ function paintBackground(ctx: CanvasContext2D): void {
   }
 }
 
-function paintStrokes(ctx: CanvasContext2D): void {
-  void revision.value
+function paintCommitted(ctx: CanvasContext2D): void {
   for (const stroke of strokes.value) drawStroke(ctx, stroke)
+}
+
+function paintActive(ctx: CanvasContext2D): void {
+  void revision.value
   if (active.value) drawStroke(ctx, active.value)
 }
 </script>

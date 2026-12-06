@@ -940,6 +940,7 @@ func (host *nativeWindow) present(_ uintptr) {
 		}
 		host.gpu = gpu
 		host.app.renderer.evictImage = gpu.evictImage
+		host.app.renderer.refreshImage = gpu.refreshImage
 	}
 	if host.composition != "" && host.app.renderer.frame.Caret != nil {
 		if err := host.gpu.render(withComposition(host.app.renderer, host.composition, host.app.renderer.frame)); err != nil {
