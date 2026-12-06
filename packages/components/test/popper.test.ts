@@ -82,6 +82,22 @@ describe('computePosition', () => {
   })
 })
 
+describe('useAnchor', () => {
+  it('does not publish rect changes while inactive', async () => {
+    const active = ref(false)
+    const anchor = useAnchor(() => active.value)
+    anchor.update({ x: 10, y: 50, width: 80, height: 28, scrollTop: 0, maxScrollY: 0 })
+    await nextTick()
+    expect(anchor.rect.value).toBeNull()
+    anchor.update({ x: 10, y: 300, width: 80, height: 28, scrollTop: 0, maxScrollY: 0 })
+    await nextTick()
+    expect(anchor.rect.value).toBeNull()
+    active.value = true
+    await nextTick()
+    expect(anchor.rect.value).toEqual({ x: 10, y: 300, width: 80, height: 28 })
+  })
+})
+
 describe('Popper', () => {
   function mountPopper() {
     const host = new TestHost()

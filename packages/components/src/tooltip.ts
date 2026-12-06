@@ -1,7 +1,7 @@
 import { defineComponent, h, onScopeDispose, ref, watch, type PropType, type VNode } from '@vue/runtime-core'
 import { onKeydown, usePointer, usePresence } from '@vuedraw/core'
 import { glass } from './glass'
-import { containsRect, registerOverlay, unregisterOverlay, useAnchor, type OverlayEntry, type Placement } from './popper'
+import { registerOverlay, unregisterOverlay, useAnchor, type OverlayEntry, type Placement } from './popper'
 
 const defaultDelay = 600
 const gracePeriod = 400
@@ -19,8 +19,8 @@ export const Tooltip = defineComponent({
     disabled: { type: Boolean, default: false },
   },
   setup(props, { slots }) {
-    const anchor = useAnchor()
     const visible = ref(false)
+    const anchor = useAnchor(() => visible.value)
     const { present, stage, settle } = usePresence(visible)
     const pointer = usePointer()
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -51,13 +51,13 @@ export const Tooltip = defineComponent({
     }
 
     const evaluate = (): void => {
-      const rect = anchor.rect.value
+      const id = anchor.anchorId.value
       const event = pointer.value
-      if (!rect || props.disabled) {
+      if (!id || props.disabled) {
         hide()
         return
       }
-      const inside = containsRect(rect, event.x, event.y)
+      const inside = event.path.includes(id)
       if (event.type === 'pointerdown' && inside) {
         suppressed = true
         hide()
@@ -73,7 +73,7 @@ export const Tooltip = defineComponent({
       else timer = setTimeout(() => { timer = null; show() }, Math.max(0, props.delay))
     }
 
-    watch([pointer, anchor.rect], evaluate)
+    watch([pointer, anchor.anchorId], evaluate)
 
     const stopKeys = onKeydown((event) => {
       if (event.key !== 'Escape' || !visible.value) return false
@@ -100,6 +100,7 @@ export const Tooltip = defineComponent({
       if (present.value && anchor.rect.value) {
         const fields = {
           anchor: anchor.rect.value,
+          anchorId: anchor.anchorId.value,
           options: { placement: props.placement, offset: 6 },
           content: () => h('text', { style: { fontSize: 11, color: glass.label } }, props.text),
           panelStyle: {

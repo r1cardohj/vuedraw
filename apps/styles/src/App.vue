@@ -309,7 +309,7 @@
         <View class="popper-trigger" @layout="moreLayout" @click="moreOpen = !moreOpen">
           <Text class="popper-trigger-label">更多 ▾</Text>
         </View>
-        <Popper v-model:open="moreOpen" :anchor="moreRect" placement="bottom-start" :panel-style="popperPanelStyle">
+        <Popper v-model:open="moreOpen" :anchor="moreRect" :anchor-id="moreAnchorId" placement="bottom-start" :panel-style="popperPanelStyle">
           <MenuItem label="重命名" @select="pickMore('重命名')" />
           <MenuItem label="复制" @select="pickMore('复制')" />
           <View class="popper-sep" />
@@ -389,8 +389,8 @@ const fruitOptions: SelectOption[] = [
   { label: '榴莲（缺货）', value: 'durian', disabled: true },
 ]
 
-const { rect: moreRect, update: moreLayout } = useAnchor()
 const moreOpen = ref(false)
+const { rect: moreRect, anchorId: moreAnchorId, update: moreLayout } = useAnchor(() => moreOpen.value)
 const morePicked = ref('')
 const popperPanelStyle: Style = {
   alignItems: 'stretch',

@@ -28,8 +28,8 @@ export const Select = defineComponent({
     change: (_value: string | number) => true,
   },
   setup(props, { emit }) {
-    const anchor = useAnchor()
     const open = ref(false)
+    const anchor = useAnchor(() => open.value)
     const activeIndex = ref(-1)
 
     const selectedIndex = (): number => props.options.findIndex((option) => !option.separator && option.value === props.modelValue)
@@ -157,6 +157,7 @@ export const Select = defineComponent({
         h(Popper, {
           open: open.value,
           anchor: rect,
+          anchorId: anchor.anchorId.value,
           placement: selectedIndex() >= 0 ? 'overlay' : 'bottom-start',
           offset: 4,
           overlayOffset: overlayOffset(),

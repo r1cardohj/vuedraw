@@ -1083,6 +1083,7 @@ func (e *Engine) Render(roots []*Node, focusedID int) Frame {
 	})
 	e.prune(seen)
 	e.boxes = boxes
+	e.reattach(boxes)
 	commands := []Command{}
 	for _, box := range boxes {
 		commands = append(commands, e.commands(box, focusedID, nil, false, "", 1)...)
@@ -1101,6 +1102,40 @@ func (e *Engine) Render(roots []*Node, focusedID int) Frame {
 		st.appliedX, st.appliedY = st.offsetX, st.offsetY
 	}
 	return Frame{Viewport: e.viewport, Boxes: boxes, Commands: commands, Caret: caret}
+}
+
+func (e *Engine) reattach(boxes []*Box) {
+	var walk func(*Box)
+	walk = func(box *Box) {
+		if att := box.Node.Attach; att != nil && att.Target != 0 {
+			if target := findBox(boxes, att.Target); target != nil {
+				translateBox(box, target.X+att.OffsetX-box.X, target.Y+att.OffsetY-box.Y)
+			}
+		}
+		for _, child := range box.Children {
+			walk(child)
+		}
+	}
+	for _, box := range boxes {
+		walk(box)
+	}
+}
+
+func translateBox(box *Box, dx, dy float64) {
+	if dx == 0 && dy == 0 {
+		return
+	}
+	box.X += dx
+	box.Y += dy
+	if box.Scrollbar != nil {
+		box.Scrollbar.X += dx
+		box.Scrollbar.Y += dy
+		box.Scrollbar.HitX += dx
+		box.Scrollbar.ThumbY += dy
+	}
+	for _, child := range box.Children {
+		translateBox(child, dx, dy)
+	}
 }
 
 func markSeen(node *Node, seen map[int]bool) {

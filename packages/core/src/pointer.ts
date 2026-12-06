@@ -6,12 +6,14 @@ export interface PointerSnapshot {
   x: number
   y: number
   targetId: number
+  /** Hit element id followed by its ancestors, for hover containment. */
+  path: number[]
 }
 
-const pointer = shallowRef<PointerSnapshot>({ type: 'pointermove', x: -1, y: -1, targetId: 0 })
+const pointer = shallowRef<PointerSnapshot>({ type: 'pointermove', x: -1, y: -1, targetId: 0, path: [] })
 
-export function updatePointer(event: HostPointerEvent): void {
-  pointer.value = { type: event.type, x: event.x, y: event.y, targetId: event.targetId ?? 0 }
+export function updatePointer(event: HostPointerEvent, path: number[]): void {
+  pointer.value = { type: event.type, x: event.x, y: event.y, targetId: event.targetId ?? 0, path }
 }
 
 /**

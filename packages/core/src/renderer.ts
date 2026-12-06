@@ -141,8 +141,12 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   const app = vueApp as VuedrawApp
 
   host.setPointerHandler((event: HostPointerEvent) => {
-    updatePointer(event)
     const target = nativeElements.get(event.targetId ?? 0) ?? null
+    const path: number[] = []
+    for (let node = target; node; node = node.parent) {
+      if (node.id != null) path.push(node.id)
+    }
+    updatePointer(event, path)
     if (event.type === 'pointerdown') {
       captured = target
       focused = findFocusable(captured)

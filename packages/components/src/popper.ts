@@ -135,6 +135,7 @@ export function containsRect(rect: Rect, x: number, y: number): boolean {
 export interface OverlayEntry {
   id: number
   anchor: Rect
+  anchorId: number
   options: PositionOptions
   content: () => VNodeChild
   panelStyle: Style
@@ -165,15 +166,34 @@ export function unregisterOverlay(id: number): void {
 /**
  * Measures an element as a popper anchor. Spread `update` as the element's
  * onLayout handler (`@layout` in templates) and pass `rect` to Popper.
+ *
+ * `active` gates reactive publishing: while it returns false the latest box
+ * is kept but `rect` is left unchanged, so scrolling a closed overlay's
+ * anchor does not re-render the view. While active, pure translation is
+ * ignored too (the native attach pass follows the anchor); only a size
+ * change republishes. Pass the overlay's open state.
  */
-export function useAnchor(): { rect: Ref<Rect | null>; update: (event: LayoutEvent) => void } {
+export function useAnchor(active?: () => boolean): { rect: Ref<Rect | null>; anchorId: Ref<number>; update: (event: LayoutEvent) => void } {
   const rect = ref<Rect | null>(null)
-  const update = (event: LayoutEvent): void => {
+  const anchorId = ref(0)
+  let latest: Rect | null = null
+  const publish = (): void => {
+    const next = latest
+    if (!next) return
     const current = rect.value
-    if (current && current.x === event.x && current.y === event.y && current.width === event.width && current.height === event.height) return
-    rect.value = { x: event.x, y: event.y, width: event.width, height: event.height }
+    if (current && current.x === next.x && current.y === next.y && current.width === next.width && current.height === next.height) return
+    rect.value = next
   }
-  return { rect, update }
+  const update = (event: LayoutEvent): void => {
+    latest = { x: event.x, y: event.y, width: event.width, height: event.height }
+    if (event.id && anchorId.value !== event.id) anchorId.value = event.id
+    if (!active) { publish(); return }
+    if (!active()) return
+    const current = rect.value
+    if (!current || current.width !== latest.width || current.height !== latest.height) publish()
+  }
+  if (active) watch(active, (on) => { if (on) publish() })
+  return { rect, anchorId, update }
 }
 
 export const Popper = defineComponent({
@@ -181,6 +201,7 @@ export const Popper = defineComponent({
   props: {
     open: { type: Boolean, default: false },
     anchor: { type: Object as PropType<Rect | null>, default: null },
+    anchorId: { type: Number, default: 0 },
     placement: { type: String as PropType<Placement>, default: 'bottom-start' },
     offset: { type: Number, default: 6 },
     edgeMargin: { type: Number, default: 4 },
@@ -219,6 +240,7 @@ export const Popper = defineComponent({
       }
       const fields: OverlayEntryFields = {
         anchor: props.anchor,
+        anchorId: props.anchorId,
         options: {
           placement: props.placement,
           offset: props.offset,
@@ -269,6 +291,7 @@ const OverlayPanel = defineComponent({
         }))
       }
       children.push(h('view', {
+        attach: entry.anchorId ? { target: entry.anchorId, offsetX: position.x - entry.anchor.x, offsetY: position.y - entry.anchor.y } : undefined,
         style: {
           position: 'absolute',
           left: position.x,

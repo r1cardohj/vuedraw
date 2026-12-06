@@ -152,7 +152,14 @@ export interface NativeNode {
   rangeItemHeight: number
   rangeOverscan: number
   drag?: DragConfig
+  attach?: AttachConfig
   children: NativeNode[]
+}
+
+export interface AttachConfig {
+  target: number
+  offsetX: number
+  offsetY: number
 }
 
 export interface NativeFrameInput {
@@ -161,6 +168,7 @@ export interface NativeFrameInput {
 }
 
 export interface LayoutEvent {
+  id?: number
   x: number
   y: number
   width: number

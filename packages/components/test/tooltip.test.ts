@@ -72,7 +72,7 @@ describe('Tooltip', () => {
     await flush()
     vi.advanceTimersByTime(600)
     await flush()
-    host.pointer('pointermove', 200, 200, anchor.id)
+    host.pointer('pointermove', 200, 200, 0)
     await flush()
     const tip = tipOf(host)!
     const panel = collect(host.frames.at(-1), (node) => node.style.backgroundColor === '#F5F5F7FA')[0]!
@@ -89,7 +89,7 @@ describe('Tooltip', () => {
     await flush()
     vi.advanceTimersByTime(600)
     await flush()
-    host.pointer('pointermove', 200, 200, anchor.id)
+    host.pointer('pointermove', 200, 200, 0)
     await flush()
     vi.advanceTimersByTime(100)
     host.pointer('pointermove', 30, 110, anchor.id)
@@ -114,7 +114,7 @@ describe('Tooltip', () => {
     host.transitionEnd(panel.id)
     await flush()
     expect(tipOf(host)).toBeUndefined()
-    host.pointer('pointermove', 200, 200, anchor.id)
+    host.pointer('pointermove', 200, 200, 0)
     await flush()
     host.pointer('pointermove', 20, 110, anchor.id)
     await flush()

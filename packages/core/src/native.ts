@@ -48,6 +48,7 @@ export function serializeNativeFrame(
       rangeItemHeight: typeof element.props.rangeItemHeight === 'number' ? element.props.rangeItemHeight : 0,
       rangeOverscan: typeof element.props.rangeOverscan === 'number' ? element.props.rangeOverscan : 0,
       drag: (element.props.drag ?? undefined) as NativeNode['drag'],
+      attach: (element.props.attach ?? undefined) as NativeNode['attach'],
       children: element.children.flatMap((child) => child.kind === 'element' ? [serialize(child)] : []),
     }
   }

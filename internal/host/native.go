@@ -23,6 +23,7 @@ func (m nativeMeasurer) Layout(content string, width float64, fontSize float64, 
 }
 
 type nativeLayoutEvent struct {
+	ID         int     `json:"id"`
 	X          float64 `json:"x"`
 	Y          float64 `json:"y"`
 	Width      float64 `json:"width"`
@@ -62,6 +63,8 @@ func sameNativeLayout(previous, next nativeLayoutSignature) bool {
 	if next.virtual {
 		previous.event.ScrollTop = next.event.ScrollTop
 	}
+	previous.event.X = next.event.X
+	previous.event.Y = next.event.Y
 	return previous == next
 }
 
@@ -146,6 +149,7 @@ func (app *application) emitNativeLayout(boxes []*ui.Box) error {
 		seen[box.Node.ID] = true
 		if box.Node.Layout {
 			signature := nativeLayoutSignatureFor(box)
+			signature.event.ID = box.Node.ID
 			if previous, ok := app.nativeLayouts[box.Node.ID]; !ok || !sameNativeLayout(previous, signature) {
 				encoded, _ := json.Marshal(signature.event)
 				if _, err := app.layout(goja.Undefined(), app.js.ToValue(box.Node.ID), app.js.ToValue(string(encoded))); err != nil {

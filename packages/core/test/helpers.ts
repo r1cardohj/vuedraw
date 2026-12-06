@@ -189,6 +189,6 @@ export class TestHost implements RenderHost {
   }
 
   layout(id: number, event: LayoutEvent): void {
-    this.layoutHandler?.(id, event)
+    this.layoutHandler?.(id, { ...event, id })
   }
 }
