@@ -588,14 +588,7 @@ func (gpu *gpuContext) imageTexture(src string) uint32 {
 	}
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
-	pix := make([]byte, w*h*4)
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			r, g, bl, a := img.At(b.Min.X+x, b.Min.Y+y).RGBA()
-			i := (y*w + x) * 4
-			pix[i], pix[i+1], pix[i+2], pix[i+3] = byte(r>>8), byte(g>>8), byte(bl>>8), byte(a>>8)
-		}
-	}
+	pix := imagePixels(img, b, false)
 	texture := gpu.newTextureFormat(w, h, mtlPixelFormatRGBA8Unorm)
 	if texture == 0 {
 		return 0
@@ -638,14 +631,7 @@ func (gpu *gpuContext) refreshImage(src string, region image.Rectangle) {
 		return
 	}
 	w, h := rect.Dx(), rect.Dy()
-	pix := make([]byte, w*h*4)
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			r, g, b, a := img.At(rect.Min.X+x, rect.Min.Y+y).RGBA()
-			i := (y*w + x) * 4
-			pix[i], pix[i+1], pix[i+2], pix[i+3] = byte(r>>8), byte(g>>8), byte(b>>8), byte(a>>8)
-		}
-	}
+	pix := imagePixels(img, rect, false)
 	gpu.textures[id].Send(
 		selector("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"),
 		mtlRegion{

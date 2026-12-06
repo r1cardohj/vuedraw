@@ -103,6 +103,8 @@ type renderer struct {
 	evictImage      func(string)
 	refreshImage    func(string, image.Rectangle)
 	canvasKeys      map[int]int
+	scratch         canvasScratch
+	canvasMask      []byte
 }
 
 type measurementKey struct {

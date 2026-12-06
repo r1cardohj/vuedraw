@@ -732,6 +732,13 @@ func cocoaKeyDown(self objc.ID, _ objc.SEL, event objc.ID) {
 		host.keyDown(key, ctrl, meta, shift)
 		return
 	}
+	// Printable keys dispatch keydown as the web does, then still produce
+	// text input through interpretKeyEvents.
+	if host.composition == "" {
+		if char := inputString(objc.Send[objc.ID](event, selector("charactersIgnoringModifiers"))); char != "" {
+			host.keyDown(char, ctrl, meta, shift)
+		}
+	}
 	array := objc.ID(objc.GetClass("NSArray")).Send(selector("arrayWithObject:"), event)
 	self.Send(selector("interpretKeyEvents:"), array)
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"image"
 	"image/color"
+	"math"
 	"testing"
 )
 
@@ -240,5 +241,86 @@ func TestCanvasFillText(t *testing.T) {
 	}
 	if ink == 0 {
 		t.Error("fillText painted nothing")
+	}
+}
+
+func BenchmarkRasterizeWave(b *testing.B) {
+	r, err := newRenderer()
+	if err != nil {
+		b.Fatal(err)
+	}
+	var ops []canvasOp
+	ops = append(ops, canvasOp{Op: "fillRect", X: 0, Y: 0, W: 660, H: 300, Color: "#0F172A", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}})
+	grid := canvasOp{Op: "stroke", Color: "#1E293B", Alpha: 1, LW: 1, Cap: "butt", Join: "miter", ML: 10, TF: [6]float64{1, 0, 0, 1, 0, 0}}
+	for x := 60.0; x < 660; x += 60 {
+		grid.Path = append(grid.Path, canvasSeg{T: "M", P: []float64{x, 0}}, canvasSeg{T: "L", P: []float64{x, 300}})
+	}
+	for y := 50.0; y < 300; y += 50 {
+		grid.Path = append(grid.Path, canvasSeg{T: "M", P: []float64{0, y}}, canvasSeg{T: "L", P: []float64{660, y}})
+	}
+	ops = append(ops, grid)
+	wave := canvasOp{Op: "stroke", Color: "#38BDF8", Alpha: 1, LW: 2.5, Cap: "round", Join: "round", ML: 10, TF: [6]float64{1, 0, 0, 1, 0, 0}}
+	for x := 0.0; x <= 660; x += 8 {
+		y := 150 + 60*math.Sin(x*0.02)
+		if x == 0 {
+			wave.Path = append(wave.Path, canvasSeg{T: "M", P: []float64{x, y}})
+		} else {
+			wave.Path = append(wave.Path, canvasSeg{T: "L", P: []float64{x, y}})
+		}
+	}
+	ops = append(ops, wave)
+	payload := &canvasPayload{W: 660, H: 300, V: 1, Ops: ops}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		r.rasterizeCanvas(payload, 2)
+	}
+}
+
+func BenchmarkRasterizeWaveDynamic(b *testing.B) {
+	r, err := newRenderer()
+	if err != nil {
+		b.Fatal(err)
+	}
+	var ops []canvasOp
+	fill := canvasOp{Op: "fill", Color: "#38BDF8", Alpha: 0.15, TF: [6]float64{1, 0, 0, 1, 0, 0}}
+	wave := canvasOp{Op: "stroke", Color: "#38BDF8", Alpha: 1, LW: 2.5, Cap: "round", Join: "round", ML: 10, TF: [6]float64{1, 0, 0, 1, 0, 0}}
+	for x := 0.0; x <= 660; x += 8 {
+		y := 150 + 60*math.Sin(x*0.02)
+		seg := canvasSeg{T: "L", P: []float64{x, y}}
+		if x == 0 {
+			seg.T = "M"
+		}
+		fill.Path = append(fill.Path, seg)
+		wave.Path = append(wave.Path, seg)
+	}
+	fill.Path = append(fill.Path, canvasSeg{T: "L", P: []float64{660, 300}}, canvasSeg{T: "L", P: []float64{0, 300}}, canvasSeg{T: "Z"})
+	ops = append(ops, fill, wave)
+	ops = append(ops, canvasOp{Op: "fill", Color: "#FBBF24", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}, Path: []canvasSeg{
+		{T: "M", P: []float64{306, 150}}, {T: "A", P: []float64{300, 150, 6, 0, 6.283185307179586, 0}},
+	}})
+	payload := &canvasPayload{W: 660, H: 300, V: 1, Ops: ops}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		r.rasterizeCanvas(payload, 2)
+	}
+}
+
+func TestCanvasMaskNotReusedAcrossFrames(t *testing.T) {
+	r := canvasTestRenderer(t)
+	line := func(y float64) []canvasOp {
+		return []canvasOp{{Op: "stroke", Color: "#ff0000", Alpha: 1, LW: 2, Cap: "round", Join: "round", ML: 10, TF: [6]float64{1, 0, 0, 1, 0, 0}, Path: []canvasSeg{
+			{T: "M", P: []float64{5, y}}, {T: "L", P: []float64{25, y}},
+		}}}
+	}
+	first := r.rasterizeCanvas(&canvasPayload{W: 30, H: 60, V: 1, Ops: line(10)}, 1)
+	if canvasPixel(first, 15, 10).A == 0 {
+		t.Fatal("first frame stroke missing")
+	}
+	second := r.rasterizeCanvas(&canvasPayload{W: 30, H: 60, V: 2, Ops: line(50)}, 1)
+	if got := canvasPixel(second, 15, 10); got.A != 0 {
+		t.Errorf("previous frame's stroke leaked into the next: %+v", got)
+	}
+	if canvasPixel(second, 15, 50).A == 0 {
+		t.Error("second frame stroke missing")
 	}
 }

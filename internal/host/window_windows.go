@@ -792,6 +792,13 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		return 0
 	case wmChar:
 		if text := host.charText(uint16(wParam)); text != "" {
+			ctrl := windowsKeyPressed(vkControl)
+			meta := windowsKeyPressed(vkLWin) || windowsKeyPressed(vkRWin)
+			shift := windowsKeyPressed(vkShift)
+			if _, err := host.app.keyDown(goja.Undefined(), host.app.js.ToValue(text), host.app.js.ToValue(ctrl), host.app.js.ToValue(meta), host.app.js.ToValue(shift)); err != nil {
+				log.Printf("dispatch JavaScript key event: %v", err)
+				postQuitMessage(1)
+			}
 			host.dispatchText(text)
 		}
 		return 0

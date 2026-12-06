@@ -272,38 +272,61 @@ func canvasRowSpans(polys []canvasPoly, sy float64, evenOdd bool, crossings *[]c
 }
 
 // rasterizeCanvasPolys emits antialiased coverage for the filled polygons:
-// exact horizontal coverage with two vertical samples per pixel row.
-func rasterizeCanvasPolys(polys []canvasPoly, evenOdd bool, width, height int, emit func(x, y int, cov float64)) {
+// exact horizontal coverage with two vertical samples per pixel row. Only
+// the polygons' bounding box is scanned, with scratch buffers reused.
+func rasterizeCanvasPolys(polys []canvasPoly, evenOdd bool, width, height int, s *canvasScratch, emit func(x, y int, cov float64)) {
 	if len(polys) == 0 {
 		return
 	}
-	minY, maxY := math.Inf(1), math.Inf(-1)
+	minX, minY := math.Inf(1), math.Inf(1)
+	maxX, maxY := math.Inf(-1), math.Inf(-1)
 	for _, poly := range polys {
 		for _, p := range poly.pts {
-			minY = math.Min(minY, p.y)
-			maxY = math.Max(maxY, p.y)
+			minX, minY = math.Min(minX, p.x), math.Min(minY, p.y)
+			maxX, maxY = math.Max(maxX, p.x), math.Max(maxY, p.y)
 		}
 	}
 	y0 := max(0, int(math.Floor(minY)))
 	y1 := min(height-1, int(math.Ceil(maxY)))
-	var crossings []canvasCrossing
-	coverage := make([]float64, width)
+	x0 := max(0, int(math.Floor(minX)))
+	x1 := min(width-1, int(math.Ceil(maxX)))
+	if x1 < x0 || y1 < y0 {
+		return
+	}
+	coverage := s.coverage[:x1-x0+1]
 	for y := y0; y <= y1; y++ {
 		clear(coverage)
 		for _, sample := range [2]float64{float64(y) + 0.25, float64(y) + 0.75} {
-			for _, span := range canvasRowSpans(polys, sample, evenOdd, &crossings) {
-				x0 := max(0, int(math.Floor(span[0])))
-				x1 := min(width-1, int(math.Ceil(span[1]))-1)
-				for x := x0; x <= x1; x++ {
-					overlap := math.Min(span[1], float64(x+1)) - math.Max(span[0], float64(x))
+			for _, span := range canvasRowSpans(polys, sample, evenOdd, &s.crossings) {
+				lo := max(x0, int(math.Floor(span[0])))
+				hi := min(x1, int(math.Ceil(span[1]))-1)
+				if lo > hi {
+					continue
+				}
+				if lo == hi {
+					overlap := math.Min(span[1], float64(lo+1)) - math.Max(span[0], float64(lo))
 					if overlap > 0 {
-						coverage[x] += overlap * 0.5
+						coverage[lo-x0] += overlap * 0.5
 					}
+					continue
+				}
+				if span[0] > float64(lo) {
+					coverage[lo-x0] += (float64(lo+1) - span[0]) * 0.5
+				} else {
+					coverage[lo-x0] += 0.5
+				}
+				for x := lo + 1; x < hi; x++ {
+					coverage[x-x0] += 0.5
+				}
+				if span[1] < float64(hi+1) {
+					coverage[hi-x0] += (span[1] - float64(hi)) * 0.5
+				} else {
+					coverage[hi-x0] += 0.5
 				}
 			}
 		}
-		for x, cov := range coverage {
-			if cov > 0 {
+		for x := x0; x <= x1; x++ {
+			if cov := coverage[x-x0]; cov > 0 {
 				emit(x, y, min(1, cov))
 			}
 		}
@@ -311,7 +334,7 @@ func rasterizeCanvasPolys(polys []canvasPoly, evenOdd bool, width, height int, e
 }
 
 // rasterizeCanvasDisk emits antialiased coverage of a filled circle.
-func rasterizeCanvasDisk(cx, cy, r float64, width, height int, emit func(x, y int, cov float64)) {
+func rasterizeCanvasDisk(cx, cy, r float64, width, height int, s *canvasScratch, emit func(x, y int, cov float64)) {
 	if r <= 0 {
 		return
 	}
@@ -322,7 +345,7 @@ func rasterizeCanvasDisk(cx, cy, r float64, width, height int, emit func(x, y in
 	if x1 < x0 || y1 < y0 {
 		return
 	}
-	row := make([]float64, x1-x0+1)
+	row := s.diskRow[:x1-x0+1]
 	for y := y0; y <= y1; y++ {
 		clear(row)
 		for _, sample := range [2]float64{float64(y) + 0.25, float64(y) + 0.75} {
@@ -333,11 +356,28 @@ func rasterizeCanvasDisk(cx, cy, r float64, width, height int, emit func(x, y in
 			dx := math.Sqrt(r*r - dy*dy)
 			lo := max(x0, int(math.Floor(cx-dx)))
 			hi := min(x1, int(math.Ceil(cx+dx))-1)
-			for x := lo; x <= hi; x++ {
-				overlap := math.Min(cx+dx, float64(x+1)) - math.Max(cx-dx, float64(x))
+			if lo > hi {
+				continue
+			}
+			if lo == hi {
+				overlap := math.Min(cx+dx, float64(lo+1)) - math.Max(cx-dx, float64(lo))
 				if overlap > 0 {
-					row[x-x0] += overlap * 0.5
+					row[lo-x0] += overlap * 0.5
 				}
+				continue
+			}
+			if cx-dx > float64(lo) {
+				row[lo-x0] += (float64(lo+1) - (cx - dx)) * 0.5
+			} else {
+				row[lo-x0] += 0.5
+			}
+			for x := lo + 1; x < hi; x++ {
+				row[x-x0] += 0.5
+			}
+			if cx+dx < float64(hi+1) {
+				row[hi-x0] += (cx + dx - float64(hi)) * 0.5
+			} else {
+				row[hi-x0] += 0.5
 			}
 		}
 		for x := x0; x <= x1; x++ {
@@ -348,15 +388,35 @@ func rasterizeCanvasDisk(cx, cy, r float64, width, height int, emit func(x, y in
 	}
 }
 
+type canvasScratch struct {
+	coverage  []float64
+	crossings []canvasCrossing
+	diskRow   []float64
+}
+
+func (s *canvasScratch) grow(width int) {
+	if len(s.coverage) < width {
+		s.coverage = make([]float64, width)
+		s.diskRow = make([]float64, width)
+	}
+}
+
 func canvasBlend(target *image.RGBA, x, y int, clr color.NRGBA, alpha float64) {
 	if alpha <= 0 {
+		return
+	}
+	i := y*target.Stride + x*4
+	if alpha >= 1 && clr.A == 255 {
+		target.Pix[i] = clr.R
+		target.Pix[i+1] = clr.G
+		target.Pix[i+2] = clr.B
+		target.Pix[i+3] = 255
 		return
 	}
 	a := float64(clr.A) / 255 * alpha
 	if a <= 0 {
 		return
 	}
-	i := y*target.Stride + x*4
 	keep := 1 - a
 	target.Pix[i] = uint8(min(255, float64(clr.R)*a+float64(target.Pix[i])*keep))
 	target.Pix[i+1] = uint8(min(255, float64(clr.G)*a+float64(target.Pix[i+1])*keep))
@@ -377,7 +437,7 @@ func canvasErase(target *image.RGBA, x, y int, cov float64) {
 // it once so overlapping segments, caps and joins do not double-blend. Only
 // the mask's dirty rectangle is cleared and composited; it is returned for
 // the next stroke to clear.
-func strokeCanvasPolys(target *image.RGBA, polys []canvasPoly, t canvasTransform, op canvasOp, mask []byte, prevDirty image.Rectangle) image.Rectangle {
+func strokeCanvasPolys(target *image.RGBA, polys []canvasPoly, t canvasTransform, op canvasOp, mask []byte, prevDirty image.Rectangle, s *canvasScratch) image.Rectangle {
 	width, height := target.Bounds().Dx(), target.Bounds().Dy()
 	for y := prevDirty.Min.Y; y < prevDirty.Max.Y; y++ {
 		row := mask[y*width:][:width]
@@ -407,10 +467,10 @@ func strokeCanvasPolys(target *image.RGBA, polys []canvasPoly, t canvasTransform
 		if len(pts) < 3 {
 			return
 		}
-		rasterizeCanvasPolys([]canvasPoly{{pts: pts, closed: true}}, false, width, height, mark)
+		rasterizeCanvasPolys([]canvasPoly{{pts: pts, closed: true}}, false, width, height, s, mark)
 	}
 	addDisk := func(p canvasPoint) {
-		rasterizeCanvasDisk(p.x, p.y, half, width, height, mark)
+		rasterizeCanvasDisk(p.x, p.y, half, width, height, s, mark)
 	}
 	segment := func(a, b canvasPoint) {
 		dx, dy := b.x-a.x, b.y-a.y
@@ -443,7 +503,10 @@ func strokeCanvasPolys(target *image.RGBA, polys []canvasPoly, t canvasTransform
 		n1x, n1y := -d1y/l1*half, d1x/l1*half
 		n2x, n2y := -d2y/l2*half, d2x/l2*half
 		if op.Join == "round" {
-			addDisk(v)
+			// Round caps already disk every segment end, covering the joint.
+			if op.Cap != "round" {
+				addDisk(v)
+			}
 			return
 		}
 		cross := d1x*d2y - d1y*d2x
@@ -565,34 +628,47 @@ func (r *renderer) rasterizeCanvas(payload *canvasPayload, scale float64) *image
 	width := max(1, int(math.Ceil(float64(payload.W)*scale)))
 	height := max(1, int(math.Ceil(float64(payload.H)*scale)))
 	target := image.NewRGBA(image.Rect(0, 0, width, height))
-	mask := make([]byte, width*height)
+	r.scratch.grow(width)
+	if len(r.canvasMask) < width*height {
+		r.canvasMask = make([]byte, width*height)
+	}
+	mask := r.canvasMask[:width*height]
+	clear(mask)
 	strokeDirty := image.Rectangle{}
 	for _, op := range payload.Ops {
 		t := newCanvasTransform(op.TF, scale)
 		switch op.Op {
 		case "fillRect":
+			if t.b == 0 && t.c == 0 {
+				r.canvasAxisRect(target, op, t, false)
+				continue
+			}
 			clr := canvasColor(op.Color)
 			poly := canvasRectPoly(op.X, op.Y, op.W, op.H, t)
-			rasterizeCanvasPolys([]canvasPoly{poly}, false, width, height, func(x, y int, cov float64) {
+			rasterizeCanvasPolys([]canvasPoly{poly}, false, width, height, &r.scratch, func(x, y int, cov float64) {
 				canvasBlend(target, x, y, clr, op.Alpha*cov)
 			})
 		case "clearRect":
+			if t.b == 0 && t.c == 0 {
+				r.canvasAxisRect(target, op, t, true)
+				continue
+			}
 			poly := canvasRectPoly(op.X, op.Y, op.W, op.H, t)
-			rasterizeCanvasPolys([]canvasPoly{poly}, false, width, height, func(x, y int, cov float64) {
+			rasterizeCanvasPolys([]canvasPoly{poly}, false, width, height, &r.scratch, func(x, y int, cov float64) {
 				canvasErase(target, x, y, cov)
 			})
 		case "strokeRect":
 			poly := canvasRectPoly(op.X, op.Y, op.W, op.H, t)
-			strokeDirty = strokeCanvasPolys(target, []canvasPoly{poly}, t, op, mask, strokeDirty)
+			strokeDirty = strokeCanvasPolys(target, []canvasPoly{poly}, t, op, mask, strokeDirty, &r.scratch)
 		case "fill":
 			polys := flattenCanvasPath(op.Path, t)
 			clr := canvasColor(op.Color)
-			rasterizeCanvasPolys(polys, op.Rule == "evenodd", width, height, func(x, y int, cov float64) {
+			rasterizeCanvasPolys(polys, op.Rule == "evenodd", width, height, &r.scratch, func(x, y int, cov float64) {
 				canvasBlend(target, x, y, clr, op.Alpha*cov)
 			})
 		case "stroke":
 			polys := flattenCanvasPath(op.Path, t)
-			strokeDirty = strokeCanvasPolys(target, polys, t, op, mask, strokeDirty)
+			strokeDirty = strokeCanvasPolys(target, polys, t, op, mask, strokeDirty, &r.scratch)
 		case "fillText":
 			r.canvasText(target, op, t)
 		case "drawImage":
@@ -600,6 +676,41 @@ func (r *renderer) rasterizeCanvas(payload *canvasPayload, scale float64) *image
 		}
 	}
 	return target
+}
+
+// canvasAxisRect fills or clears an axis-aligned rectangle directly,
+// without the scanline path.
+func (r *renderer) canvasAxisRect(target *image.RGBA, op canvasOp, t canvasTransform, erase bool) {
+	x0, x1 := t.a*op.X+t.e, t.a*(op.X+op.W)+t.e
+	y0, y1 := t.d*op.Y+t.f, t.d*(op.Y+op.H)+t.f
+	if x1 < x0 {
+		x0, x1 = x1, x0
+	}
+	if y1 < y0 {
+		y0, y1 = y1, y0
+	}
+	width, height := target.Bounds().Dx(), target.Bounds().Dy()
+	ix0, ix1 := max(0, int(math.Floor(x0))), min(width-1, int(math.Ceil(x1))-1)
+	iy0, iy1 := max(0, int(math.Floor(y0))), min(height-1, int(math.Ceil(y1))-1)
+	clr := canvasColor(op.Color)
+	for y := iy0; y <= iy1; y++ {
+		covY := math.Min(y1, float64(y+1)) - math.Max(y0, float64(y))
+		if covY <= 0 {
+			continue
+		}
+		for x := ix0; x <= ix1; x++ {
+			covX := math.Min(x1, float64(x+1)) - math.Max(x0, float64(x))
+			if covX <= 0 {
+				continue
+			}
+			cov := covX * covY
+			if erase {
+				canvasErase(target, x, y, cov)
+			} else {
+				canvasBlend(target, x, y, clr, op.Alpha*cov)
+			}
+		}
+	}
 }
 
 func (r *renderer) canvasText(target *image.RGBA, op canvasOp, t canvasTransform) {

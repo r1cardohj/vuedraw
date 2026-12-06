@@ -4,7 +4,12 @@
     <Text class="hint">Right-click (or Ctrl+click) either canvas to open its context menu.</Text>
     <View class="row">
       <ContextMenu :items="waveItems" @select="onWaveSelect">
-        <Canvas ref="waveCanvas" :width="660" :height="300" />
+        <View class="wavebox">
+          <Canvas :width="660" :height="300" :draw="drawWaveBackground" />
+          <View class="overlay">
+            <Canvas ref="waveCanvas" :width="660" :height="300" />
+          </View>
+        </View>
       </ContextMenu>
       <ContextMenu :items="shapeItems" @select="onShapeSelect">
         <Canvas :width="300" :height="300" :draw="drawShapes" />
@@ -38,8 +43,11 @@ const shapeItems: ContextMenuItem[] = [
 ]
 
 function onWaveSelect(item: ContextMenuItem): void {
-  if (item.value === 'toggle') paused.value = !paused.value
-  else if (item.value === 'reset') phase = 0
+  if (item.value === 'toggle') setPaused(!paused.value)
+  else if (item.value === 'reset') {
+    phase = 0
+    if (paused.value) drawOnce()
+  }
   else if (item.value === 'about') showToast('Canvas commands rasterize natively and render as GPU textures')
 }
 
@@ -50,7 +58,7 @@ function onShapeSelect(item: ContextMenuItem): void {
 
 const stopKeys = onKeydown((event) => {
   if (event.key === ' ') {
-    paused.value = !paused.value
+    setPaused(!paused.value)
     return true
   }
   return false
@@ -59,15 +67,33 @@ onScopeDispose(stopKeys)
 
 let phase = 0
 let last = 0
+let lastDraw = 0
 let frame = 0
 
-function drawWave(ctx: CanvasContext2D, t: number): void {
+function setPaused(value: boolean): void {
+  paused.value = value
+  if (value) {
+    cancelAnimationFrame(frame)
+    drawOnce()
+  } else {
+    last = 0
+    frame = requestAnimationFrame(tick)
+  }
+}
+
+function drawOnce(): void {
+  const exposed = waveCanvas.value
+  if (!exposed) return
+  exposed.context.reset()
+  drawWave(exposed.context, phase)
+  exposed.redraw()
+}
+
+function drawWaveBackground(ctx: CanvasContext2D): void {
   const w = 660
   const h = 300
-  const mid = h / 2
   ctx.fillStyle = '#0F172A'
   ctx.fillRect(0, 0, w, h)
-
   ctx.strokeStyle = '#1E293B'
   ctx.lineWidth = 1
   ctx.beginPath()
@@ -80,7 +106,15 @@ function drawWave(ctx: CanvasContext2D, t: number): void {
     ctx.lineTo(w, y)
   }
   ctx.stroke()
+  ctx.fillStyle = '#64748B'
+  ctx.fontSize = 12
+  ctx.fillText('native canvas · space to pause', 12, 22)
+}
 
+function drawWave(ctx: CanvasContext2D, t: number): void {
+  const w = 660
+  const h = 300
+  const mid = h / 2
   const waveY = (x: number): number => mid + Math.sin(x * 0.02 + t) * 60 * Math.sin(x * 0.004 + t * 0.3)
 
   ctx.beginPath()
@@ -107,9 +141,6 @@ function drawWave(ctx: CanvasContext2D, t: number): void {
   ctx.fillStyle = '#FBBF24'
   ctx.fill()
 
-  ctx.fillStyle = '#64748B'
-  ctx.fontSize = 12
-  ctx.fillText('native canvas · space to pause', 12, 22)
   if (paused.value) {
     ctx.fillStyle = '#E2E8F0'
     ctx.fontSize = 20
@@ -121,13 +152,11 @@ function drawWave(ctx: CanvasContext2D, t: number): void {
 const tick = (timestamp: number): void => {
   const dt = last ? Math.min(64, timestamp - last) : 16
   last = timestamp
-  if (!paused.value) phase += dt * 0.002
-  const exposed = waveCanvas.value
-  if (exposed) {
-    const ctx = exposed.context
-    ctx.reset()
-    drawWave(ctx, phase)
-    exposed.redraw()
+  phase += dt * 0.002
+  // Cap at ~60fps so high-refresh displays do not double the work.
+  if (timestamp - lastDraw >= 15) {
+    lastDraw = timestamp
+    drawOnce()
   }
   frame = requestAnimationFrame(tick)
 }
@@ -211,5 +240,15 @@ function drawShapes(ctx: CanvasContext2D): void {
 .row {
   flex-direction: row;
   gap: 24px;
+}
+
+.wavebox {
+  flex-shrink: 0;
+}
+
+.overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
 }
 </style>

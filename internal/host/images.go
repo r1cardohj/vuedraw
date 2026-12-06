@@ -80,6 +80,39 @@ func loadImage(src string) (image.Image, error) {
 	return img, nil
 }
 
+// imagePixels extracts a rectangle as tightly packed RGBA or BGRA bytes,
+// copying rows directly when the image is an RGBA bitmap.
+func imagePixels(img image.Image, rect image.Rectangle, bgra bool) []byte {
+	w, h := rect.Dx(), rect.Dy()
+	pix := make([]byte, w*h*4)
+	if rgba, ok := img.(*image.RGBA); ok {
+		for y := 0; y < h; y++ {
+			src := rgba.Pix[(rect.Min.Y+y)*rgba.Stride+rect.Min.X*4:][:w*4]
+			dst := pix[y*w*4:][:w*4]
+			if bgra {
+				for i := 0; i < len(src); i += 4 {
+					dst[i], dst[i+1], dst[i+2], dst[i+3] = src[i+2], src[i+1], src[i], src[i+3]
+				}
+			} else {
+				copy(dst, src)
+			}
+		}
+		return pix
+	}
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			r, g, b, a := img.At(rect.Min.X+x, rect.Min.Y+y).RGBA()
+			i := (y*w + x) * 4
+			if bgra {
+				pix[i], pix[i+1], pix[i+2], pix[i+3] = byte(b>>8), byte(g>>8), byte(r>>8), byte(a>>8)
+			} else {
+				pix[i], pix[i+1], pix[i+2], pix[i+3] = byte(r>>8), byte(g>>8), byte(b>>8), byte(a>>8)
+			}
+		}
+	}
+	return pix
+}
+
 func drawImage(target *image.RGBA, command renderCommand) {
 	img, ok := cachedImage(command.Src)
 	if !ok || command.Width <= 0 || command.Height <= 0 {
