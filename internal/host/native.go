@@ -70,6 +70,18 @@ func sameNativeLayout(previous, next nativeLayoutSignature) bool {
 	return previous == next
 }
 
+func (app *application) markDirtyID(id int) {
+	if id == 0 {
+		return
+	}
+	for _, existing := range app.dirtyIDs {
+		if existing == id {
+			return
+		}
+	}
+	app.dirtyIDs = append(app.dirtyIDs, id)
+}
+
 func (app *application) renderNativeTree(source string) error {
 	var input struct {
 		Roots     []*ui.Node `json:"roots"`
@@ -81,6 +93,9 @@ func (app *application) renderNativeTree(source string) error {
 	app.nativeEnabled = true
 	app.nativeRoots = input.Roots
 	app.nativeFocusedID = input.FocusedID
+	app.layoutDirty = true
+	app.paintOnly = false
+	app.dirtyIDs = nil
 	app.rebuildNativeIndex()
 	app.pruneCanvasPayloads()
 	app.applyCanvasPayloads()
@@ -134,6 +149,14 @@ func (app *application) rebuildNativeIndex() {
 
 func (app *application) applyNativeUpsert(patch nativeNodePatch) {
 	existing := app.nativeNodes[patch.ID]
+	layoutDirty, paintDirty := classifyUpsert(existing, patch)
+	if layoutDirty {
+		app.layoutDirty = true
+		app.markDirtyID(patch.ID)
+	}
+	if paintDirty {
+		app.paintOnly = true
+	}
 	var preservedChildren []*ui.Node
 	preservedCanvas := ""
 	if existing != nil {
@@ -205,6 +228,16 @@ func (app *application) patchNativeTree(source string) error {
 	if app.nativeNodes == nil {
 		app.rebuildNativeIndex()
 	}
+	app.layoutDirty = false
+	app.paintOnly = false
+	app.dirtyIDs = app.dirtyIDs[:0]
+	rootsRebound := false
+	if len(patch.Children) > 0 || len(patch.Removes) > 0 {
+		app.layoutDirty = true
+	}
+	if patch.FocusedID != app.nativeFocusedID {
+		app.paintOnly = true
+	}
 	for _, upsert := range patch.Upserts {
 		app.applyNativeUpsert(upsert)
 	}
@@ -213,12 +246,22 @@ func (app *application) patchNativeTree(source string) error {
 		if err != nil {
 			return fmt.Errorf("invalid parent id %q: %w", parentKey, err)
 		}
+		if parentID == 0 {
+			rootsRebound = true
+			app.layoutDirty = true
+		} else {
+			app.markDirtyID(parentID)
+		}
 		if err := app.rebindNativeChildren(parentID, childIDs); err != nil {
 			return err
 		}
 	}
 	for _, id := range patch.Removes {
+		app.markDirtyID(id)
 		delete(app.nativeNodes, id)
+	}
+	if rootsRebound {
+		app.dirtyIDs = nil
 	}
 	app.nativeFocusedID = patch.FocusedID
 	app.pruneCanvasPayloads()
@@ -234,9 +277,16 @@ func (app *application) renderNative() error {
 	var frame ui.Frame
 	if app.nativeUI.TakeDragPaint() {
 		frame = app.nativeUI.ReposeDrag()
+	} else if app.paintOnly && !app.layoutDirty {
+		frame = app.nativeUI.RenderPaint(app.nativeRoots, app.nativeFocusedID)
+	} else if app.layoutDirty && len(app.dirtyIDs) > 0 {
+		frame = app.nativeUI.RenderPartial(app.nativeRoots, app.nativeFocusedID, app.dirtyIDs)
 	} else {
 		frame = app.nativeUI.Render(app.nativeRoots, app.nativeFocusedID)
 	}
+	app.layoutDirty = false
+	app.paintOnly = false
+	app.dirtyIDs = nil
 	commands := make([]renderCommand, len(frame.Commands))
 	for index, command := range frame.Commands {
 		var clip *clipRect

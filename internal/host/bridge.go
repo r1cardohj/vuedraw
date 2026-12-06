@@ -61,6 +61,12 @@ type application struct {
 	nativeFeatures        map[string]bool
 	nativeFeaturesSet     bool
 	canvasPayloads        map[int]string
+	// layoutDirty forces layout work; paintOnly allows RenderPaint when
+	// layout stayed clean across the latest patchTree. dirtyIDs lists
+	// layout-dirty node ids for RenderPartial.
+	layoutDirty bool
+	paintOnly   bool
+	dirtyIDs    []int
 }
 
 func newApplication(bundlePath string) (*application, error) {
