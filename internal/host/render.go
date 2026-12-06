@@ -42,33 +42,33 @@ type caretInfo struct {
 }
 
 type renderCommand struct {
-	Kind       string    `json:"kind"`
-	Owner      int       `json:"owner"`
-	Src        string    `json:"src"`
-	Canvas     string    `json:"canvas"`
-	HoverSpan  int       `json:"hoverSpan"`
-	X          float64   `json:"x"`
-	Y          float64   `json:"y"`
-	Width      float64   `json:"width"`
-	Height     float64   `json:"height"`
-	Color      string    `json:"color"`
-	Radius     float64   `json:"radius"`
-	Radii      [4]float64 `json:"radii"`
-	BorderWidth float64   `json:"borderWidth"`
-	BorderColor string    `json:"borderColor"`
-	BorderWidths [4]float64 `json:"borderWidths"`
-	Shadow     [4]float64 `json:"shadow"`
-	Text       string    `json:"text"`
-	Spans      string    `json:"spans"`
-	FontSize   float64   `json:"fontSize"`
-	FontWeight any       `json:"fontWeight"`
-	LineHeight float64   `json:"lineHeight"`
-	Opaque     bool      `json:"opaque"`
-	Background string    `json:"background"`
-	SelectionBackground string `json:"selectionBackground"`
-	SelStart   int       `json:"selStart"`
-	SelEnd     int       `json:"selEnd"`
-	Clip       *clipRect `json:"clip"`
+	Kind                string     `json:"kind"`
+	Owner               int        `json:"owner"`
+	Src                 string     `json:"src"`
+	Canvas              string     `json:"canvas"`
+	HoverSpan           int        `json:"hoverSpan"`
+	X                   float64    `json:"x"`
+	Y                   float64    `json:"y"`
+	Width               float64    `json:"width"`
+	Height              float64    `json:"height"`
+	Color               string     `json:"color"`
+	Radius              float64    `json:"radius"`
+	Radii               [4]float64 `json:"radii"`
+	BorderWidth         float64    `json:"borderWidth"`
+	BorderColor         string     `json:"borderColor"`
+	BorderWidths        [4]float64 `json:"borderWidths"`
+	Shadow              [4]float64 `json:"shadow"`
+	Text                string     `json:"text"`
+	Spans               string     `json:"spans"`
+	FontSize            float64    `json:"fontSize"`
+	FontWeight          any        `json:"fontWeight"`
+	LineHeight          float64    `json:"lineHeight"`
+	Opaque              bool       `json:"opaque"`
+	Background          string     `json:"background"`
+	SelectionBackground string     `json:"selectionBackground"`
+	SelStart            int        `json:"selStart"`
+	SelEnd              int        `json:"selEnd"`
+	Clip                *clipRect  `json:"clip"`
 }
 
 type clipRect struct {
@@ -103,6 +103,7 @@ type renderer struct {
 	evictImage      func(string)
 	refreshImage    func(string, image.Rectangle)
 	canvasKeys      map[int]int
+	canvasGPU       bool
 	scratch         canvasScratch
 	canvasMask      []byte
 }
@@ -233,6 +234,13 @@ func (r *renderer) rasterize() frameBuffer {
 			r.drawText(target, command)
 		case "image":
 			drawImage(target, command)
+		case "canvas":
+			if src := r.renderCanvas(command.Owner, command.Canvas); src != "" {
+				image := command
+				image.Kind = "image"
+				image.Src = src
+				drawImage(target, image)
+			}
 		}
 	}
 	if r.native != nil && r.native.Full() {

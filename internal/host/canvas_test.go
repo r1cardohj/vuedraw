@@ -163,6 +163,9 @@ func TestPrepareCanvases(t *testing.T) {
 	payload := func(version int) string {
 		encoded, _ := json.Marshal(canvasPayload{W: 4, H: 4, V: version, Ops: []canvasOp{
 			{Op: "fillRect", X: 0, Y: 0, W: 4, H: 4, Color: "#ff0000", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}},
+			{Op: "stroke", Color: "#000000", Alpha: 1, LW: 1, Cap: "butt", Join: "miter", ML: 10, TF: [6]float64{1, 0, 0, 1, 0, 0}, Path: []canvasSeg{
+				{T: "M", P: []float64{0, 0}}, {T: "L", P: []float64{4, 4}},
+			}},
 		}})
 		return string(encoded)
 	}
@@ -202,6 +205,36 @@ func TestPrepareCanvases(t *testing.T) {
 	}
 	if len(evicted) != 1 || evicted[0] != "canvas:7" {
 		t.Errorf("evicted = %v", evicted)
+	}
+}
+
+func TestCanvasGPUEligibleSplit(t *testing.T) {
+	r := canvasTestRenderer(t)
+	r.canvasGPU = true
+	gpuPayload, _ := json.Marshal(canvasPayload{W: 4, H: 4, V: 1, Ops: []canvasOp{
+		{Op: "fill", Color: "#ff0000", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}, Path: []canvasSeg{
+			{T: "M", P: []float64{0, 0}}, {T: "L", P: []float64{4, 0}}, {T: "L", P: []float64{0, 4}}, {T: "Z"},
+		}},
+	}})
+	commands := []renderCommand{{Kind: "canvas", Owner: 3, Canvas: string(gpuPayload)}}
+	r.prepareCanvases(commands)
+	if commands[0].Kind != "canvas" {
+		t.Fatalf("GPU-eligible payload was rasterized on CPU: %+v", commands[0])
+	}
+	textPayload, _ := json.Marshal(canvasPayload{W: 4, H: 4, V: 1, Ops: []canvasOp{
+		{Op: "fillText", Text: "a", X: 0, Y: 4, Color: "#000000", Alpha: 1, FS: 4, TF: [6]float64{1, 0, 0, 1, 0, 0}},
+	}})
+	commands = []renderCommand{{Kind: "canvas", Owner: 4, Canvas: string(textPayload)}}
+	r.prepareCanvases(commands)
+	if commands[0].Kind != "image" || commands[0].Src != "canvas:4" {
+		t.Fatalf("text payload did not fall back to CPU: %+v", commands[0])
+	}
+
+	r.canvasGPU = false
+	commands = []renderCommand{{Kind: "canvas", Owner: 5, Canvas: string(gpuPayload)}}
+	r.prepareCanvases(commands)
+	if commands[0].Kind != "image" {
+		t.Fatalf("without a GPU renderer the payload must rasterize on CPU: %+v", commands[0])
 	}
 }
 

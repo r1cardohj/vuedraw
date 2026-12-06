@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -761,6 +762,14 @@ func (r *renderer) prepareCanvases(commands []renderCommand) {
 			continue
 		}
 		seen[command.Owner] = true
+		var payload canvasPayload
+		if json.Unmarshal([]byte(command.Canvas), &payload) != nil || payload.W <= 0 || payload.H <= 0 {
+			command.Kind = ""
+			continue
+		}
+		if r.canvasGPU && os.Getenv("VUEDRAW_NOGPU") == "" && canvasGPUEligible(&payload) {
+			continue
+		}
 		src := r.renderCanvas(command.Owner, command.Canvas)
 		if src == "" {
 			command.Kind = ""

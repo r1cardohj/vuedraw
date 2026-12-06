@@ -46,6 +46,12 @@ const (
 	glUnsignedByte     = 0x1401
 	glUnpackAlignment  = 0x0cf5
 	glUnpackRowLength  = 0x0cf2
+	glOne              = 1
+	glZero             = 0
+	glTextureBuffer    = 0x8c1a
+	glRGBA32F          = 0x8814
+	glFramebuffer      = 0x8d40
+	glColorAttachment  = 0x8ce0
 )
 
 var openGLLibrary uintptr
@@ -80,6 +86,8 @@ var (
 	glUniform2f                func(int32, float32, float32)
 	glUniform1f                func(int32, float32)
 	glUniform4f                func(int32, float32, float32, float32, float32)
+	glUniform1i                func(int32, int32)
+	glTexBuffer                func(uint32, uint32, uint32)
 	glGenVertexArrays          func(int32, *uint32)
 	glBindVertexArray          func(uint32)
 	glGenBuffers               func(int32, *uint32)
@@ -144,6 +152,7 @@ type gpuContext struct {
 	glyphs          *glyphCache
 	renderer        *renderer
 	imageTextures   map[string]uint32
+	canvas          canvasGLState
 }
 
 func newGPUContext(dc uintptr, renderer *renderer) (*gpuContext, error) {
@@ -231,6 +240,8 @@ func newGPUContext(dc uintptr, renderer *renderer) (*gpuContext, error) {
 		{&glUniform2f, "glUniform2f"},
 		{&glUniform1f, "glUniform1f"},
 		{&glUniform4f, "glUniform4f"},
+		{&glUniform1i, "glUniform1i"},
+		{&glTexBuffer, "glTexBuffer"},
 		{&glGenVertexArrays, "glGenVertexArrays"},
 		{&glBindVertexArray, "glBindVertexArray"},
 		{&glGenBuffers, "glGenBuffers"},
@@ -392,6 +403,7 @@ func programLog(program uint32) string {
 func (gpu *gpuContext) render(frame renderFrame) error {
 	width := max(1, int(math.Ceil(frame.Viewport.Width)))
 	height := max(1, int(math.Ceil(frame.Viewport.Height)))
+	gpu.renderCanvases(frame.Commands)
 	if gpu.renderer.native != nil {
 		gpu.renderer.native.BeginFrame()
 	}
@@ -432,6 +444,11 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 			ranges = appendDrawRange(ranges, first, 0, command.Clip)
 		case "image":
 			if tex := gpu.imageTexture(command.Src); tex != 0 {
+				vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, -2)...)
+				ranges = appendDrawRange(ranges, int32(len(vertices)-6), tex, command.Clip)
+			}
+		case "canvas":
+			if tex := gpu.imageTextures[fmt.Sprintf("canvas:%d", command.Owner)]; tex != 0 {
 				vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, -2)...)
 				ranges = appendDrawRange(ranges, int32(len(vertices)-6), tex, command.Clip)
 			}
@@ -831,6 +848,8 @@ func (gpu *gpuContext) evictImage(src string) {
 		glDeleteTextures(1, &tex)
 		delete(gpu.imageTextures, src)
 	}
+	delete(gpu.canvas.versions, src)
+	delete(gpu.canvas.sizes, src)
 }
 
 func (gpu *gpuContext) refreshImage(src string, region image.Rectangle) {

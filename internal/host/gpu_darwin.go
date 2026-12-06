@@ -26,6 +26,8 @@ const (
 	mtlStoreActionStore               = 1
 	mtlBlendFactorSourceAlpha         = 4
 	mtlBlendFactorOneMinusSourceAlpha = 5
+	mtlBlendZero                      = 0
+	mtlBlendOne                       = 1
 	mtlResourceUsageShaderRead        = 1
 )
 
@@ -66,32 +68,37 @@ type mtlClearColor struct {
 }
 
 type metalViewport struct {
-	_        structs.HostLayout
-	Width    float32
-	Height   float32
-	Contrast float32
-	GammaX   float32
-	GammaY   float32
-	GammaZ   float32
-	GammaW   float32
+	_                structs.HostLayout
+	Width            float32
+	Height           float32
+	Contrast         float32
+	GammaX           float32
+	GammaY           float32
+	GammaZ           float32
+	GammaW           float32
 	SubpixelContrast float32
 }
 
 type gpuContext struct {
-	layer            objc.ID
-	device           objc.ID
-	queue            objc.ID
-	library          objc.ID
-	pipeline         objc.ID
-	dummyTexture     objc.ID
-	glyphs           *glyphCache
-	renderer         *renderer
-	textures         map[uint32]objc.ID
-	imageTextures    map[string]uint32
-	nextTexture      uint32
-	scale            float64
-	presenter        *metalPresenter
-	awaitingDrawable atomic.Bool
+	layer               objc.ID
+	device              objc.ID
+	queue               objc.ID
+	library             objc.ID
+	pipeline            objc.ID
+	dummyTexture        objc.ID
+	glyphs              *glyphCache
+	renderer            *renderer
+	textures            map[uint32]objc.ID
+	imageTextures       map[string]uint32
+	nextTexture         uint32
+	scale               float64
+	presenter           *metalPresenter
+	awaitingDrawable    atomic.Bool
+	canvasLibrary       objc.ID
+	canvasPipeline      objc.ID
+	canvasErasePipeline objc.ID
+	canvasVersions      map[string]int
+	canvasSizes         map[string][2]int
 }
 
 func newGPUContext(layer objc.ID, renderer *renderer, scale float64, wake func()) (*gpuContext, error) {
@@ -161,6 +168,7 @@ func newGPUContext(layer objc.ID, renderer *renderer, scale float64, wake func()
 		layer: layer, device: device, queue: queue, library: library, pipeline: pipeline,
 		glyphs: newGlyphCache(), renderer: renderer, textures: make(map[uint32]objc.ID), imageTextures: make(map[string]uint32),
 		nextTexture: 1, scale: scale,
+		canvasVersions: make(map[string]int), canvasSizes: make(map[string][2]int),
 	}
 	gpu.dummyTexture = gpu.newTexture(1, 1)
 	if gpu.dummyTexture == 0 {
@@ -232,6 +240,11 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 				vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, -2)...)
 				ranges = appendDrawRange(ranges, int32(len(vertices)-6), tex, command.Clip)
 			}
+		case "canvas":
+			if tex := gpu.imageTextures[fmt.Sprintf("canvas:%d", command.Owner)]; tex != 0 {
+				vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, -2)...)
+				ranges = appendDrawRange(ranges, int32(len(vertices)-6), tex, command.Clip)
+			}
 		case "text":
 			if gpu.renderer.native != nil {
 				vertices, ranges = gpu.appendNativeText(vertices, ranges, command)
@@ -285,6 +298,22 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 	if commandBuffer == 0 {
 		return fmt.Errorf("create Metal command buffer")
 	}
+	canvasBuffers := gpu.renderCanvases(commandBuffer, frame.Commands)
+
+	if len(canvasBuffers) > 0 {
+		// The offscreen passes must finish before the main pass samples the
+		// textures they drew, so they commit as a stage of their own.
+		commandBuffer.Send(selector("commit"))
+		commandBuffer.Send(selector("waitUntilCompleted"))
+		for _, buffer := range canvasBuffers {
+			buffer.Send(selector("release"))
+		}
+		canvasBuffers = nil
+		commandBuffer = gpu.queue.Send(selector("commandBuffer"))
+		if commandBuffer == 0 {
+			return fmt.Errorf("create Metal command buffer")
+		}
+	}
 	encoder := commandBuffer.Send(selector("renderCommandEncoderWithDescriptor:"), pass)
 	if encoder == 0 {
 		return fmt.Errorf("create Metal render encoder")
@@ -329,6 +358,9 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 	commandBuffer.Send(selector("commit"))
 	if vertexBuffer != 0 {
 		vertexBuffer.Send(selector("release"))
+	}
+	for _, buffer := range canvasBuffers {
+		buffer.Send(selector("release"))
 	}
 	gpu.presenter.start()
 	return nil
@@ -615,6 +647,8 @@ func (gpu *gpuContext) evictImage(src string) {
 		delete(gpu.textures, id)
 	}
 	delete(gpu.imageTextures, src)
+	delete(gpu.canvasVersions, src)
+	delete(gpu.canvasSizes, src)
 }
 
 func (gpu *gpuContext) refreshImage(src string, region image.Rectangle) {
@@ -698,14 +732,14 @@ func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi
 		)
 	}
 	entry := &glyphEntry{
-		page:    page,
-		region:  region,
-		advance: float64(g.Advance) / gpu.scale,
-		offsetX: float64(gi.Left) / gpu.scale,
-		offsetY: float64(gi.Top) / gpu.scale,
-		colored: colored,
+		page:     page,
+		region:   region,
+		advance:  float64(g.Advance) / gpu.scale,
+		offsetX:  float64(gi.Left) / gpu.scale,
+		offsetY:  float64(gi.Top) / gpu.scale,
+		colored:  colored,
 		subpixel: subpixel,
-		thin: gi.Thin,
+		thin:     gi.Thin,
 	}
 	gpu.glyphs.entries[key] = entry
 	gpu.glyphs.bytes += len(pix)
