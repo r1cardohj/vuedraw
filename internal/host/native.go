@@ -101,7 +101,7 @@ func (app *application) renderNative() error {
 		commands[index] = renderCommand{
 			Kind: command.Kind, Src: command.Src, HoverSpan: command.HoverSpan, X: command.X, Y: command.Y, Width: command.Width, Height: command.Height,
 			Color: command.Color, Radius: command.Radius, Radii: command.Radii,
-			BorderWidth: command.BorderWidth, BorderColor: command.BorderColor, BorderWidths: command.BorderWidths,
+			BorderWidth: command.BorderWidth, BorderColor: command.BorderColor, BorderWidths: command.BorderWidths, Shadow: command.Shadow,
 			Text: command.Text, Spans: command.Spans, FontSize: command.FontSize,
 			FontWeight: command.FontWeight, LineHeight: command.LineHeight, Opaque: command.Opaque, Background: command.Background,
 			SelectionBackground: command.SelectionBackground, SelStart: command.SelStart, SelEnd: command.SelEnd, Clip: clip,

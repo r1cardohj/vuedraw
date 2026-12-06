@@ -287,8 +287,40 @@
         <Text class="hint">遮罩淡入 · 卡片弹簧缩放 · 点遮罩/取消关闭</Text>
       </View>
     </View>
+
+    <View class="row">
+      <View class="card">
+        <Text class="card-title">Select（macOS 26 pop-up）</Text>
+        <Select v-model="fruit" :options="fruitOptions" :width="200" />
+        <Text class="hint">选中 {{ fruit }} · 菜单对齐选中项 · ↑↓ / Enter / Esc</Text>
+      </View>
+
+      <View class="card">
+        <Text class="card-title">Tooltip（0.6s 悬停）</Text>
+        <View class="btn-row">
+          <Tooltip text="分享到所有设备"><Button class="btn">分享</Button></Tooltip>
+          <Tooltip text="删除后不可恢复" placement="bottom"><Button class="btn">删除</Button></Tooltip>
+        </View>
+        <Text class="hint">连续悬停立即显示 · 点击即隐藏 · 上方无空间自动翻转</Text>
+      </View>
+
+      <View class="card">
+        <Text class="card-title">Popper（通用锚点定位）</Text>
+        <View class="popper-trigger" @layout="moreLayout" @click="moreOpen = !moreOpen">
+          <Text class="popper-trigger-label">更多 ▾</Text>
+        </View>
+        <Popper v-model:open="moreOpen" :anchor="moreRect" placement="bottom-start" :panel-style="popperPanelStyle">
+          <MenuItem label="重命名" @select="pickMore('重命名')" />
+          <MenuItem label="复制" @select="pickMore('复制')" />
+          <View class="popper-sep" />
+          <MenuItem label="删除" @select="pickMore('删除')" />
+        </Popper>
+        <Text class="hint">{{ morePicked ? '选择了「' + morePicked + '」' : '点外部或 Esc 关闭 · 事件穿透到下层' }}</Text>
+      </View>
+    </View>
   </View>
 
+  <PopperHost />
   <ToastHost />
   <Dialog
     v-model="dialogOpen"
@@ -302,8 +334,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, spring } from '@vuedraw/core'
-import { showToast, type ToastKind } from '@vuedraw/components'
+import { ref, spring, type Style } from '@vuedraw/core'
+import { showToast, useAnchor, type SelectOption, type ToastKind } from '@vuedraw/components'
 
 const constrained = ref(true)
 const growA = ref(0)
@@ -347,6 +379,37 @@ const sliderValue2 = ref(0.5)
 
 const dialogOpen = ref(false)
 const notify = (message: string, kind: ToastKind) => showToast(message, { kind })
+
+const fruit = ref('apple')
+const fruitOptions: SelectOption[] = [
+  { label: '苹果', value: 'apple' },
+  { label: '香蕉', value: 'banana' },
+  { label: '樱桃', value: 'cherry' },
+  { separator: true },
+  { label: '榴莲（缺货）', value: 'durian', disabled: true },
+]
+
+const { rect: moreRect, update: moreLayout } = useAnchor()
+const moreOpen = ref(false)
+const morePicked = ref('')
+const popperPanelStyle: Style = {
+  alignItems: 'stretch',
+  backgroundColor: '#FFFFFFFA',
+  borderRadius: 16,
+  borderWidth: 1,
+  borderColor: '#FFFFFF80',
+  boxShadow: '0 10px 30px #00000029, 0 2px 8px #00000014',
+  paddingTop: 5,
+  paddingBottom: 5,
+  paddingLeft: 5,
+  paddingRight: 5,
+  minWidth: 140,
+}
+const pickMore = (action: string) => {
+  morePicked.value = action
+  moreOpen.value = false
+  notify(`已${action}`, 'info')
+}
 
 const swapZ = () => {
   const previous = zA.value
@@ -774,5 +837,42 @@ const swapZ = () => {
 .overlay-label {
   color: #ffffff;
   font-size: 15px;
+}
+
+.popper-trigger {
+  flex-direction: row;
+  align-items: center;
+  height: 28px;
+  padding-left: 10px;
+  padding-right: 10px;
+  background-color: #78788024;
+  border-radius: 14px;
+  border-width: 1px;
+  border-color: #ffffff66;
+}
+
+.popper-trigger-label {
+  color: #1d1d1f;
+  font-size: 13px;
+}
+
+.popper-item {
+  height: 30px;
+  border-radius: 10px;
+  padding-left: 8px;
+  padding-right: 10px;
+  justify-content: center;
+}
+
+.popper-item-label {
+  color: #1d1d1f;
+  font-size: 13px;
+}
+
+.popper-sep {
+  height: 1px;
+  margin-top: 4px;
+  margin-bottom: 4px;
+  background-color: #00000014;
 }
 </style>

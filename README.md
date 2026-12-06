@@ -98,6 +98,7 @@ Vue updates are serialized into a declaration tree with stable node IDs. `intern
 
 - Vue SFC and Composition API through a custom `@vue/runtime-core` renderer
 - `View`, `Text`, `Button`, controlled single-line `Input` with a native blinking caret, `ScrollView`, and virtualized `VirtualList` components
+- macOS-style `Select` pop-up menus and hover `Tooltip`s on a shared `Popper` anchoring layer (flip, shift, edge margins) rendered by `PopperHost` above scroll clipping
 - Basic class styles, inline style objects, a small Flex subset, and nested scroll clipping
 - Time-based smooth wheel scrolling, draggable scrollbar thumbs with pressed-state transitions, and pointer capture outside the window
 - Fixed-height list virtualization with overscan and stable item keys

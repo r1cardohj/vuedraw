@@ -23,8 +23,11 @@ export {
   type TweenOptions,
 } from './motion'
 export { usePresence, type Presence, type PresenceStage } from './presence'
+export { usePointer, type PointerSnapshot } from './pointer'
+export { onKeydown, type KeydownListener } from './keys'
 export type {
   HostElement,
+  HostKeyEvent,
   HostPointerEvent,
   HostWheelEvent,
   LayoutEvent,

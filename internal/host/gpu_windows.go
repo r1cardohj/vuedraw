@@ -318,6 +318,7 @@ func (gpu *gpuContext) initialize() error {
 		{5, 4, 13 * 4},
 		{6, 4, 17 * 4},
 		{7, 4, 21 * 4},
+		{8, 4, 25 * 4},
 	}
 	for _, attribute := range attributes {
 		glEnableVertexAttribArray(attribute.index)
@@ -425,6 +426,9 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 		switch command.Kind {
 		case "rect":
 			vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, command.Radius)...)
+			ranges = appendDrawRange(ranges, first, 0, command.Clip)
+		case "shadow":
+			vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, -4)...)
 			ranges = appendDrawRange(ranges, first, 0, command.Clip)
 		case "image":
 			if tex := gpu.imageTexture(command.Src); tex != 0 {
@@ -599,6 +603,7 @@ layout(location=4) in float radius;
 layout(location=5) in vec4 radii;
 layout(location=6) in vec4 border;
 layout(location=7) in vec4 borderWidths;
+layout(location=8) in vec4 shadow;
 uniform vec2 viewport;
 out vec2 localPosition;
 out vec2 textureUV;
@@ -608,6 +613,7 @@ out float cornerRadius;
 out vec4 cornerRadii;
 out vec4 borderInfo;
 out vec4 borderWidthsInfo;
+out vec4 shadowInfo;
 void main() {
   vec2 normalized = position / viewport;
   gl_Position = vec4(normalized.x * 2.0 - 1.0, 1.0 - normalized.y * 2.0, 0.0, 1.0);
@@ -619,6 +625,7 @@ void main() {
   cornerRadii = radii;
   borderInfo = border;
   borderWidthsInfo = borderWidths;
+  shadowInfo = shadow;
 }
 `
 
@@ -631,6 +638,7 @@ in float cornerRadius;
 in vec4 cornerRadii;
 in vec4 borderInfo;
 in vec4 borderWidthsInfo;
+in vec4 shadowInfo;
 uniform sampler2D glyphTexture;
 uniform float textContrast;
 uniform float subpixelContrast;
@@ -647,7 +655,26 @@ vec3 subpixelCoverage(vec3 a, vec3 c, float contrast, float boost, vec4 g) {
   vec3 v = a * (k + 1.0) / (a * k + 1.0);
   return clamp(v + v * (1.0 - v) * ((g.x * c + g.y) * v + (g.z * c + g.w)), 0.0, 1.0);
 }
+float roundedBoxDistance(vec2 d, vec2 halfSize, vec4 radii) {
+  float radius = d.x < 0.0 ? (d.y < 0.0 ? radii.x : radii.z) : (d.y < 0.0 ? radii.y : radii.w);
+  radius = max(0.0, min(radius, min(halfSize.x, halfSize.y)));
+  vec2 q = abs(d) - (halfSize - vec2(radius));
+  return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+}
 void main() {
+  if (cornerRadius < -3.5) {
+    float blur = max(shadowInfo.z, 0.001);
+    float spread = shadowInfo.w;
+    vec2 halfSize = rectBounds.zw * 0.5 + vec2(spread);
+    vec2 d = localPosition - (rectBounds.xy + rectBounds.zw * 0.5 + shadowInfo.xy);
+    float distance = roundedBoxDistance(d, halfSize, cornerRadii + vec4(spread));
+    float alpha = 1.0 - smoothstep(-blur * 0.5, blur * 0.5, distance);
+    vec2 d0 = localPosition - (rectBounds.xy + rectBounds.zw * 0.5);
+    float distance0 = roundedBoxDistance(d0, rectBounds.zw * 0.5, cornerRadii);
+    alpha *= smoothstep(-0.5, 0.5, distance0);
+    outputColor = vec4(fillColor.rgb, fillColor.a * alpha);
+    return;
+  }
   if (cornerRadius < 0.0) {
     vec4 texel = texture(glyphTexture, textureUV);
     if (cornerRadius < -2.5) {

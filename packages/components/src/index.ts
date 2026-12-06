@@ -8,6 +8,10 @@ import { Progress } from './progress'
 import { Slider } from './slider'
 import { ToastHost } from './toast'
 import { Dialog } from './dialog'
+import { Popper, PopperHost } from './popper'
+import { Select } from './select'
+import { MenuItem } from './menu-item'
+import { Tooltip } from './tooltip'
 import { Image } from './image'
 import { Input } from './input'
 import { Link } from './link'
@@ -27,6 +31,11 @@ export { Progress } from './progress'
 export { Slider } from './slider'
 export { ToastHost } from './toast'
 export { Dialog } from './dialog'
+export { Popper, PopperHost, useAnchor, computePosition, containsRect } from './popper'
+export type { Rect, Size, Side, Alignment, Placement, PositionOptions, PositionResult } from './popper'
+export { Select, type SelectOption } from './select'
+export { MenuItem } from './menu-item'
+export { Tooltip } from './tooltip'
 export { showToast, dismissToast, type ToastKind, type ToastOptions } from './overlays'
 export { glass } from './glass'
 export { Image } from './image'
@@ -83,6 +92,11 @@ export const VuedrawComponents: Plugin = {
     app.component('Slider', Slider)
     app.component('ToastHost', ToastHost)
     app.component('Dialog', Dialog)
+    app.component('Popper', Popper)
+    app.component('PopperHost', PopperHost)
+    app.component('Select', Select)
+    app.component('MenuItem', MenuItem)
+    app.component('Tooltip', Tooltip)
     app.component('Image', Image)
     app.component('Input', Input)
     app.component('Link', Link)

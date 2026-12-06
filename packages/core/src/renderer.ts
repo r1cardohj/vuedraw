@@ -20,6 +20,8 @@ import {
 } from './events'
 import { serializeNativeFrame } from './native'
 import { onStylesChange } from './styles'
+import { updatePointer } from './pointer'
+import { dispatchGlobalKey } from './keys'
 
 let nextHostElementID = 1
 
@@ -139,6 +141,7 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   const app = vueApp as VuedrawApp
 
   host.setPointerHandler((event: HostPointerEvent) => {
+    updatePointer(event)
     const target = nativeElements.get(event.targetId ?? 0) ?? null
     if (event.type === 'pointerdown') {
       captured = target
@@ -153,7 +156,8 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
     dispatchNativeWheel(nativeElements.get(event.targetId ?? 0) ?? null, event)
   })
   host.setKeyHandler((event) => {
-    if (focused) dispatchKey(focused, event)
+    if (focused && dispatchKey(focused, event)) return
+    dispatchGlobalKey(event)
   })
   host.setTextInputHandler((text) => {
     if (focused) dispatchTextInput(focused, text)

@@ -492,6 +492,10 @@ func (e *Engine) layoutBox(node *Node, x, y, availableWidth, availableHeight flo
 		for index := range sizes {
 			sizes[index].Height = math.Max(0, innerHeight-margins[index].top-margins[index].bottom)
 		}
+	} else if !isRow && style.AlignItems == "stretch" {
+		for index := range sizes {
+			sizes[index].Width = math.Max(0, innerWidth-margins[index].left-margins[index].right)
+		}
 	}
 	justifyOffset := 0.0
 	if style.JustifyContent == "center" {
@@ -939,20 +943,26 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 	}
 	widths := borderWidths(style)
 	bordered := style.BorderColor != "" && (widths[0] > 0 || widths[1] > 0 || widths[2] > 0 || widths[3] > 0)
-	if style.BackgroundColor != "" || bordered {
+	shadows := parseBoxShadow(style.BoxShadow)
+	if style.BackgroundColor != "" || bordered || len(shadows) > 0 {
 		clip := parentClip
 		if parentClipped {
 			clip = intersectClip(parentClip, boxClip(box))
 		}
 		if !parentClipped || clip != nil {
-			fill := style.BackgroundColor
-			if fill == "" {
-				fill = "#00000000"
+			for _, s := range shadows {
+				commands = append(commands, Command{Owner: owner, Kind: "shadow", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: withOpacity(s.Color, opacity), Radius: style.BorderRadius, Radii: cornerRadii(style), Shadow: [4]float64{s.OffsetX, s.OffsetY, s.Blur, s.Spread}, Clip: clip})
 			}
-			commands = append(commands, Command{Owner: owner, Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: withOpacity(fill, opacity), Radius: style.BorderRadius, Radii: cornerRadii(style), BorderWidth: style.BorderWidth, BorderColor: withOpacity(style.BorderColor, opacity), BorderWidths: widths, Clip: clip})
-			if box.Node.Type == "button" {
-				if overlay := e.buttonOverlay(box.Node.ID); overlay != "" {
-					commands = append(commands, Command{Owner: owner, Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: withOpacity(overlay, opacity), Radius: style.BorderRadius, Radii: cornerRadii(style), Clip: clip})
+			if style.BackgroundColor != "" || bordered {
+				fill := style.BackgroundColor
+				if fill == "" {
+					fill = "#00000000"
+				}
+				commands = append(commands, Command{Owner: owner, Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: withOpacity(fill, opacity), Radius: style.BorderRadius, Radii: cornerRadii(style), BorderWidth: style.BorderWidth, BorderColor: withOpacity(style.BorderColor, opacity), BorderWidths: widths, Clip: clip})
+				if box.Node.Type == "button" {
+					if overlay := e.buttonOverlay(box.Node.ID); overlay != "" {
+						commands = append(commands, Command{Owner: owner, Kind: "rect", X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: withOpacity(overlay, opacity), Radius: style.BorderRadius, Radii: cornerRadii(style), Clip: clip})
+					}
 				}
 			}
 		}

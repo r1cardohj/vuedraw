@@ -81,12 +81,13 @@ export function dispatchDrag(element: HostElement | null, event: HostDragEvent):
   invokeHandler(element, name, event)
 }
 
-export function dispatchKey(element: HostElement, event: HostKeyEvent): void {
+export function dispatchKey(element: HostElement, event: HostKeyEvent): boolean {
   let current: HostNode | null = element
   while (current?.kind === 'element') {
-    if (invokeHandler(current, 'onKeydown', event)) return
+    if (invokeHandler(current, 'onKeydown', event)) return true
     current = current.parent
   }
+  return false
 }
 
 export function dispatchTextInput(element: HostElement, text: string): void {

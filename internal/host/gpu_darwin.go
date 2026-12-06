@@ -224,6 +224,9 @@ func (gpu *gpuContext) render(frame renderFrame) error {
 		case "rect":
 			vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, command.Radius)...)
 			ranges = appendDrawRange(ranges, first, 0, command.Clip)
+		case "shadow":
+			vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, -4)...)
+			ranges = appendDrawRange(ranges, first, 0, command.Clip)
 		case "image":
 			if tex := gpu.imageTexture(command.Src); tex != 0 {
 				vertices = append(vertices, quadVertices(command, 0, 0, 1, 1, -2)...)
@@ -453,6 +456,7 @@ typedef struct {
   packed_float4 radii;
   packed_float4 border;
   packed_float4 borderWidths;
+  packed_float4 shadow;
 } GPUVertex;
 
 typedef struct {
@@ -476,6 +480,7 @@ struct VertexOutput {
   float4 cornerRadii;
   float4 borderInfo;
   float4 borderWidthsInfo;
+  float4 shadowInfo;
 };
 
 vertex VertexOutput vuedrawVertex(
@@ -495,6 +500,7 @@ vertex VertexOutput vuedrawVertex(
   output.cornerRadii = float4(value.radii);
   output.borderInfo = float4(value.border);
   output.borderWidthsInfo = float4(value.borderWidths);
+  output.shadowInfo = float4(value.shadow);
   return output;
 }
 
@@ -511,11 +517,30 @@ float3 subpixelCoverage(float3 a, float3 c, float contrast, float boost, float4 
   return clamp(v + v * (1.0 - v) * ((g.x * c + g.y) * v + (g.z * c + g.w)), 0.0, 1.0);
 }
 
+float roundedBoxDistance(float2 d, float2 halfSize, float4 radii) {
+  float radius = d.x < 0.0 ? (d.y < 0.0 ? radii.x : radii.z) : (d.y < 0.0 ? radii.y : radii.w);
+  radius = max(0.0, min(radius, min(halfSize.x, halfSize.y)));
+  float2 q = abs(d) - (halfSize - float2(radius));
+  return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+}
+
 fragment float4 vuedrawFragment(
   VertexOutput input [[stage_in]],
   texture2d<float> glyphTexture [[texture(0)]],
   constant Viewport &viewport [[buffer(1)]]
 ) {
+  if (input.cornerRadius < -3.5) {
+    float blur = max(input.shadowInfo.z, 0.001);
+    float spread = input.shadowInfo.w;
+    float2 halfSize = input.rectBounds.zw * 0.5 + float2(spread);
+    float2 d = input.localPosition - (input.rectBounds.xy + input.rectBounds.zw * 0.5 + input.shadowInfo.xy);
+    float distance = roundedBoxDistance(d, halfSize, input.cornerRadii + float4(spread));
+    float alpha = 1.0 - smoothstep(-blur * 0.5, blur * 0.5, distance);
+    float2 d0 = input.localPosition - (input.rectBounds.xy + input.rectBounds.zw * 0.5);
+    float distance0 = roundedBoxDistance(d0, input.rectBounds.zw * 0.5, input.cornerRadii);
+    alpha *= smoothstep(-0.5, 0.5, distance0);
+    return float4(input.fillColor.rgb, input.fillColor.a * alpha);
+  }
   if (input.cornerRadius < 0.0) {
     constexpr sampler glyphSampler(filter::linear, address::clamp_to_edge);
     float4 texel = glyphTexture.sample(glyphSampler, input.textureUV);

@@ -1,5 +1,7 @@
 package host
 
+import "math"
+
 type gpuVertex struct {
 	Position [2]float32
 	UV       [2]float32
@@ -9,6 +11,7 @@ type gpuVertex struct {
 	Radii    [4]float32
 	Border   [4]float32
 	BorderWidths [4]float32
+	Shadow   [4]float32
 }
 
 type drawRange struct {
@@ -37,13 +40,21 @@ func appendDrawRange(ranges []drawRange, first int32, texture uint32, clip *clip
 }
 
 func quadVertices(command renderCommand, u0, v0, u1, v1 float64, radius float64) []gpuVertex {
+	x, y, w, h := command.X, command.Y, command.Width, command.Height
+	if radius < -3.5 {
+		pad := 2*command.Shadow[2] + math.Abs(command.Shadow[3]) + math.Abs(command.Shadow[0]) + math.Abs(command.Shadow[1]) + 1
+		x -= pad
+		y -= pad
+		w += 2 * pad
+		h += 2 * pad
+	}
 	corners := [][2]float64{
-		{command.X, command.Y},
-		{command.X + command.Width, command.Y},
-		{command.X + command.Width, command.Y + command.Height},
-		{command.X, command.Y},
-		{command.X + command.Width, command.Y + command.Height},
-		{command.X, command.Y + command.Height},
+		{x, y},
+		{x + w, y},
+		{x + w, y + h},
+		{x, y},
+		{x + w, y + h},
+		{x, y + h},
 	}
 	uv := [][2]float64{{u0, v0}, {u1, v0}, {u1, v1}, {u0, v0}, {u1, v1}, {u0, v1}}
 	clr := parseColor(command.Color)
@@ -88,6 +99,9 @@ func quadVertices(command renderCommand, u0, v0, u1, v1 float64, radius float64)
 			},
 			BorderWidths: [4]float32{
 				float32(bw[0]), float32(bw[1]), float32(bw[2]), float32(bw[3]),
+			},
+			Shadow: [4]float32{
+				float32(command.Shadow[0]), float32(command.Shadow[1]), float32(command.Shadow[2]), float32(command.Shadow[3]),
 			},
 		})
 	}

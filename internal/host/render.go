@@ -55,6 +55,7 @@ type renderCommand struct {
 	BorderWidth float64   `json:"borderWidth"`
 	BorderColor string    `json:"borderColor"`
 	BorderWidths [4]float64 `json:"borderWidths"`
+	Shadow     [4]float64 `json:"shadow"`
 	Text       string    `json:"text"`
 	Spans      string    `json:"spans"`
 	FontSize   float64   `json:"fontSize"`

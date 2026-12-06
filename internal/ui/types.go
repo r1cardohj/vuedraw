@@ -59,6 +59,8 @@ type Style struct {
 	BorderRightWidth        *float64 `json:"borderRightWidth"`
 	BorderBottomWidth       *float64 `json:"borderBottomWidth"`
 	BorderLeftWidth         *float64 `json:"borderLeftWidth"`
+	PointerEvents   string   `json:"pointerEvents"`
+	BoxShadow       string   `json:"boxShadow"`
 	Color           string   `json:"color"`
 	FontSize        float64  `json:"fontSize"`
 	FontWeight      any      `json:"fontWeight"`
@@ -125,6 +127,7 @@ type Command struct {
 	BorderWidth float64   `json:"borderWidth"`
 	BorderColor string    `json:"borderColor"`
 	BorderWidths [4]float64 `json:"borderWidths"`
+	Shadow       [4]float64 `json:"shadow"`
 	Text       string    `json:"text"`
 	Spans      string    `json:"spans"`
 	FontSize   float64   `json:"fontSize"`
@@ -282,16 +285,30 @@ func (e *Engine) HitTest(x, y float64) *Box {
 }
 
 func hitBoxes(boxes []*Box, x, y float64) *Box {
+	return hitBoxesInherited(boxes, x, y, false)
+}
+
+func hitBoxesInherited(boxes []*Box, x, y float64, inheritedNone bool) *Box {
 	for index := len(boxes) - 1; index >= 0; index-- {
 		box := boxes[index]
 		if x < box.X || y < box.Y || x > box.X+box.Width || y > box.Y+box.Height {
 			continue
 		}
-		if box.Scrollbar != nil && x >= box.Scrollbar.HitX && x <= box.Scrollbar.HitX+box.Scrollbar.HitWidth && y >= box.Scrollbar.Y && y <= box.Scrollbar.Y+box.Scrollbar.Height {
+		passThrough := inheritedNone
+		switch box.Node.Style.PointerEvents {
+		case "none":
+			passThrough = true
+		case "auto":
+			passThrough = false
+		}
+		if !passThrough && box.Scrollbar != nil && x >= box.Scrollbar.HitX && x <= box.Scrollbar.HitX+box.Scrollbar.HitWidth && y >= box.Scrollbar.Y && y <= box.Scrollbar.Y+box.Scrollbar.Height {
 			return box
 		}
-		if child := hitBoxes(box.Children, x, y); child != nil {
+		if child := hitBoxesInherited(box.Children, x, y, passThrough); child != nil {
 			return child
+		}
+		if passThrough {
+			continue
 		}
 		return box
 	}

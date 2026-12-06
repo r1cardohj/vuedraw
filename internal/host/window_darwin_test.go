@@ -67,8 +67,8 @@ func TestMetalScissorClampsToDrawable(t *testing.T) {
 }
 
 func TestMetalVertexLayout(t *testing.T) {
-	// Must match GPUVertex in metalShaderSource: 25 packed floats.
-	if got := unsafe.Sizeof(gpuVertex{}); got != 100 {
-		t.Fatalf("vertex stride = %d, want 100", got)
+	// Must match GPUVertex in metalShaderSource: 29 packed floats.
+	if got := unsafe.Sizeof(gpuVertex{}); got != 116 {
+		t.Fatalf("vertex stride = %d, want 116", got)
 	}
 }

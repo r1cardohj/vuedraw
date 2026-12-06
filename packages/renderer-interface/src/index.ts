@@ -21,7 +21,7 @@ export interface Style {
   flexGrow?: number
   flexShrink?: number
   flexDirection?: 'row' | 'column'
-  alignItems?: 'flex-start' | 'center' | 'flex-end'
+  alignItems?: 'flex-start' | 'center' | 'flex-end' | 'stretch'
   justifyContent?: 'flex-start' | 'center' | 'flex-end'
   /**
    * 'absolute' removes the element from flex flow; its containing block is
@@ -58,11 +58,34 @@ export interface Style {
   /** 'smooth' animates scrollTop prop changes with the native scroll easing. */
   scrollBehavior?: 'auto' | 'smooth'
   overflowY?: 'visible' | 'scroll' | 'hidden'
+  /**
+   * 'none' skips the element in pointer hit testing; inherits to children,
+   * which 'auto' re-enables. Default 'auto'.
+   */
+  pointerEvents?: 'auto' | 'none'
+  /**
+   * CSS outer shadows: 'offsetX offsetY blur spread color', comma-separated
+   * layers. Lengths are numbers or px; color is #RGB/#RRGGBB/#RRGGBBAA.
+   * 'inset' layers are ignored.
+   */
+  boxShadow?: string
   backgroundColor?: string
   borderRadius?: number
+  borderTopLeftRadius?: number
+  borderTopRightRadius?: number
+  borderBottomLeftRadius?: number
+  borderBottomRightRadius?: number
+  borderWidth?: number
+  borderColor?: string
+  borderTopWidth?: number
+  borderRightWidth?: number
+  borderBottomWidth?: number
+  borderLeftWidth?: number
   color?: string
   fontSize?: number
   fontWeight?: number | string
+  /** Line height as a multiple of fontSize; 0 takes the font's own spacing. */
+  lineHeight?: number
   wrap?: boolean
 }
 
