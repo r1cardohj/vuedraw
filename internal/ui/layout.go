@@ -379,6 +379,8 @@ func (e *Engine) resolveScrollbar(box *Box) *Scrollbar {
 
 func (e *Engine) layoutElement(node *Node, x, y, availableWidth, availableHeight float64, override *Size) *Box {
 	box := e.layoutElementInner(node, x, y, availableWidth, availableHeight, override)
+	box.AvailW = availableWidth
+	box.AvailH = availableHeight
 	if st := e.dragStates[node.ID]; st != nil && (st.offsetX != 0 || st.offsetY != 0) {
 		shiftBox(box, st.offsetX, st.offsetY)
 	}
@@ -1107,10 +1109,315 @@ func (e *Engine) Render(roots []*Node, focusedID int) Frame {
 	e.lastBoxes = boxes
 	e.lastCommands = commands
 	e.lastCaret = caret
+	e.laidOutViewport = e.viewport
 	for _, st := range e.dragStates {
 		st.appliedX, st.appliedY = st.offsetX, st.offsetY
 	}
 	return Frame{Viewport: e.viewport, Boxes: boxes, Commands: commands, Caret: caret}
+}
+
+// RenderPaint rebuilds the display list from the previous boxes without
+// re-running layout. It falls back to Render when the viewport changed,
+// the retained box tree no longer matches roots, or a transition is in flight.
+func (e *Engine) RenderPaint(roots []*Node, focusedID int) Frame {
+	if e.viewport != e.laidOutViewport || !e.paintTopologyMatches(roots) {
+		return e.Render(roots, focusedID)
+	}
+	e.syncCaret(roots, focusedID)
+	e.roots = roots
+	e.focusedID = focusedID
+	for _, root := range roots {
+		e.syncTransitions(root)
+	}
+	if e.transitionsInFlight() {
+		return e.Render(roots, focusedID)
+	}
+	boxes := e.lastBoxes
+	seen := make(map[int]bool)
+	for _, root := range roots {
+		markSeen(root, seen)
+	}
+	e.prune(seen)
+	e.boxes = boxes
+	e.reattach(boxes)
+	commands := []Command{}
+	for _, box := range boxes {
+		commands = append(commands, e.commands(box, focusedID, nil, false, "", 1)...)
+	}
+	var caret *Caret
+	if focusedID != 0 {
+		if box := findBox(boxes, focusedID); box != nil && isInputNode(box.Node) {
+			value := e.inputCaret(box)
+			caret = &value
+		}
+	}
+	e.lastBoxes = boxes
+	e.lastCommands = commands
+	e.lastCaret = caret
+	return Frame{Viewport: e.viewport, Boxes: boxes, Commands: commands, Caret: caret}
+}
+
+func (e *Engine) transitionsInFlight() bool {
+	for _, state := range e.transitions {
+		if state.inFlight() {
+			return true
+		}
+	}
+	return false
+}
+
+func concreteLength(value any) (float64, bool) {
+	switch value := value.(type) {
+	case float64:
+		return value, true
+	case int:
+		return float64(value), true
+	case string:
+		if strings.HasSuffix(value, "%") {
+			return 0, false
+		}
+		raw := strings.TrimSuffix(value, "px")
+		parsed, err := strconv.ParseFloat(raw, 64)
+		if err != nil {
+			return 0, false
+		}
+		return parsed, true
+	default:
+		return 0, false
+	}
+}
+
+func isLayoutBoundary(box *Box) bool {
+	if box == nil || box.Node == nil {
+		return false
+	}
+	style := box.Node.Style
+	if _, okW := concreteLength(style.Width); okW {
+		if _, okH := concreteLength(style.Height); okH {
+			return true
+		}
+	}
+	return style.OverflowY == "scroll" && box.Width > 0 && box.Height > 0
+}
+
+func boundarySelfStable(box *Box) bool {
+	if box == nil || box.Node == nil {
+		return false
+	}
+	style := box.Node.Style
+	if w, ok := concreteLength(style.Width); ok {
+		if h, ok := concreteLength(style.Height); ok {
+			return w == box.Width && h == box.Height
+		}
+	}
+	if style.OverflowY == "scroll" {
+		if w, ok := concreteLength(style.Width); ok && w != box.Width {
+			return false
+		}
+		if h, ok := concreteLength(style.Height); ok && h != box.Height {
+			return false
+		}
+		return true
+	}
+	return false
+}
+
+func (e *Engine) attachNodesToBoxes(roots []*Node) map[int]*Box {
+	index := make(map[int]*Box)
+	var walkBox func(*Box)
+	walkBox = func(box *Box) {
+		if box == nil || box.Node == nil {
+			return
+		}
+		index[box.Node.ID] = box
+		for _, child := range box.Children {
+			walkBox(child)
+		}
+	}
+	for _, box := range e.lastBoxes {
+		walkBox(box)
+	}
+	var walkNode func(*Node)
+	walkNode = func(node *Node) {
+		if box := index[node.ID]; box != nil {
+			box.Node = node
+		}
+		for _, child := range node.Children {
+			walkNode(child)
+		}
+	}
+	for _, root := range roots {
+		walkNode(root)
+	}
+	return index
+}
+
+func findLayoutBoundary(dirty *Box) *Box {
+	for current := dirty; current != nil; current = current.Parent {
+		if current.Parent == nil {
+			return nil
+		}
+		if isLayoutBoundary(current) && boundarySelfStable(current) {
+			return current
+		}
+	}
+	return nil
+}
+
+func replaceLaidOutBox(roots []*Box, old, next *Box) []*Box {
+	if old == nil || next == nil {
+		return roots
+	}
+	if old.Parent == nil {
+		for index, box := range roots {
+			if box == old {
+				next.Parent = nil
+				roots[index] = next
+				return roots
+			}
+		}
+		return roots
+	}
+	parent := old.Parent
+	for index, child := range parent.Children {
+		if child == old {
+			next.Parent = parent
+			parent.Children[index] = next
+			return roots
+		}
+	}
+	return roots
+}
+
+// RenderPartial relays out only subtrees under stable layout boundaries that
+// contain dirty node ids. It falls back to Render when no safe boundary exists.
+func (e *Engine) RenderPartial(roots []*Node, focusedID int, dirty []int) Frame {
+	if len(dirty) == 0 || len(e.lastBoxes) == 0 || e.viewport != e.laidOutViewport {
+		return e.Render(roots, focusedID)
+	}
+	e.syncCaret(roots, focusedID)
+	e.roots = roots
+	e.focusedID = focusedID
+	for _, root := range roots {
+		e.syncTransitions(root)
+	}
+	if e.transitionsInFlight() {
+		return e.Render(roots, focusedID)
+	}
+	index := e.attachNodesToBoxes(roots)
+	boundaries := make(map[int]*Box)
+	for _, id := range dirty {
+		box := index[id]
+		if box == nil {
+			return e.Render(roots, focusedID)
+		}
+		boundary := findLayoutBoundary(box)
+		if boundary == nil || boundary.Node == nil {
+			return e.Render(roots, focusedID)
+		}
+		boundaries[boundary.Node.ID] = boundary
+	}
+	boxes := e.lastBoxes
+	for _, boundary := range boundaries {
+		node := boundary.Node
+		// Pin the boundary's outer size. Overflow-scroll pages often get
+		// height from a parent flex-grow; measuring them alone expands to
+		// content, collapses MaxScrollY, and jumps ScrollTop to 0.
+		override := Size{Width: boundary.Width, Height: boundary.Height}
+		next := e.layoutElement(e.transitionNode(node), boundary.X, boundary.Y, boundary.AvailW, boundary.AvailH, &override)
+		boxes = replaceLaidOutBox(boxes, boundary, next)
+	}
+	seen := make(map[int]bool)
+	for _, root := range roots {
+		markSeen(root, seen)
+	}
+	e.prune(seen)
+	e.boxes = boxes
+	e.reattach(boxes)
+	commands := []Command{}
+	for _, box := range boxes {
+		commands = append(commands, e.commands(box, focusedID, nil, false, "", 1)...)
+	}
+	var caret *Caret
+	if focusedID != 0 {
+		if box := findBox(boxes, focusedID); box != nil && isInputNode(box.Node) {
+			value := e.inputCaret(box)
+			caret = &value
+		}
+	}
+	e.lastBoxes = boxes
+	e.lastCommands = commands
+	e.lastCaret = caret
+	e.laidOutViewport = e.viewport
+	for _, st := range e.dragStates {
+		st.appliedX, st.appliedY = st.offsetX, st.offsetY
+	}
+	return Frame{Viewport: e.viewport, Boxes: boxes, Commands: commands, Caret: caret}
+}
+
+// paintTopologyMatches refreshes Box.Node pointers and reports whether the
+// retained boxes still cover the same node ids and parent/child sets.
+func (e *Engine) paintTopologyMatches(roots []*Node) bool {
+	if len(e.lastBoxes) == 0 {
+		return false
+	}
+	boxes := make(map[int]*Box)
+	var index func(*Box)
+	index = func(box *Box) {
+		if box == nil || box.Node == nil {
+			return
+		}
+		boxes[box.Node.ID] = box
+		for _, child := range box.Children {
+			index(child)
+		}
+	}
+	for _, box := range e.lastBoxes {
+		index(box)
+	}
+	var check func(*Node, *Box) bool
+	check = func(node *Node, box *Box) bool {
+		if node == nil || box == nil || box.Node == nil || box.Node.ID != node.ID {
+			return false
+		}
+		box.Node = node
+		if len(box.Children) != len(node.Children) {
+			return false
+		}
+		childBoxes := make(map[int]*Box, len(box.Children))
+		for _, child := range box.Children {
+			if child.Node == nil {
+				return false
+			}
+			childBoxes[child.Node.ID] = child
+		}
+		for _, child := range node.Children {
+			childBox := childBoxes[child.ID]
+			if childBox == nil || !check(child, childBox) {
+				return false
+			}
+			delete(boxes, child.ID)
+		}
+		delete(boxes, node.ID)
+		return true
+	}
+	if len(e.lastBoxes) != len(roots) {
+		return false
+	}
+	rootBoxes := make(map[int]*Box, len(e.lastBoxes))
+	for _, box := range e.lastBoxes {
+		if box.Node == nil {
+			return false
+		}
+		rootBoxes[box.Node.ID] = box
+	}
+	for _, root := range roots {
+		box := rootBoxes[root.ID]
+		if box == nil || !check(root, box) {
+			return false
+		}
+	}
+	return len(boxes) == 0
 }
 
 func (e *Engine) reattach(boxes []*Box) {

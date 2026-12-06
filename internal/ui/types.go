@@ -169,6 +169,10 @@ type Box struct {
 	Y          float64
 	Width      float64
 	Height     float64
+	// AvailW/AvailH are the parent constraint space used for this box's
+	// last layoutElement call; RenderPartial reuses them at a boundary.
+	AvailW     float64
+	AvailH     float64
 	SX         float64
 	SY         float64
 	ScrollTop  float64
@@ -223,6 +227,7 @@ type Engine struct {
 	lastBoxes           []*Box
 	lastCommands        []Command
 	lastCaret           *Caret
+	laidOutViewport     Size
 }
 
 func NewEngine(measurer Measurer) *Engine {
