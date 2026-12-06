@@ -833,6 +833,13 @@ func (gpu *gpuContext) imageTexture(src string) uint32 {
 	return tex
 }
 
+func (gpu *gpuContext) evictImage(src string) {
+	if tex, ok := gpu.imageTextures[src]; ok {
+		glDeleteTextures(1, &tex)
+		delete(gpu.imageTextures, src)
+	}
+}
+
 func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange, command renderCommand) ([]gpuVertex, []drawRange) {
 	r := gpu.renderer
 	params := text.Params{Text: command.Text, Style: textStyle(command.FontSize, command.FontWeight, command.LineHeight), KeepSpaces: true}

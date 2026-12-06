@@ -50,6 +50,7 @@ const (
 	wmLButtonDown              = 0x0201
 	wmLButtonUp                = 0x0202
 	wmLButtonDblClk            = 0x0203
+	wmRButtonUp                = 0x0205
 	wmMouseWheel               = 0x020a
 	wmDisplayChange            = 0x007e
 	wmExitSizeMove             = 0x0232
@@ -273,6 +274,7 @@ func runNativeWindow(app *application) error {
 	app.scheduleTimer = host.scheduleTimer
 	app.cancelTimer = host.cancelTimer
 	app.flushPendingTimers()
+	app.flushPendingFrames()
 	app.frameTimestamp = host.frameTimestamp
 	app.native.notify = func() {
 		if host.hwnd != 0 {
@@ -557,14 +559,16 @@ func (host *nativeWindow) pointerClickCount(eventType string, lParam uintptr, cl
 		if box != nil {
 			target = box.Node.ID
 		}
-		if offset, ok := host.app.nativeUI.InputPointerOffset(box, eventType, float64(x), float64(y)); ok {
-			textOffset = offset
-		} else if eventType == "click" || eventType == "pointerdown" {
-			if offset, ok := host.app.nativeUI.TextPointerOffset(box, float64(x), float64(y)); ok {
+		if eventType != "contextmenu" {
+			if offset, ok := host.app.nativeUI.InputPointerOffset(box, eventType, float64(x), float64(y)); ok {
 				textOffset = offset
+			} else if eventType == "click" || eventType == "pointerdown" {
+				if offset, ok := host.app.nativeUI.TextPointerOffset(box, float64(x), float64(y)); ok {
+					textOffset = offset
+				}
 			}
+			host.app.nativeUI.Pointer(box, eventType, float64(x), float64(y))
 		}
-		host.app.nativeUI.Pointer(box, eventType, float64(x), float64(y))
 	}
 	if _, err := host.app.dispatchPointer(
 		goja.Undefined(), host.app.js.ToValue(eventType), host.app.js.ToValue(x),
@@ -736,6 +740,9 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		host.pointer("pointerup", lParam)
 		host.pointer("click", lParam)
 		releaseCapture()
+		return 0
+	case wmRButtonUp:
+		host.pointer("contextmenu", lParam)
 		return 0
 	case wmMouseWheel:
 		host.wheel(hwnd, wParam, lParam)
@@ -932,6 +939,7 @@ func (host *nativeWindow) present(_ uintptr) {
 			return
 		}
 		host.gpu = gpu
+		host.app.renderer.evictImage = gpu.evictImage
 	}
 	if host.composition != "" && host.app.renderer.frame.Caret != nil {
 		if err := host.gpu.render(withComposition(host.app.renderer, host.composition, host.app.renderer.frame)); err != nil {

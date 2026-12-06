@@ -74,6 +74,7 @@ type Node struct {
 	ID              int     `json:"id"`
 	Type            string  `json:"type"`
 	Src             string  `json:"src"`
+	Canvas          string  `json:"canvas"`
 	Text            string  `json:"text"`
 	Value           string  `json:"value"`
 	Placeholder     string  `json:"placeholder"`
@@ -117,6 +118,7 @@ type Command struct {
 	Kind       string    `json:"kind"`
 	Owner      int       `json:"owner"`
 	Src        string    `json:"src"`
+	Canvas     string    `json:"canvas"`
 	HoverSpan  int       `json:"hoverSpan"`
 	X          float64   `json:"x"`
 	Y          float64   `json:"y"`

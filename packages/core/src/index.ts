@@ -1,4 +1,4 @@
-export { computed, reactive, ref, watch } from '@vue/reactivity'
+export { computed, reactive, ref, shallowRef, watch } from '@vue/reactivity'
 export { bootstrapApp, installHmrRuntime } from './hmr'
 export { createApp, type VuedrawApp } from './renderer'
 export { dragTo } from './native'

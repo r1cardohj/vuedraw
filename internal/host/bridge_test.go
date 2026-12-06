@@ -114,6 +114,26 @@ globalThis.__vuedrawDesktop = {
 	}
 }
 
+func TestPendingAnimationFrames(t *testing.T) {
+	app, err := newApplicationFromSource("app.js", `
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
+};
+globalThis.frameID = globalThis.__vuedrawNative.requestAnimationFrame(() => {});
+globalThis.cancelledID = globalThis.__vuedrawNative.requestAnimationFrame(() => {});
+globalThis.__vuedrawNative.cancelAnimationFrame(globalThis.cancelledID);
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scheduled []int
+	app.scheduleFrame = func(id int) { scheduled = append(scheduled, id) }
+	app.flushPendingFrames()
+	if len(scheduled) != 1 || scheduled[0] != 1 {
+		t.Fatalf("scheduled frames = %v, want [1]", scheduled)
+	}
+}
+
 func TestAnimationFrames(t *testing.T) {
 	app, err := newApplicationFromSource("app.js", `
 globalThis.__vuedrawDesktop = {

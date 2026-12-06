@@ -612,6 +612,18 @@ func (gpu *gpuContext) imageTexture(src string) uint32 {
 	return id
 }
 
+func (gpu *gpuContext) evictImage(src string) {
+	id, ok := gpu.imageTextures[src]
+	if !ok {
+		return
+	}
+	if texture, ok := gpu.textures[id]; ok {
+		texture.Send(selector("release"))
+		delete(gpu.textures, id)
+	}
+	delete(gpu.imageTextures, src)
+}
+
 func (gpu *gpuContext) ensureNativeGlyph(command renderCommand, g text.Glyph, gi text.GlyphImage, subX int, shade text.Shade) *glyphEntry {
 	key := nativeGlyphKey(command, g, gpu.scale, subX, shade)
 	if entry, ok := gpu.glyphs.entries[key]; ok && !(entry.empty && gi.OK) {

@@ -10,6 +10,8 @@ import { ToastHost } from './toast'
 import { Dialog } from './dialog'
 import { Popper, PopperHost } from './popper'
 import { Select } from './select'
+import { ContextMenu } from './context-menu'
+import { Canvas } from './canvas'
 import { MenuItem } from './menu-item'
 import { Tooltip } from './tooltip'
 import { Image } from './image'
@@ -34,6 +36,8 @@ export { Dialog } from './dialog'
 export { Popper, PopperHost, useAnchor, computePosition, containsRect } from './popper'
 export type { Rect, Size, Side, Alignment, Placement, PositionOptions, PositionResult } from './popper'
 export { Select, type SelectOption } from './select'
+export { ContextMenu, type ContextMenuItem } from './context-menu'
+export { Canvas, CanvasContext2D, type CanvasFillRule, type CanvasLineCap, type CanvasLineJoin, type CanvasSegment } from './canvas'
 export { MenuItem } from './menu-item'
 export { Tooltip } from './tooltip'
 export { showToast, dismissToast, type ToastKind, type ToastOptions } from './overlays'
@@ -95,6 +99,8 @@ export const VuedrawComponents: Plugin = {
     app.component('Popper', Popper)
     app.component('PopperHost', PopperHost)
     app.component('Select', Select)
+    app.component('ContextMenu', ContextMenu)
+    app.component('Canvas', Canvas)
     app.component('MenuItem', MenuItem)
     app.component('Tooltip', Tooltip)
     app.component('Image', Image)

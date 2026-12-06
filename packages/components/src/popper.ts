@@ -289,6 +289,7 @@ const OverlayPanel = defineComponent({
         children.push(h('view', {
           style: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, pointerEvents: 'auto' },
           onClick: () => entry.onOutsidePress?.(),
+          onContextmenu: () => entry.onOutsidePress?.(),
         }))
       }
       children.push(h('view', {
@@ -334,7 +335,7 @@ export const PopperHost = defineComponent({
     const viewport = reactive<Size>({ width: 0, height: 0 })
     const pointer = usePointer()
     watch(pointer, (event) => {
-      if (event.type !== 'pointerdown') return
+      if (event.type !== 'pointerdown' && event.type !== 'contextmenu') return
       for (const entry of overlayEntries) {
         if (!entry.onOutsidePress || entry.catcher || entry.stage === 'leave') continue
         if (containsRect(entry.anchor, event.x, event.y)) continue

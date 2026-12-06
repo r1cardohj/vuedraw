@@ -43,7 +43,9 @@ type caretInfo struct {
 
 type renderCommand struct {
 	Kind       string    `json:"kind"`
+	Owner      int       `json:"owner"`
 	Src        string    `json:"src"`
+	Canvas     string    `json:"canvas"`
 	HoverSpan  int       `json:"hoverSpan"`
 	X          float64   `json:"x"`
 	Y          float64   `json:"y"`
@@ -97,6 +99,9 @@ type renderer struct {
 	measurements    map[measurementKey]size
 	native          *text.System
 	repaint         func()
+	scale           float64
+	evictImage      func(string)
+	canvasKeys      map[int]string
 }
 
 type measurementKey struct {
@@ -123,6 +128,8 @@ func newRenderer() (*renderer, error) {
 		semiBoldFaces: make(map[int]font.Face),
 		fallbackFaces: make(map[*opentype.Font]map[int]font.Face),
 		measurements:  make(map[measurementKey]size),
+		scale:         1,
+		canvasKeys:    make(map[int]string),
 	}
 	r.initNativeText()
 	return r, nil

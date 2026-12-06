@@ -54,6 +54,7 @@ type application struct {
 	timerCallbacks        map[int]goja.Callable
 	timerNextID           int
 	pendingTimers         map[int]float64
+	pendingFrames         map[int]struct{}
 	scheduleTimer         func(int, float64)
 	cancelTimer           func(int)
 	nativeFeatures        map[string]bool
@@ -81,7 +82,7 @@ func newApplicationConfigured(bundleName, bundle string, config Config) (*applic
 		renderer: renderer, invalidate: func() {}, native: newNativeBridgeState(), commands: vuedrawnative.NewRegistry(), config: config,
 		animationFrames: make(map[int]goja.Callable), animationNextID: 1,
 		timerCallbacks: make(map[int]goja.Callable), timerNextID: 1,
-		pendingTimers: make(map[int]float64),
+		pendingTimers: make(map[int]float64), pendingFrames: make(map[int]struct{}),
 	}
 	app.nativeLayouts = make(map[int]nativeLayoutSignature)
 	app.nativeAnimationFrames = make(map[int]func(float64))
@@ -182,19 +183,21 @@ func (app *application) setNativeFeatures(features []string) error {
 }
 
 func (app *application) requestAnimationFrame(callback goja.Callable) (int, error) {
-	if app.scheduleFrame == nil {
-		return 0, fmt.Errorf("animation frames require a running window")
-	}
 	id := app.animationNextID
 	app.animationNextID++
 	app.animationFrames[id] = callback
-	app.scheduleFrame(id)
+	if app.scheduleFrame != nil {
+		app.scheduleFrame(id)
+	} else {
+		app.pendingFrames[id] = struct{}{}
+	}
 	return id, nil
 }
 
 func (app *application) cancelAnimationFrame(id int) {
 	delete(app.animationFrames, id)
 	delete(app.nativeAnimationFrames, id)
+	delete(app.pendingFrames, id)
 	if app.cancelFrame != nil {
 		app.cancelFrame(id)
 	}
@@ -262,6 +265,18 @@ func (app *application) flushPendingTimers() {
 		delete(app.pendingTimers, id)
 		if _, ok := app.timerCallbacks[id]; ok {
 			app.scheduleTimer(id, ms)
+		}
+	}
+}
+
+func (app *application) flushPendingFrames() {
+	if app.scheduleFrame == nil {
+		return
+	}
+	for id := range app.pendingFrames {
+		delete(app.pendingFrames, id)
+		if _, ok := app.animationFrames[id]; ok {
+			app.scheduleFrame(id)
 		}
 	}
 }

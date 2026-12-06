@@ -70,6 +70,8 @@ Each application also owns its development command:
 ```bash
 npm run dev --workspace @vuedraw/counter
 npm run dev:todo
+npm run dev:canvas
+npm run dev:paint
 ```
 
 ## Build
@@ -98,6 +100,7 @@ Vue updates are serialized into a declaration tree with stable node IDs. `intern
 
 - Vue SFC and Composition API through a custom `@vue/runtime-core` renderer
 - `View`, `Text`, `Button`, controlled single-line `Input` with a native blinking caret, `ScrollView`, and virtualized `VirtualList` components
+- `Canvas` with a Canvas2D-style command recorder (paths, beziers, arcs, fills, strokes, text, transforms) rasterized natively into GPU textures, and `ContextMenu` opened by right click or Ctrl+click
 - macOS-style `Select` pop-up menus and hover `Tooltip`s on a shared `Popper` anchoring layer (flip, shift, edge margins) rendered by `PopperHost` above scroll clipping
 - Basic class styles, inline style objects, a small Flex subset, and nested scroll clipping
 - Time-based smooth wheel scrolling, draggable scrollbar thumbs with pressed-state transitions, and pointer capture outside the window
@@ -110,7 +113,7 @@ Vue updates are serialized into a declaration tree with stable node IDs. `intern
 - CPU-rasterized glyph images rendered as cached GPU textures, with Retina-scale rasterization on macOS
 - System font fallback for CJK and other glyphs missing from the embedded fonts
 - IME composition input through IMM32 on Windows and `NSTextInputClient` on macOS
-- Native pointer and wheel events, animation-frame scheduling, keyboard input, focus, resizing, minimum window sizes, and on-demand redraws on both platforms
+- Native pointer and wheel events, right-click `contextmenu` events, animation-frame scheduling, keyboard input, focus, resizing, minimum window sizes, and on-demand redraws on both platforms
 - Zero CGo and no third-party windowing or graphics engine
 
 ## Checks
@@ -164,9 +167,11 @@ packages/native/             Promise-based native APIs
 native/fs, native/http       Optional native command implementations
 packages/renderer-desktop/   goja RenderHost adapter
 packages/cli/                Scaffolding, Vite config, and application commands
-packages/components/         View, Text, Button, Input, ScrollView, VirtualList
+packages/components/         View, Text, Button, Input, ScrollView, VirtualList, Canvas, ContextMenu
 apps/counter/                Counter Vue SFC example
 apps/todo/                   Todo input and list example
+apps/canvas/                 Canvas drawing and context menu example
+apps/paint/                  Pointer painting with layered canvases
 vuedraw.go, bundle.go        Public Go library: NewApp/Run and bundle loading
 internal/ui/                 Platform-independent Go layout, scrolling, and display lists
 internal/host/               goja and the custom Windows/macOS backends

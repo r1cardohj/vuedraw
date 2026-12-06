@@ -139,6 +139,7 @@ export interface NativeNode {
   id: number
   type: string
   src: string
+  canvas: string
   text: string
   value: string
   placeholder: string
@@ -182,7 +183,7 @@ export interface LayoutEvent {
 }
 
 export interface HostPointerEvent {
-  type: 'click' | 'pointerdown' | 'pointerup' | 'pointermove'
+  type: 'click' | 'pointerdown' | 'pointerup' | 'pointermove' | 'contextmenu'
   x: number
   y: number
   targetId?: number

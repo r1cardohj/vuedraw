@@ -29,6 +29,7 @@ function pointerHandlerName(type: HostPointerEvent['type']): string {
     case 'pointerup': return 'onPointerup'
     case 'pointermove': return 'onPointermove'
     case 'click': return 'onClick'
+    case 'contextmenu': return 'onContextmenu'
   }
 }
 

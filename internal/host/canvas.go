@@ -1,0 +1,709 @@
+package host
+
+import (
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"math"
+	"sort"
+	"strconv"
+	"strings"
+
+	xdraw "golang.org/x/image/draw"
+	"golang.org/x/image/math/fixed"
+)
+
+type canvasPayload struct {
+	W   int        `json:"w"`
+	H   int        `json:"h"`
+	V   int        `json:"v"`
+	Ops []canvasOp `json:"ops"`
+}
+
+type canvasOp struct {
+	Op    string      `json:"op"`
+	X     float64     `json:"x"`
+	Y     float64     `json:"y"`
+	W     float64     `json:"w"`
+	H     float64     `json:"h"`
+	Color string      `json:"color"`
+	Alpha float64     `json:"alpha"`
+	TF    [6]float64  `json:"tf"`
+	Path  []canvasSeg `json:"path"`
+	Rule  string      `json:"rule"`
+	LW    float64     `json:"lw"`
+	Cap   string      `json:"cap"`
+	Join  string      `json:"join"`
+	ML    float64     `json:"ml"`
+	Text  string      `json:"text"`
+	FS    float64     `json:"fs"`
+	FW    any         `json:"fw"`
+	Src   string      `json:"src"`
+}
+
+type canvasSeg struct {
+	T string    `json:"t"`
+	P []float64 `json:"p"`
+}
+
+type canvasPoint struct{ x, y float64 }
+
+type canvasPoly struct {
+	pts    []canvasPoint
+	closed bool
+}
+
+// canvasTransform maps user-space points to device pixels: the op's affine
+// matrix followed by the display scale.
+type canvasTransform struct {
+	a, b, c, d, e, f float64
+}
+
+func newCanvasTransform(tf [6]float64, scale float64) canvasTransform {
+	if tf == ([6]float64{}) {
+		tf = [6]float64{1, 0, 0, 1, 0, 0}
+	}
+	return canvasTransform{tf[0] * scale, tf[1] * scale, tf[2] * scale, tf[3] * scale, tf[4] * scale, tf[5] * scale}
+}
+
+func (t canvasTransform) apply(x, y float64) canvasPoint {
+	return canvasPoint{t.a*x + t.c*y + t.e, t.b*x + t.d*y + t.f}
+}
+
+func (t canvasTransform) scale() float64 {
+	return math.Sqrt(math.Abs(t.a*t.d - t.b*t.c))
+}
+
+func canvasRectPoly(x, y, w, h float64, t canvasTransform) canvasPoly {
+	return canvasPoly{pts: []canvasPoint{
+		t.apply(x, y), t.apply(x+w, y), t.apply(x+w, y+h), t.apply(x, y+h),
+	}, closed: true}
+}
+
+// flattenCanvasPath turns recorded segments into device-space polylines,
+// subdividing beziers until they lie within half a device pixel of their
+// chord and sampling arcs about every 1.5 device pixels.
+func flattenCanvasPath(segs []canvasSeg, t canvasTransform) []canvasPoly {
+	var polys []canvasPoly
+	var pts []canvasPoint
+	var current, start canvasPoint
+	hasCurrent := false
+	flush := func(closed bool) {
+		if len(pts) >= 2 {
+			polys = append(polys, canvasPoly{pts: pts, closed: closed})
+		}
+		pts = nil
+	}
+	appendPoint := func(p canvasPoint) {
+		if !hasCurrent {
+			pts = append(pts, p)
+			current = p
+			start = p
+			hasCurrent = true
+			return
+		}
+		pts = append(pts, p)
+		current = p
+	}
+	tol := 0.5
+	var cubic func(p0, p1, p2, p3 canvasPoint, depth int)
+	cubic = func(p0, p1, p2, p3 canvasPoint, depth int) {
+		if depth >= 24 || canvasFlatEnough(p0, p1, p2, p3, tol) {
+			appendPoint(p3)
+			return
+		}
+		m01 := canvasMid(p0, p1)
+		m12 := canvasMid(p1, p2)
+		m23 := canvasMid(p2, p3)
+		m012 := canvasMid(m01, m12)
+		m123 := canvasMid(m12, m23)
+		mid := canvasMid(m012, m123)
+		cubic(p0, m01, m012, mid, depth+1)
+		cubic(mid, m123, m23, p3, depth+1)
+	}
+	for _, seg := range segs {
+		p := seg.P
+		switch seg.T {
+		case "M":
+			if len(p) >= 2 {
+				flush(false)
+				hasCurrent = false
+				appendPoint(t.apply(p[0], p[1]))
+				start = current
+			}
+		case "L":
+			if len(p) >= 2 {
+				appendPoint(t.apply(p[0], p[1]))
+			}
+		case "C":
+			if len(p) >= 6 && hasCurrent {
+				cubic(current, t.apply(p[0], p[1]), t.apply(p[2], p[3]), t.apply(p[4], p[5]), 0)
+			}
+		case "Q":
+			if len(p) >= 4 && hasCurrent {
+				c0 := current
+				c1 := t.apply(p[0], p[1])
+				end := t.apply(p[2], p[3])
+				// A quadratic is a cubic with control points at 1/3 and 2/3.
+				cp1 := canvasPoint{c0.x + 2*(c1.x-c0.x)/3, c0.y + 2*(c1.y-c0.y)/3}
+				cp2 := canvasPoint{end.x + 2*(c1.x-end.x)/3, end.y + 2*(c1.y-end.y)/3}
+				cubic(c0, cp1, cp2, end, 0)
+			}
+		case "A":
+			if len(p) >= 6 && p[2] > 0 {
+				cx, cy, r, a0, a1 := p[0], p[1], p[2], p[3], p[4]
+				ccw := p[5] != 0
+				twoPi := 2 * math.Pi
+				sweep := a1 - a0
+				if ccw {
+					if sweep > 0 {
+						sweep -= twoPi * math.Ceil(sweep/twoPi)
+					}
+					if sweep < -twoPi {
+						sweep = -twoPi
+					}
+				} else {
+					if sweep < 0 {
+						sweep += twoPi * math.Ceil(-sweep/twoPi)
+					}
+					if sweep > twoPi {
+						sweep = twoPi
+					}
+				}
+				if sweep != 0 {
+					steps := int(math.Ceil(math.Abs(sweep) * r * t.scale() / 1.5))
+					steps = max(4, min(1024, steps))
+					for i := 1; i <= steps; i++ {
+						angle := a0 + sweep*float64(i)/float64(steps)
+						appendPoint(t.apply(cx+r*math.Cos(angle), cy+r*math.Sin(angle)))
+					}
+				}
+			}
+		case "Z":
+			if hasCurrent {
+				if len(pts) >= 2 {
+					pts = append(pts, start)
+				}
+				flush(true)
+				current = start
+				hasCurrent = true
+				pts = []canvasPoint{start}
+			}
+		}
+	}
+	flush(false)
+	return polys
+}
+
+func canvasMid(a, b canvasPoint) canvasPoint {
+	return canvasPoint{(a.x + b.x) / 2, (a.y + b.y) / 2}
+}
+
+func canvasFlatEnough(p0, p1, p2, p3 canvasPoint, tol float64) bool {
+	return canvasPointLineDistance(p1, p0, p3) <= tol && canvasPointLineDistance(p2, p0, p3) <= tol
+}
+
+func canvasPointLineDistance(p, a, b canvasPoint) float64 {
+	dx, dy := b.x-a.x, b.y-a.y
+	length := math.Hypot(dx, dy)
+	if length == 0 {
+		return math.Hypot(p.x-a.x, p.y-a.y)
+	}
+	return math.Abs(dy*p.x-dx*p.y+b.x*a.y-b.y*a.x) / length
+}
+
+type canvasCrossing struct {
+	x   float64
+	dir int
+}
+
+// canvasRowSpans returns the inside spans of the polygons at scanline sy,
+// by the nonzero or evenodd fill rule.
+func canvasRowSpans(polys []canvasPoly, sy float64, evenOdd bool, crossings *[]canvasCrossing) [][2]float64 {
+	list := (*crossings)[:0]
+	for _, poly := range polys {
+		pts := poly.pts
+		for i := range pts {
+			a := pts[i]
+			b := pts[(i+1)%len(pts)]
+			if !poly.closed && i == len(pts)-1 {
+				break
+			}
+			if (a.y <= sy && b.y > sy) || (b.y <= sy && a.y > sy) {
+				x := a.x + (sy-a.y)/(b.y-a.y)*(b.x-a.x)
+				dir := 1
+				if b.y < a.y {
+					dir = -1
+				}
+				list = append(list, canvasCrossing{x: x, dir: dir})
+			}
+		}
+	}
+	*crossings = list
+	if len(list) < 2 {
+		return nil
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].x < list[j].x })
+	var spans [][2]float64
+	winding := 0
+	count := 0
+	start := 0.0
+	inside := false
+	for _, c := range list {
+		wasInside := inside
+		winding += c.dir
+		count++
+		if evenOdd {
+			inside = count%2 == 1
+		} else {
+			inside = winding != 0
+		}
+		if inside && !wasInside {
+			start = c.x
+		} else if !inside && wasInside {
+			if c.x > start {
+				spans = append(spans, [2]float64{start, c.x})
+			}
+		}
+	}
+	return spans
+}
+
+// rasterizeCanvasPolys emits antialiased coverage for the filled polygons:
+// exact horizontal coverage with two vertical samples per pixel row.
+func rasterizeCanvasPolys(polys []canvasPoly, evenOdd bool, width, height int, emit func(x, y int, cov float64)) {
+	if len(polys) == 0 {
+		return
+	}
+	minY, maxY := math.Inf(1), math.Inf(-1)
+	for _, poly := range polys {
+		for _, p := range poly.pts {
+			minY = math.Min(minY, p.y)
+			maxY = math.Max(maxY, p.y)
+		}
+	}
+	y0 := max(0, int(math.Floor(minY)))
+	y1 := min(height-1, int(math.Ceil(maxY)))
+	var crossings []canvasCrossing
+	coverage := make([]float64, width)
+	for y := y0; y <= y1; y++ {
+		clear(coverage)
+		for _, sample := range [2]float64{float64(y) + 0.25, float64(y) + 0.75} {
+			for _, span := range canvasRowSpans(polys, sample, evenOdd, &crossings) {
+				x0 := max(0, int(math.Floor(span[0])))
+				x1 := min(width-1, int(math.Ceil(span[1]))-1)
+				for x := x0; x <= x1; x++ {
+					overlap := math.Min(span[1], float64(x+1)) - math.Max(span[0], float64(x))
+					if overlap > 0 {
+						coverage[x] += overlap * 0.5
+					}
+				}
+			}
+		}
+		for x, cov := range coverage {
+			if cov > 0 {
+				emit(x, y, min(1, cov))
+			}
+		}
+	}
+}
+
+// rasterizeCanvasDisk emits antialiased coverage of a filled circle.
+func rasterizeCanvasDisk(cx, cy, r float64, width, height int, emit func(x, y int, cov float64)) {
+	if r <= 0 {
+		return
+	}
+	y0 := max(0, int(math.Floor(cy-r)))
+	y1 := min(height-1, int(math.Ceil(cy+r)))
+	x0 := max(0, int(math.Floor(cx-r)))
+	x1 := min(width-1, int(math.Ceil(cx+r)))
+	if x1 < x0 || y1 < y0 {
+		return
+	}
+	row := make([]float64, x1-x0+1)
+	for y := y0; y <= y1; y++ {
+		clear(row)
+		for _, sample := range [2]float64{float64(y) + 0.25, float64(y) + 0.75} {
+			dy := sample - cy
+			if math.Abs(dy) >= r {
+				continue
+			}
+			dx := math.Sqrt(r*r - dy*dy)
+			lo := max(x0, int(math.Floor(cx-dx)))
+			hi := min(x1, int(math.Ceil(cx+dx))-1)
+			for x := lo; x <= hi; x++ {
+				overlap := math.Min(cx+dx, float64(x+1)) - math.Max(cx-dx, float64(x))
+				if overlap > 0 {
+					row[x-x0] += overlap * 0.5
+				}
+			}
+		}
+		for x := x0; x <= x1; x++ {
+			if cov := row[x-x0]; cov > 0 {
+				emit(x, y, min(1, cov))
+			}
+		}
+	}
+}
+
+func canvasBlend(target *image.RGBA, x, y int, clr color.NRGBA, alpha float64) {
+	if alpha <= 0 {
+		return
+	}
+	a := float64(clr.A) / 255 * alpha
+	if a <= 0 {
+		return
+	}
+	i := y*target.Stride + x*4
+	keep := 1 - a
+	target.Pix[i] = uint8(min(255, float64(clr.R)*a+float64(target.Pix[i])*keep))
+	target.Pix[i+1] = uint8(min(255, float64(clr.G)*a+float64(target.Pix[i+1])*keep))
+	target.Pix[i+2] = uint8(min(255, float64(clr.B)*a+float64(target.Pix[i+2])*keep))
+	target.Pix[i+3] = uint8(min(255, a*255+float64(target.Pix[i+3])*keep))
+}
+
+func canvasErase(target *image.RGBA, x, y int, cov float64) {
+	i := y*target.Stride + x*4
+	keep := 1 - cov
+	target.Pix[i] = uint8(float64(target.Pix[i]) * keep)
+	target.Pix[i+1] = uint8(float64(target.Pix[i+1]) * keep)
+	target.Pix[i+2] = uint8(float64(target.Pix[i+2]) * keep)
+	target.Pix[i+3] = uint8(float64(target.Pix[i+3]) * keep)
+}
+
+// strokeCanvasPolys accumulates stroke coverage into a mask, then composites
+// it once so overlapping segments, caps and joins do not double-blend. Only
+// the mask's dirty rectangle is cleared and composited; it is returned for
+// the next stroke to clear.
+func strokeCanvasPolys(target *image.RGBA, polys []canvasPoly, t canvasTransform, op canvasOp, mask []byte, prevDirty image.Rectangle) image.Rectangle {
+	width, height := target.Bounds().Dx(), target.Bounds().Dy()
+	for y := prevDirty.Min.Y; y < prevDirty.Max.Y; y++ {
+		row := mask[y*width:][:width]
+		clear(row[prevDirty.Min.X:prevDirty.Max.X])
+	}
+	dirty := image.Rectangle{}
+	mark := func(x, y int, cov float64) {
+		i := y*width + x
+		if v := byte(cov * 255); v > mask[i] {
+			mask[i] = v
+		}
+		if dirty.Empty() {
+			dirty = image.Rect(x, y, x+1, y+1)
+		} else {
+			dirty = dirty.Union(image.Rect(x, y, x+1, y+1))
+		}
+	}
+	half := op.LW * t.scale() / 2
+	if half <= 0 {
+		return dirty
+	}
+	miterLimit := op.ML
+	if miterLimit <= 0 {
+		miterLimit = 10
+	}
+	addPoly := func(pts []canvasPoint) {
+		if len(pts) < 3 {
+			return
+		}
+		rasterizeCanvasPolys([]canvasPoly{{pts: pts, closed: true}}, false, width, height, mark)
+	}
+	addDisk := func(p canvasPoint) {
+		rasterizeCanvasDisk(p.x, p.y, half, width, height, mark)
+	}
+	segment := func(a, b canvasPoint) {
+		dx, dy := b.x-a.x, b.y-a.y
+		length := math.Hypot(dx, dy)
+		if length == 0 {
+			return
+		}
+		ux, uy := dx/length, dy/length
+		nx, ny := -uy*half, ux*half
+		if op.Cap == "square" {
+			a = canvasPoint{a.x - ux*half, a.y - uy*half}
+			b = canvasPoint{b.x + ux*half, b.y + uy*half}
+		}
+		addPoly([]canvasPoint{
+			{a.x + nx, a.y + ny}, {b.x + nx, b.y + ny},
+			{b.x - nx, b.y - ny}, {a.x - nx, a.y - ny},
+		})
+		if op.Cap == "round" {
+			addDisk(a)
+			addDisk(b)
+		}
+	}
+	join := func(prev, v, next canvasPoint) {
+		d1x, d1y := v.x-prev.x, v.y-prev.y
+		d2x, d2y := next.x-v.x, next.y-v.y
+		l1, l2 := math.Hypot(d1x, d1y), math.Hypot(d2x, d2y)
+		if l1 == 0 || l2 == 0 {
+			return
+		}
+		n1x, n1y := -d1y/l1*half, d1x/l1*half
+		n2x, n2y := -d2y/l2*half, d2x/l2*half
+		if op.Join == "round" {
+			addDisk(v)
+			return
+		}
+		cross := d1x*d2y - d1y*d2x
+		if math.Abs(cross) < 1e-9 {
+			return
+		}
+		// Bevel triangles on both sides of the joint.
+		side := 1.0
+		if cross < 0 {
+			side = -1
+		}
+		addPoly([]canvasPoint{v, {v.x + n1x*side, v.y + n1y*side}, {v.x + n2x*side, v.y + n2y*side}})
+		addPoly([]canvasPoint{v, {v.x - n1x*side, v.y - n1y*side}, {v.x - n2x*side, v.y - n2y*side}})
+		if op.Join != "miter" {
+			return
+		}
+		mx, my := n1x+n2x, n1y+n2y
+		ml := math.Hypot(mx, my)
+		if ml < 1e-9 {
+			return
+		}
+		mx, my = mx/ml, my/ml
+		cosHalf := mx*n1x/half + my*n1y/half
+		if cosHalf <= 1e-6 {
+			return
+		}
+		miterLength := half / cosHalf
+		if miterLength > miterLimit*half {
+			return
+		}
+		addPoly([]canvasPoint{v, {v.x + n1x, v.y + n1y}, {v.x + mx*miterLength, v.y + my*miterLength}, {v.x + n2x, v.y + n2y}})
+		addPoly([]canvasPoint{v, {v.x - n1x, v.y - n1y}, {v.x - mx*miterLength, v.y - my*miterLength}, {v.x - n2x, v.y - n2y}})
+	}
+	for _, poly := range polys {
+		pts := poly.pts
+		if len(pts) < 2 {
+			continue
+		}
+		for i := 0; i+1 < len(pts); i++ {
+			segment(pts[i], pts[i+1])
+		}
+		if poly.closed {
+			segment(pts[len(pts)-1], pts[0])
+		}
+		for i := 1; i+1 < len(pts); i++ {
+			join(pts[i-1], pts[i], pts[i+1])
+		}
+		if poly.closed && len(pts) >= 3 {
+			join(pts[len(pts)-2], pts[len(pts)-1], pts[0])
+			join(pts[len(pts)-1], pts[0], pts[1])
+		}
+	}
+	clr := canvasColor(op.Color)
+	for y := dirty.Min.Y; y < dirty.Max.Y; y++ {
+		for x := dirty.Min.X; x < dirty.Max.X; x++ {
+			if v := mask[y*width+x]; v > 0 {
+				canvasBlend(target, x, y, clr, op.Alpha*float64(v)/255)
+			}
+		}
+	}
+	return dirty
+}
+
+var canvasNamedColors = map[string]color.NRGBA{
+	"transparent": {},
+	"black":       {A: 255},
+	"white":       {R: 255, G: 255, B: 255, A: 255},
+	"red":         {R: 255, A: 255},
+	"green":       {G: 128, A: 255},
+	"blue":        {B: 255, A: 255},
+	"yellow":      {R: 255, G: 255, A: 255},
+	"cyan":        {G: 255, B: 255, A: 255},
+	"magenta":     {R: 255, B: 255, A: 255},
+	"orange":      {R: 255, G: 165, A: 255},
+	"purple":      {R: 128, B: 128, A: 255},
+	"pink":        {R: 255, G: 192, B: 203, A: 255},
+	"gray":        {R: 128, G: 128, B: 128, A: 255},
+	"grey":        {R: 128, G: 128, B: 128, A: 255},
+}
+
+func canvasColor(value string) color.NRGBA {
+	value = strings.TrimSpace(value)
+	if clr, ok := canvasNamedColors[strings.ToLower(value)]; ok {
+		return clr
+	}
+	if strings.HasPrefix(value, "rgb(") || strings.HasPrefix(value, "rgba(") {
+		open := strings.IndexByte(value, '(')
+		end := strings.IndexByte(value, ')')
+		if open >= 0 && end > open {
+			fields := strings.Split(value[open+1:end], ",")
+			var nums [4]float64
+			nums[3] = 1
+			for i := 0; i < len(fields) && i < 4; i++ {
+				field := strings.TrimSpace(fields[i])
+				if strings.HasSuffix(field, "%") {
+					parsed, err := strconv.ParseFloat(strings.TrimSuffix(field, "%"), 64)
+					if err == nil {
+						nums[i] = parsed * 255 / 100
+					}
+				} else {
+					parsed, _ := strconv.ParseFloat(field, 64)
+					nums[i] = parsed
+				}
+			}
+			return color.NRGBA{
+				R: uint8(max(0, min(255, math.Round(nums[0])))),
+				G: uint8(max(0, min(255, math.Round(nums[1])))),
+				B: uint8(max(0, min(255, math.Round(nums[2])))),
+				A: uint8(max(0, min(255, math.Round(nums[3]*255)))),
+			}
+		}
+	}
+	return parseColor(value)
+}
+
+// rasterizeCanvas paints a recorded command list into a transparent bitmap
+// at the display scale.
+func (r *renderer) rasterizeCanvas(payload *canvasPayload, scale float64) *image.RGBA {
+	width := max(1, int(math.Ceil(float64(payload.W)*scale)))
+	height := max(1, int(math.Ceil(float64(payload.H)*scale)))
+	target := image.NewRGBA(image.Rect(0, 0, width, height))
+	mask := make([]byte, width*height)
+	strokeDirty := image.Rectangle{}
+	for _, op := range payload.Ops {
+		t := newCanvasTransform(op.TF, scale)
+		switch op.Op {
+		case "fillRect":
+			clr := canvasColor(op.Color)
+			poly := canvasRectPoly(op.X, op.Y, op.W, op.H, t)
+			rasterizeCanvasPolys([]canvasPoly{poly}, false, width, height, func(x, y int, cov float64) {
+				canvasBlend(target, x, y, clr, op.Alpha*cov)
+			})
+		case "clearRect":
+			poly := canvasRectPoly(op.X, op.Y, op.W, op.H, t)
+			rasterizeCanvasPolys([]canvasPoly{poly}, false, width, height, func(x, y int, cov float64) {
+				canvasErase(target, x, y, cov)
+			})
+		case "strokeRect":
+			poly := canvasRectPoly(op.X, op.Y, op.W, op.H, t)
+			strokeDirty = strokeCanvasPolys(target, []canvasPoly{poly}, t, op, mask, strokeDirty)
+		case "fill":
+			polys := flattenCanvasPath(op.Path, t)
+			clr := canvasColor(op.Color)
+			rasterizeCanvasPolys(polys, op.Rule == "evenodd", width, height, func(x, y int, cov float64) {
+				canvasBlend(target, x, y, clr, op.Alpha*cov)
+			})
+		case "stroke":
+			polys := flattenCanvasPath(op.Path, t)
+			strokeDirty = strokeCanvasPolys(target, polys, t, op, mask, strokeDirty)
+		case "fillText":
+			r.canvasText(target, op, t)
+		case "drawImage":
+			r.canvasImage(target, op, t)
+		}
+	}
+	return target
+}
+
+func (r *renderer) canvasText(target *image.RGBA, op canvasOp, t canvasTransform) {
+	pos := t.apply(op.X, op.Y)
+	size := op.FS * t.scale()
+	if size <= 0 {
+		return
+	}
+	clr := canvasColor(op.Color)
+	clr.A = uint8(float64(clr.A) * max(0, min(1, op.Alpha)))
+	runs := r.textRuns(op.Text, size, op.FW)
+	dot := fixed.Point26_6{
+		X: fixed.Int26_6(math.Round(pos.x * 64)),
+		Y: fixed.Int26_6(math.Round(pos.y * 64)),
+	}
+	drawRuns(target, image.NewUniform(clr), runs, dot)
+}
+
+func (r *renderer) canvasImage(target *image.RGBA, op canvasOp, t canvasTransform) {
+	img, ok := cachedImage(op.Src)
+	if !ok {
+		return
+	}
+	pos := t.apply(op.X, op.Y)
+	factor := t.scale()
+	w := int(math.Round(op.W * factor))
+	h := int(math.Round(op.H * factor))
+	if w <= 0 || h <= 0 {
+		return
+	}
+	scaled := image.NewRGBA(image.Rect(0, 0, w, h))
+	xdraw.ApproxBiLinear.Scale(scaled, scaled.Bounds(), img, img.Bounds(), xdraw.Src, nil)
+	if alpha := max(0, min(1, op.Alpha)); alpha < 1 {
+		for index := range scaled.Pix {
+			scaled.Pix[index] = uint8(float64(scaled.Pix[index]) * alpha)
+		}
+	}
+	draw.Draw(target, image.Rect(int(math.Round(pos.x)), int(math.Round(pos.y)), int(math.Round(pos.x))+w, int(math.Round(pos.y))+h), scaled, image.Point{}, draw.Over)
+}
+
+// prepareCanvases rasterizes canvas commands into the image cache and
+// rewrites them as image commands, evicting each node's previous version.
+func (r *renderer) prepareCanvases(commands []renderCommand) {
+	seen := make(map[int]bool)
+	for index := range commands {
+		command := &commands[index]
+		if command.Kind != "canvas" {
+			continue
+		}
+		seen[command.Owner] = true
+		src := r.renderCanvas(command.Owner, command.Canvas)
+		if src == "" {
+			command.Kind = ""
+			continue
+		}
+		command.Kind = "image"
+		command.Src = src
+		command.Canvas = ""
+	}
+	for owner, key := range r.canvasKeys {
+		if !seen[owner] {
+			r.dropCanvas(key)
+			delete(r.canvasKeys, owner)
+		}
+	}
+}
+
+func (r *renderer) renderCanvas(owner int, source string) string {
+	var payload canvasPayload
+	if source == "" || json.Unmarshal([]byte(source), &payload) != nil || payload.W <= 0 || payload.H <= 0 {
+		return ""
+	}
+	key := fmt.Sprintf("canvas:%d:%d", owner, payload.V)
+	if _, ok := cachedImage(key); ok {
+		return key
+	}
+	img := r.rasterizeCanvas(&payload, r.scale)
+	images.Lock()
+	images.m[key] = img
+	if old := r.canvasKeys[owner]; old != "" && old != key {
+		delete(images.m, old)
+		if r.evictImage != nil {
+			r.evictImage(old)
+		}
+	}
+	r.canvasKeys[owner] = key
+	images.Unlock()
+	return key
+}
+
+func (r *renderer) dropCanvas(key string) {
+	images.Lock()
+	delete(images.m, key)
+	images.Unlock()
+	if r.evictImage != nil {
+		r.evictImage(key)
+	}
+}
+
+// resetCanvases drops every cached canvas bitmap so the next frame
+// rasterizes them again at the current display scale.
+func (r *renderer) resetCanvases() {
+	for _, key := range r.canvasKeys {
+		r.dropCanvas(key)
+	}
+	clear(r.canvasKeys)
+}

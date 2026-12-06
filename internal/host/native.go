@@ -102,7 +102,7 @@ func (app *application) renderNative() error {
 			clip = &value
 		}
 		commands[index] = renderCommand{
-			Kind: command.Kind, Src: command.Src, HoverSpan: command.HoverSpan, X: command.X, Y: command.Y, Width: command.Width, Height: command.Height,
+			Kind: command.Kind, Owner: command.Owner, Src: command.Src, Canvas: command.Canvas, HoverSpan: command.HoverSpan, X: command.X, Y: command.Y, Width: command.Width, Height: command.Height,
 			Color: command.Color, Radius: command.Radius, Radii: command.Radii,
 			BorderWidth: command.BorderWidth, BorderColor: command.BorderColor, BorderWidths: command.BorderWidths, Shadow: command.Shadow,
 			Text: command.Text, Spans: command.Spans, FontSize: command.FontSize,
@@ -115,6 +115,7 @@ func (app *application) renderNative() error {
 		value := caretInfo(*frame.Caret)
 		caret = &value
 	}
+	app.renderer.prepareCanvases(commands)
 	app.renderer.frame = renderFrame{Viewport: size(frame.Viewport), Commands: commands, Caret: caret}
 	if err := app.emitNativeLayout(frame.Boxes); err != nil {
 		return err

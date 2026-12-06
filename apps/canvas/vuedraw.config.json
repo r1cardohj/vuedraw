@@ -1,0 +1,10 @@
+{
+  "window": {
+    "title": "Canvas",
+    "width": 1040,
+    "height": 700,
+    "minWidth": 900,
+    "minHeight": 600,
+    "resizable": true
+  }
+}

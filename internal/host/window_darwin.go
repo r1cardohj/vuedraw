@@ -75,6 +75,8 @@ func registerCocoaClasses() error {
 				{Cmd: selector("acceptsFirstResponder"), Fn: cocoaAcceptsFirstResponder},
 				{Cmd: selector("mouseDown:"), Fn: cocoaMouseDown},
 				{Cmd: selector("mouseUp:"), Fn: cocoaMouseUp},
+				{Cmd: selector("rightMouseDown:"), Fn: cocoaRightMouseDown},
+				{Cmd: selector("rightMouseUp:"), Fn: cocoaRightMouseUp},
 				{Cmd: selector("mouseMoved:"), Fn: cocoaMouseMoved},
 				{Cmd: selector("mouseDragged:"), Fn: cocoaMouseMoved},
 				{Cmd: selector("scrollWheel:"), Fn: cocoaScrollWheel},
@@ -167,6 +169,7 @@ func runNativeWindow(app *application) error {
 	app.scheduleTimer = host.scheduleTimer
 	app.cancelTimer = host.cancelTimer
 	app.flushPendingTimers()
+	app.flushPendingFrames()
 	app.frameTimestamp = host.frameTimestamp
 	app.native.notify = func() {
 		host.delegate.Send(
@@ -309,6 +312,13 @@ func (host *nativeWindow) updateBackingScale() {
 		scale = 1
 	}
 	host.scale = scale
+	host.app.renderer.scale = scale
+	host.app.renderer.resetCanvases()
+	if host.app.nativeEnabled {
+		if err := host.app.renderNative(); err != nil {
+			log.Printf("resize native UI: %v", err)
+		}
+	}
 	if host.gpu != nil {
 		host.gpu.presenter.prepareLayerChange()
 	}
@@ -405,6 +415,8 @@ func (host *nativeWindow) present() {
 			return
 		}
 		host.gpu = gpu
+		host.app.renderer.evictImage = gpu.evictImage
+		host.app.renderer.scale = host.scale
 	}
 	frame := host.app.renderer.frame
 	if host.composition != "" && frame.Caret != nil {
@@ -500,14 +512,16 @@ func (host *nativeWindow) pointer(view objc.ID, event objc.ID, eventType string)
 		if box != nil {
 			target = box.Node.ID
 		}
-		if offset, ok := host.app.nativeUI.InputPointerOffset(box, eventType, x, y); ok {
-			textOffset = offset
-		} else if eventType == "click" || eventType == "pointerdown" {
-			if offset, ok := host.app.nativeUI.TextPointerOffset(box, x, y); ok {
+		if eventType != "contextmenu" {
+			if offset, ok := host.app.nativeUI.InputPointerOffset(box, eventType, x, y); ok {
 				textOffset = offset
+			} else if eventType == "click" || eventType == "pointerdown" {
+				if offset, ok := host.app.nativeUI.TextPointerOffset(box, x, y); ok {
+					textOffset = offset
+				}
 			}
+			host.app.nativeUI.Pointer(box, eventType, x, y)
 		}
-		host.app.nativeUI.Pointer(box, eventType, x, y)
 	}
 	clickCount := objc.Send[int](event, selector("clickCount"))
 	if _, err := host.app.dispatchPointer(
@@ -644,19 +658,38 @@ func cocoaDrawRect(self objc.ID, _ objc.SEL, _ nsRect) {
 
 func cocoaAcceptsFirstResponder(_ objc.ID, _ objc.SEL) bool { return true }
 
+// nsEventModifierFlagControl is NSEventModifierFlagControl from NSEvent.h.
+const nsEventModifierFlagControl = 1 << 18
+
 func cocoaMouseDown(self objc.ID, _ objc.SEL, event objc.ID) {
 	if host := cocoaHost(self); host != nil {
 		self.Send(selector("window")).Send(selector("makeFirstResponder:"), self)
+		if objc.Send[uint64](event, selector("modifierFlags"))&nsEventModifierFlagControl != 0 {
+			host.pointer(self, event, "contextmenu")
+			return
+		}
 		host.pointer(self, event, "pointerdown")
 	}
 }
 
 func cocoaMouseUp(self objc.ID, _ objc.SEL, event objc.ID) {
 	if host := cocoaHost(self); host != nil {
+		if objc.Send[uint64](event, selector("modifierFlags"))&nsEventModifierFlagControl != 0 {
+			return
+		}
 		host.pointer(self, event, "pointerup")
 		host.pointer(self, event, "click")
 	}
 }
+
+func cocoaRightMouseDown(self objc.ID, _ objc.SEL, event objc.ID) {
+	if host := cocoaHost(self); host != nil {
+		self.Send(selector("window")).Send(selector("makeFirstResponder:"), self)
+		host.pointer(self, event, "contextmenu")
+	}
+}
+
+func cocoaRightMouseUp(_ objc.ID, _ objc.SEL, _ objc.ID) {}
 
 func cocoaMouseMoved(self objc.ID, _ objc.SEL, event objc.ID) {
 	if host := cocoaHost(self); host != nil {
