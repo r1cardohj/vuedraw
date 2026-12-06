@@ -94,6 +94,13 @@ export function findNativeText(frame: NativeFrameInput | undefined, value: strin
 export class TestHost implements RenderHost {
   frames: NativeFrameInput[] = []
   viewport = { width: 320, height: 200 }
+  /** Canvas recordings published out of band, by node id. */
+  canvases = new Map<number, string>()
+
+  setCanvas(id: number, payload: string): void {
+    if (payload === '') this.canvases.delete(id)
+    else this.canvases.set(id, payload)
+  }
   private pointerHandler: ((event: HostPointerEvent) => void) | null = null
   private wheelHandler: ((event: HostWheelEvent) => void) | null = null
   private keyHandler: ((event: HostKeyEvent) => void) | null = null

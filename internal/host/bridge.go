@@ -59,6 +59,7 @@ type application struct {
 	cancelTimer           func(int)
 	nativeFeatures        map[string]bool
 	nativeFeaturesSet     bool
+	canvasPayloads        map[int]string
 }
 
 func newApplication(bundlePath string) (*application, error) {
@@ -80,6 +81,7 @@ func newApplicationConfigured(bundleName, bundle string, config Config) (*applic
 	}
 	app := &application{
 		renderer: renderer, invalidate: func() {}, native: newNativeBridgeState(), commands: vuedrawnative.NewRegistry(), config: config,
+		canvasPayloads:  make(map[int]string),
 		animationFrames: make(map[int]goja.Callable), animationNextID: 1,
 		timerCallbacks: make(map[int]goja.Callable), timerNextID: 1,
 		pendingTimers: make(map[int]float64), pendingFrames: make(map[int]struct{}),
@@ -347,6 +349,12 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 		if app.cancelTimer != nil {
 			app.cancelTimer(id)
 		}
+		return goja.Undefined()
+	}); err != nil {
+		return err
+	}
+	if err := native.Set("setCanvas", func(call goja.FunctionCall) goja.Value {
+		app.setCanvas(int(call.Argument(0).ToInteger()), call.Argument(1).String())
 		return goja.Undefined()
 	}); err != nil {
 		return err

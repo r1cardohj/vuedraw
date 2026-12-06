@@ -621,10 +621,22 @@ func (r *renderer) rasterizeCanvas(payload *canvasPayload, scale float64) *image
 	return r.rasterizeCanvasOps(payload.W, payload.H, payload.ops(), scale)
 }
 
+// rasterizeCanvasOnto draws the payload's ops over what target holds.
+func (r *renderer) rasterizeCanvasOnto(target *image.RGBA, payload *canvasPayload) {
+	r.drawCanvasOps(target, payload.ops(), r.scale)
+}
+
 func (r *renderer) rasterizeCanvasOps(widthPx, heightPx int, payloadOps []canvasOp, scale float64) *image.RGBA {
 	width := max(1, int(math.Ceil(float64(widthPx)*scale)))
 	height := max(1, int(math.Ceil(float64(heightPx)*scale)))
 	target := image.NewRGBA(image.Rect(0, 0, width, height))
+	r.drawCanvasOps(target, payloadOps, scale)
+	return target
+}
+
+func (r *renderer) drawCanvasOps(target *image.RGBA, payloadOps []canvasOp, scale float64) {
+	width := target.Bounds().Dx()
+	height := target.Bounds().Dy()
 	r.scratch.grow(width)
 	if len(r.canvasMask) < width*height {
 		r.canvasMask = make([]byte, width*height)
@@ -672,7 +684,6 @@ func (r *renderer) rasterizeCanvasOps(widthPx, heightPx int, payloadOps []canvas
 			r.canvasImage(target, op, t)
 		}
 	}
-	return target
 }
 
 // canvasAxisRect fills or clears an axis-aligned rectangle directly,
@@ -810,6 +821,12 @@ func (r *renderer) rasterizeCanvasCommand(owner int, payload *canvasPayload) str
 		}
 	}
 	img := r.rasterizeCanvas(payload, r.scale)
+	if payload.Append {
+		if base, ok := cachedImage(key); ok && base.Bounds() == img.Bounds() {
+			draw.Draw(img, img.Bounds(), base, base.Bounds().Min, draw.Src)
+			r.rasterizeCanvasOnto(img, payload)
+		}
+	}
 	bounds := img.Bounds()
 	dirty := bounds
 	images.Lock()

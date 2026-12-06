@@ -22,6 +22,7 @@ const (
 	mtlPixelFormatRGBA8Unorm          = 70
 	mtlPixelFormatBGRA8Unorm          = 80
 	mtlPrimitiveTriangle              = 3
+	mtlLoadActionLoad                 = 1
 	mtlLoadActionClear                = 2
 	mtlStoreActionStore               = 1
 	mtlBlendFactorSourceAlpha         = 4

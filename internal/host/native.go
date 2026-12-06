@@ -3,6 +3,7 @@ package host
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"math"
 
 	"github.com/dop251/goja"
@@ -79,6 +80,8 @@ func (app *application) renderNativeTree(source string) error {
 	app.nativeEnabled = true
 	app.nativeRoots = input.Roots
 	app.nativeFocusedID = input.FocusedID
+	app.pruneCanvasPayloads()
+	app.applyCanvasPayloads()
 	return app.renderNative()
 }
 
@@ -134,6 +137,86 @@ func (app *application) renderNative() error {
 			if _, err := app.dragEvent(goja.Undefined(), app.js.ToValue(event.ID), app.js.ToValue(string(payload))); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+// pruneCanvasPayloads forgets recordings whose node left the tree.
+func (app *application) pruneCanvasPayloads() {
+	if len(app.canvasPayloads) == 0 {
+		return
+	}
+	for id := range app.canvasPayloads {
+		found := false
+		for _, root := range app.nativeRoots {
+			if findNativeNode(root, id) != nil {
+				found = true
+				break
+			}
+		}
+		if !found {
+			delete(app.canvasPayloads, id)
+		}
+	}
+}
+
+// applyCanvasPayloads restores out-of-band recordings onto the tree the
+// view sent again, whose canvas nodes carry no payload of their own.
+func (app *application) applyCanvasPayloads() {
+	if len(app.canvasPayloads) == 0 {
+		return
+	}
+	for _, root := range app.nativeRoots {
+		applyCanvasNode(root, app.canvasPayloads)
+	}
+}
+
+func applyCanvasNode(node *ui.Node, payloads map[int]string) {
+	if node.Type == "canvas" {
+		if payload, ok := payloads[node.ID]; ok {
+			node.Canvas = payload
+		}
+	}
+	for _, child := range node.Children {
+		applyCanvasNode(child, payloads)
+	}
+}
+
+// setCanvas records a canvas recording published out of band, by owner
+// node id. Canvas payloads change every animation frame while the rest of
+// the tree does not, so they bypass the tree: the host rebuilds its
+// commands from the tree it already holds instead of asking Vue to
+// re-render, which keeps a per-frame canvas update from paying the
+// whole-tree JSON round trip.
+func (app *application) setCanvas(id int, payload string) {
+	if id == 0 || app.canvasPayloads[id] == payload {
+		return
+	}
+	if payload == "" {
+		delete(app.canvasPayloads, id)
+	} else {
+		app.canvasPayloads[id] = payload
+	}
+	for _, root := range app.nativeRoots {
+		if node := findNativeNode(root, id); node != nil {
+			node.Canvas = payload
+			if err := app.renderNative(); err != nil {
+				log.Printf("render native UI: %v", err)
+			}
+			app.invalidate()
+			return
+		}
+	}
+}
+
+func findNativeNode(node *ui.Node, id int) *ui.Node {
+	if node.ID == id {
+		return node
+	}
+	for _, child := range node.Children {
+		if found := findNativeNode(child, id); found != nil {
+			return found
 		}
 	}
 	return nil

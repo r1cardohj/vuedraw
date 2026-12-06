@@ -36,10 +36,7 @@
       >
         <Canvas :width="boardW" :height="boardH" :draw="paintBackground" />
         <View class="overlay">
-          <Canvas :width="boardW" :height="boardH" :draw="paintCommitted" />
-        </View>
-        <View class="overlay">
-          <Canvas :width="boardW" :height="boardH" :draw="paintActive" />
+          <Canvas ref="ink" :width="boardW" :height="boardH" />
         </View>
       </View>
     </ContextMenu>
@@ -71,13 +68,13 @@ const colors = ['#1D1D1F', '#0A84FF', '#FF375F', '#34C759', '#FF9F0A', '#BF5AF2'
 
 const strokes = shallowRef<Stroke[]>([])
 const active = shallowRef<Stroke | null>(null)
-const revision = ref(0)
 const color = ref(colors[0]!)
 const brush = ref(5)
 const eraser = ref(false)
 const grid = ref(true)
 const cursor = ref<Point | null>(null)
 const board = ref<{ x: number; y: number } | null>(null)
+const ink = ref<{ context: CanvasContext2D; redraw: () => void } | null>(null)
 
 function pickColor(c: string): void {
   color.value = c
@@ -87,13 +84,14 @@ function pickColor(c: string): void {
 function undo(): void {
   if (strokes.value.length === 0) return
   strokes.value = strokes.value.slice(0, -1)
-  revision.value += 1
+  active.value = null
+  repaintInk()
 }
 
 function clear(): void {
   strokes.value = []
   active.value = null
-  revision.value += 1
+  repaintInk()
 }
 
 const menuItems = computed<ContextMenuItem[]>(() => [
@@ -131,16 +129,6 @@ function local(event: HostPointerEvent): Point | null {
   return { x: event.x - origin.x, y: event.y - origin.y }
 }
 
-let redrawQueued = false
-function scheduleRedraw(): void {
-  if (redrawQueued) return
-  redrawQueued = true
-  requestAnimationFrame(() => {
-    redrawQueued = false
-    revision.value += 1
-  })
-}
-
 function onDown(event: HostPointerEvent): void {
   const p = local(event)
   if (!p) return
@@ -150,7 +138,7 @@ function onDown(event: HostPointerEvent): void {
     size: eraser.value ? brush.value * 2 : brush.value,
     points: [p],
   }
-  revision.value += 1
+  appendDot(p, active.value.color, active.value.size)
 }
 
 function onMove(event: HostPointerEvent): void {
@@ -162,7 +150,7 @@ function onMove(event: HostPointerEvent): void {
   const last = stroke.points[stroke.points.length - 1]!
   if (Math.hypot(p.x - last.x, p.y - last.y) < 1) return
   stroke.points.push(p)
-  scheduleRedraw()
+  appendSegment(stroke, stroke.points.length - 2)
 }
 
 function onUp(): void {
@@ -174,7 +162,58 @@ function commit(): void {
   if (!stroke) return
   active.value = null
   strokes.value = [...strokes.value, stroke]
-  revision.value += 1
+}
+
+/** Draws onto the ink layer already rendered, so a stroke costs its new part. */
+function inkLayer(mode: 'append' | 'replace', paint: (ctx: CanvasContext2D) => void): void {
+  const exposed = ink.value
+  if (!exposed) return
+  const ctx = exposed.context
+  ctx.append = mode === 'append'
+  ctx.reset()
+  paint(ctx)
+  exposed.redraw()
+}
+
+function appendDot(p: Point, fill: string, size: number): void {
+  inkLayer('append', (ctx) => {
+    ctx.fillStyle = fill
+    ctx.beginPath()
+    ctx.arc(p.x, p.y, size / 2, 0, Math.PI * 2)
+    ctx.fill()
+  })
+}
+
+function appendSegment(stroke: Stroke, index: number): void {
+  const points = stroke.points
+  inkLayer('append', (ctx) => {
+    ctx.strokeStyle = stroke.color
+    ctx.lineWidth = stroke.size
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.beginPath()
+    if (index === 0) {
+      const a = points[0]!
+      const b = points[1]!
+      ctx.moveTo(a.x, a.y)
+      ctx.lineTo(b.x, b.y)
+    } else {
+      const prev = points[index - 1]!
+      const p = points[index]!
+      const next = points[index + 1]!
+      // Quadratic through midpoints matches the settled stroke's shape.
+      ctx.moveTo((prev.x + p.x) / 2, (prev.y + p.y) / 2)
+      ctx.quadraticCurveTo(p.x, p.y, (p.x + next.x) / 2, (p.y + next.y) / 2)
+    }
+    ctx.stroke()
+  })
+}
+
+/** Repaints the whole ink layer, for undo and clear. */
+function repaintInk(): void {
+  inkLayer('replace', (ctx) => {
+    for (const stroke of strokes.value) drawStroke(ctx, stroke)
+  })
 }
 
 function drawStroke(ctx: CanvasContext2D, stroke: Stroke): void {
@@ -228,14 +267,7 @@ function paintBackground(ctx: CanvasContext2D): void {
   }
 }
 
-function paintCommitted(ctx: CanvasContext2D): void {
-  for (const stroke of strokes.value) drawStroke(ctx, stroke)
-}
 
-function paintActive(ctx: CanvasContext2D): void {
-  void revision.value
-  if (active.value) drawStroke(ctx, active.value)
-}
 </script>
 
 <style>

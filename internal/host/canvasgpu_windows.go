@@ -176,8 +176,10 @@ func (gpu *gpuContext) renderCanvases(commands []renderCommand) {
 		glBindFramebuffer(glFramebuffer, st.fbo)
 		glFramebufferTexture2D(glFramebuffer, glColorAttachment, glTexture2D, tex, 0)
 		glViewport(0, 0, int32(w), int32(h))
-		glClearColor(0, 0, 0, 0)
-		glClear(glColorBufferBit)
+		if !payload.Append {
+			glClearColor(0, 0, 0, 0)
+			glClear(glColorBufferBit)
+		}
 		glDisable(glScissorTest)
 		glEnable(glBlend)
 		glUseProgram(st.program)

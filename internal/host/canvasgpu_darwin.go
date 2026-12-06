@@ -165,9 +165,14 @@ func (gpu *gpuContext) renderCanvases(commandBuffer objc.ID, commands []renderCo
 		pass := objc.ID(objc.GetClass("MTLRenderPassDescriptor")).Send(selector("renderPassDescriptor"))
 		attachment := pass.Send(selector("colorAttachments")).Send(selector("objectAtIndexedSubscript:"), uint(0))
 		attachment.Send(selector("setTexture:"), texture)
-		attachment.Send(selector("setLoadAction:"), uint(mtlLoadActionClear))
+		if payload.Append {
+			// Keep what the texture holds and draw the new segments onto it.
+			attachment.Send(selector("setLoadAction:"), uint(mtlLoadActionLoad))
+		} else {
+			attachment.Send(selector("setLoadAction:"), uint(mtlLoadActionClear))
+			attachment.Send(selector("setClearColor:"), mtlClearColor{})
+		}
 		attachment.Send(selector("setStoreAction:"), uint(mtlStoreActionStore))
-		attachment.Send(selector("setClearColor:"), mtlClearColor{})
 		encoder := commandBuffer.Send(selector("renderCommandEncoderWithDescriptor:"), pass)
 		if encoder == 0 {
 			continue

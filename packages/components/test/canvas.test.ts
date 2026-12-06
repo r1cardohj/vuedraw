@@ -1,5 +1,5 @@
 import { defineComponent, h, nextTick, ref } from '@vue/runtime-core'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '@vuedraw/core'
 import { findNativeType, TestHost } from '../../core/test/helpers'
 import type { NativeFrameInput, NativeNode } from '@vuedraw/renderer-interface'
@@ -52,10 +52,22 @@ function colorOf(payload: Payload, op: number[]): string {
   return index < 0 ? '' : payload.s[index]!
 }
 
-function payloadOf(frame: NativeFrameInput | undefined): Payload {
+/** Points the native bridge at a host that records published canvases. */
+function bridgeTo(host: TestHost): void {
+  vi.stubGlobal('__vuedrawNative', {
+    setCanvas: (id: number, payload: string) => host.setCanvas(id, payload),
+  })
+}
+
+afterEach(() => { vi.unstubAllGlobals() })
+
+/** The recording the Canvas published for the first canvas node. */
+function payloadOf(host: TestHost, frame: NativeFrameInput | undefined): Payload {
   const node = findNativeType(frame, 'canvas')
   expect(node).toBeDefined()
-  return JSON.parse(node!.canvas) as Payload
+  const payload = host.canvases.get(node!.id)
+  expect(payload).toBeDefined()
+  return JSON.parse(payload!) as Payload
 }
 
 describe('CanvasContext2D', () => {
@@ -126,6 +138,7 @@ describe('CanvasContext2D', () => {
 describe('Canvas', () => {
   it('serializes the draw callback into the canvas node', async () => {
     const host = new TestHost()
+    bridgeTo(host)
     const app = createApp(defineComponent({
       setup() {
         return () => h(Canvas, {
@@ -140,7 +153,7 @@ describe('Canvas', () => {
     }), host)
     app.mount()
     await flushRender()
-    const payload = payloadOf(host.frames.at(-1))
+    const payload = payloadOf(host, host.frames.at(-1))
     expect(payload.w).toBe(100)
     expect(payload.h).toBe(50)
     expect(payload.v).toBe(1)
@@ -152,6 +165,7 @@ describe('Canvas', () => {
 
   it('bumps the version only when the drawing changes', async () => {
     const host = new TestHost()
+    bridgeTo(host)
     const color = ref('#ff0000')
     const tick = ref(0)
     const app = createApp(defineComponent({
@@ -171,21 +185,22 @@ describe('Canvas', () => {
     }), host)
     app.mount()
     await flushRender()
-    expect(payloadOf(host.frames.at(-1)).v).toBe(1)
+    expect(payloadOf(host, host.frames.at(-1)).v).toBe(1)
 
     color.value = '#0000ff'
     await flushRender()
-    const changed = payloadOf(host.frames.at(-1))
+    const changed = payloadOf(host, host.frames.at(-1))
     expect(changed.v).toBe(2)
     expect(colorOf(changed, changed.o[0]!)).toBe('#0000ff')
 
     tick.value += 1
     await flushRender()
-    expect(payloadOf(host.frames.at(-1)).v).toBe(2)
+    expect(payloadOf(host, host.frames.at(-1)).v).toBe(2)
   })
 
   it('exposes an imperative context and redraw', async () => {
     const host = new TestHost()
+    bridgeTo(host)
     const canvasRef = ref<{ context: CanvasContext2D; redraw: () => void } | null>(null)
     const app = createApp(defineComponent({
       setup() {
@@ -194,24 +209,25 @@ describe('Canvas', () => {
     }), host)
     app.mount()
     await flushRender()
-    expect(findNativeType(host.frames.at(-1), 'canvas')!.canvas).toBe('')
+    expect(host.canvases.size).toBe(0)
 
     const exposed = canvasRef.value!
     exposed.context.fillStyle = '#123456'
     exposed.context.fillRect(0, 0, 5, 5)
     exposed.redraw()
     await flushRender()
-    const payload = payloadOf(host.frames.at(-1))
+    const payload = payloadOf(host, host.frames.at(-1))
     expect(payload.v).toBe(1)
     expect(colorOf(payload, payload.o[0]!)).toBe('#123456')
 
     exposed.redraw()
     await flushRender()
-    expect(payloadOf(host.frames.at(-1)).v).toBe(1)
+    expect(payloadOf(host, host.frames.at(-1)).v).toBe(1)
   })
 
   it('re-rasterizes when the size changes', async () => {
     const host = new TestHost()
+    bridgeTo(host)
     const width = ref(10)
     const app = createApp(defineComponent({
       setup() {
@@ -226,7 +242,7 @@ describe('Canvas', () => {
     await flushRender()
     width.value = 20
     await flushRender()
-    const payload = payloadOf(host.frames.at(-1))
+    const payload = payloadOf(host, host.frames.at(-1))
     expect(payload.w).toBe(20)
     expect(payload.v).toBe(2)
     expect(collect(host.frames.at(-1), (node) => node.type === 'canvas')).toHaveLength(1)

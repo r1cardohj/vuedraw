@@ -1,4 +1,5 @@
-import { defineComponent, h, ref, watchEffect, type PropType } from '@vue/runtime-core'
+import { defineComponent, h, onMounted, ref, watch, watchEffect, type PropType } from '@vue/runtime-core'
+import type { HostElement } from '@vuedraw/renderer-interface'
 
 export type CanvasFillRule = 'nonzero' | 'evenodd'
 export type CanvasLineCap = 'butt' | 'round' | 'square'
@@ -82,6 +83,12 @@ export class CanvasContext2D {
   state: CanvasState = initialState()
   stack: CanvasState[] = []
   strings: string[] = []
+  /**
+   * Draws onto what the canvas already holds instead of redrawing from a
+   * cleared bitmap: a stroke that grows every frame then costs only its
+   * new segments. Set before reset, cleared by reset.
+   */
+  append = false
 
   intern(value: string): number {
     const index = this.strings.indexOf(value)
@@ -277,7 +284,9 @@ export class CanvasContext2D {
 
   /** The recorded commands as compact JSON: numbers only, strings in a table. */
   serialize(): string {
-    return JSON.stringify({ s: this.strings, o: this.ops })
+    return this.append
+      ? JSON.stringify({ a: true, s: this.strings, o: this.ops })
+      : JSON.stringify({ s: this.strings, o: this.ops })
   }
 
   /** True when nothing has been recorded since the last reset. */
@@ -301,48 +310,69 @@ export const Canvas = defineComponent({
   },
   setup(props, { expose }) {
     const context = new CanvasContext2D()
-    const payload = ref('')
+    const element = ref<HostElement | null>(null)
     let lastBody = ''
     let lastSize = ''
     let version = 0
+    let published = ''
+    let publishedID = 0
 
-    // serialize() is the costly part of a frame, so it runs only when the
-    // recorded commands differ from the ones already published: a canvas
-    // whose drawing settles stops costing anything per frame.
+    // Recordings go to the host out of band, keyed by node id, so a canvas
+    // that changes every frame never re-serializes the tree: the host
+    // rebuilds its commands from the tree it already holds. serialize() is
+    // the costly part of a frame, so it runs only when the recorded
+    // commands differ from the ones already published.
     const redraw = (): void => {
+      const id = element.value?.id
+      if (id == null) return
       if (context.empty) {
-        if (lastBody !== '') {
+        if (published !== '') {
+          published = ''
           lastBody = ''
           lastSize = ''
-          payload.value = ''
+          publishedID = id
+          publishCanvas(id, '')
         }
         return
       }
       const size = `${props.width}x${props.height}`
       const body = context.serialize()
-      if (body === lastBody && size === lastSize) return
+      if (body === lastBody && size === lastSize && id === publishedID) return
+      publishedID = id
       lastBody = body
       lastSize = size
       version += 1
-      payload.value = `{"w":${props.width},"h":${props.height},"v":${version},` + body.slice(1)
+      published = `{"w":${props.width},"h":${props.height},"v":${version},` + body.slice(1)
+      publishCanvas(id, published)
     }
 
     // watchEffect tracks reactive reads inside the draw callback too, so
     // state read there re-records the drawing without a parent re-render.
     watchEffect(() => {
+      if (!props.draw) return
       context.reset()
-      props.draw?.(context)
+      props.draw(context)
       redraw()
     })
+    // The node id only exists once the element is mounted, and changes on
+    // remount: publish again then.
+    watch(element, () => redraw(), { flush: 'post' })
+    onMounted(() => redraw())
 
     expose({ context, redraw, reset: () => { context.reset(); redraw() } })
 
     return () => h('canvas', {
-      canvas: payload.value,
+      ref: element,
       style: { width: props.width, height: props.height, flexShrink: 0 },
     })
   },
 })
+/** Publishes a recording to the host, skipping the tree round trip. */
+function publishCanvas(id: number, payload: string): void {
+  const bridge = (globalThis as { __vuedrawNative?: { setCanvas?(id: number, payload: string): void } }).__vuedrawNative
+  bridge?.setCanvas?.(id, payload)
+}
+
 function lineCapCode(cap: CanvasLineCap): number {
   return cap === 'round' ? 1 : cap === 'square' ? 2 : 0
 }

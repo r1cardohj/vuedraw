@@ -47,6 +47,10 @@ type canvasPayload struct {
 	V int         `json:"v"`
 	S []string    `json:"s"`
 	O [][]float64 `json:"o"`
+	// Append draws the ops onto what the canvas already holds instead of
+	// from a cleared bitmap, so a stroke that grows every frame uploads
+	// and rasterizes only its new segments.
+	Append bool `json:"a"`
 }
 
 func parseCanvasPayload(source string) (*canvasPayload, error) {
