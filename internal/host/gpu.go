@@ -95,7 +95,7 @@ func quadVertices(command renderCommand, u0, v0, u1, v1 float64, radius float64)
 				float32(parseColor(command.BorderColor).R) / 255,
 				float32(parseColor(command.BorderColor).G) / 255,
 				float32(parseColor(command.BorderColor).B) / 255,
-				float32(command.BorderWidth),
+				float32(parseColor(command.BorderColor).A) / 255,
 			},
 			BorderWidths: [4]float32{
 				float32(bw[0]), float32(bw[1]), float32(bw[2]), float32(bw[3]),

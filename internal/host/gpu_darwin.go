@@ -569,7 +569,7 @@ fragment float4 vuedrawFragment(
     float2 qi = abs(di) - (halfInner - float2(innerRadius));
     float distanceInner = length(max(qi, float2(0.0))) + min(max(qi.x, qi.y), 0.0) - innerRadius;
     float inner = 1.0 - smoothstep(-0.5, 0.5, distanceInner);
-    float ring = max(alpha - inner, 0.0);
+    float ring = max(alpha - inner, 0.0) * input.borderInfo.w;
     float outAlpha = ring + input.fillColor.a * inner;
     float3 col = input.borderInfo.rgb * ring + input.fillColor.rgb * input.fillColor.a * inner;
     return float4(col / max(outAlpha, 0.004), outAlpha);

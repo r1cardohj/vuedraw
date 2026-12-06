@@ -704,7 +704,7 @@ void main() {
     vec2 qi = abs(di) - (halfInner - vec2(innerRadius));
     float distanceInner = length(max(qi, vec2(0.0))) + min(max(qi.x, qi.y), 0.0) - innerRadius;
     float inner = 1.0 - smoothstep(-0.5, 0.5, distanceInner);
-    float ring = max(alpha - inner, 0.0);
+    float ring = max(alpha - inner, 0.0) * borderInfo.w;
     float outAlpha = ring + fillColor.a * inner;
     vec3 col = borderInfo.rgb * ring + fillColor.rgb * fillColor.a * inner;
     outputColor = vec4(col / max(outAlpha, 0.004), outAlpha);
