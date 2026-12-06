@@ -106,6 +106,22 @@ function drawWaveBackground(ctx: CanvasContext2D): void {
     ctx.lineTo(w, y)
   }
   ctx.stroke()
+  // Gradient wash behind the plot, dashed guides and a clipped sparkline.
+  const wash = ctx.createLinearGradient(0, 0, 0, h)
+  ctx.addColorStop(wash, 0, 'rgba(56, 189, 248, 0.22)')
+  ctx.addColorStop(wash, 1, 'rgba(56, 189, 248, 0)')
+  ctx.fillStyle = wash
+  ctx.fillRect(0, 0, w, h)
+
+  ctx.setLineDash([3, 5])
+  ctx.strokeStyle = '#38BDF8AA'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(0, h / 2)
+  ctx.lineTo(w, h / 2)
+  ctx.stroke()
+  ctx.setLineDash([])
+
   ctx.fillStyle = '#64748B'
   ctx.fontSize = 12
   ctx.fillText('native canvas · space to pause', 12, 22)

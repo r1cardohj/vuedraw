@@ -248,3 +248,86 @@ describe('Canvas', () => {
     expect(collect(host.frames.at(-1), (node) => node.type === 'canvas')).toHaveLength(1)
   })
 })
+describe('Canvas drawing APIs', () => {
+  it('records a linear gradient style', () => {
+    const ctx = new CanvasContext2D()
+    const gradient = ctx.createLinearGradient(0, 0, 10, 0)
+    ctx.addColorStop(gradient, 0, '#ff0000')
+    ctx.addColorStop(gradient, 1, '#0000ff')
+    ctx.fillStyle = gradient
+    ctx.fillRect(0, 0, 10, 10)
+    const payload = JSON.parse(ctx.serialize()) as { s: string[]; o: number[][] }
+    const op = payload.o[0]!
+    expect(op[5]).toBe(-2)
+    // gradient header follows the 13 header fields: kind, x0, y0, x1, y1
+    expect(op.slice(13, 18)).toEqual([0, 0, 0, 10, 0])
+    expect(op[18]).toBe(2)
+    expect(payload.s[op[20]!]).toBe('#ff0000')
+    expect(payload.s[op[22]!]).toBe('#0000ff')
+  })
+
+  it('records a radial gradient', () => {
+    const ctx = new CanvasContext2D()
+    const gradient = ctx.createRadialGradient(5, 5, 0, 5, 5, 10)
+    ctx.addColorStop(gradient, 0.5, '#fff')
+    ctx.fillStyle = gradient
+    ctx.beginPath()
+    ctx.arc(5, 5, 10, 0, Math.PI * 2)
+    ctx.fill()
+    const payload = JSON.parse(ctx.serialize()) as { o: number[][] }
+    const op = payload.o[0]!
+    // A fill carries rule then its path, and the gradient after that.
+    let i = 14
+    const segments = op[14]!
+    i += 1
+    for (let n = 0; n < segments; n++) {
+      const size = op[i + 1]!
+      i += 2 + size
+    }
+    expect(op[i]).toBe(1) // radial
+    expect(op.slice(i + 1, i + 7)).toEqual([5, 5, 0, 5, 5, 10])
+  })
+
+  it('clips the drawing that follows and keeps it across save and restore', () => {
+    const ctx = new CanvasContext2D()
+    ctx.beginPath()
+    ctx.rect(0, 0, 10, 10)
+    ctx.clip()
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(0, 0, 4, 4)
+    ctx.clip()
+    ctx.fillRect(0, 0, 20, 20)
+    ctx.restore()
+    ctx.fillRect(0, 0, 20, 20)
+    const payload = JSON.parse(ctx.serialize()) as { o: number[][] }
+    const ops = payload.o
+    expect(ops[0]![0]).toBe(8)
+    // Each fill carries decor: clip flag, dash count, then the clip path.
+    const clipped = ops.find((op) => op[0] === 1 && op[13] === 1)
+    expect(clipped).toBeDefined()
+  })
+
+  it('dashes strokes with setLineDash', () => {
+    const ctx = new CanvasContext2D()
+    ctx.setLineDash([4, 2])
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.lineTo(10, 0)
+    ctx.stroke()
+    const payload = JSON.parse(ctx.serialize()) as { o: number[][] }
+    const op = payload.o[0]!
+    // The decor tail is the clip flag, then the dash pattern.
+    const tail = op.slice(-4)
+    expect(tail).toEqual([0, 2, 4, 2])
+  })
+
+  it('draws part of an image with the nine argument form', () => {
+    const ctx = new CanvasContext2D()
+    ctx.drawImage('img.png', 2, 3, 4, 5, 10, 20, 40, 50)
+    const payload = JSON.parse(ctx.serialize()) as { o: number[][] }
+    const op = payload.o[0]!
+    expect(op.slice(1, 5)).toEqual([10, 20, 40, 50])
+    expect(op.slice(14, 18)).toEqual([2, 3, 4, 5])
+  })
+})

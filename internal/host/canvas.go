@@ -16,24 +16,28 @@ import (
 
 // canvasOp is one expanded drawing op, what the CPU rasterizer reads.
 type canvasOp struct {
-	Op    string
-	X     float64
-	Y     float64
-	W     float64
-	H     float64
-	Color string
-	Alpha float64
-	TF    [6]float64
-	Path  []canvasSeg
-	Rule  string
-	LW    float64
-	Cap   string
-	Join  string
-	ML    float64
-	Text  string
-	FS    float64
-	FW    any
-	Src   string
+	Op       string
+	Gradient *canvasGradient
+	SrcRect  [4]float64
+	Dash     []float64
+	Clip     []canvasSeg
+	X        float64
+	Y        float64
+	W        float64
+	H        float64
+	Color    string
+	Alpha    float64
+	TF       [6]float64
+	Path     []canvasSeg
+	Rule     string
+	LW       float64
+	Cap      string
+	Join     string
+	ML       float64
+	Text     string
+	FS       float64
+	FW       any
+	Src      string
 }
 
 type canvasSeg struct {
@@ -394,6 +398,180 @@ func (s *canvasScratch) grow(width int) {
 	}
 }
 
+// paintCanvas blends one pixel of an op, honouring its gradient and clip.
+func paintCanvas(target *image.RGBA, op canvasOp, clr color.NRGBA, t canvasTransform, clip []canvasPoly, s *canvasScratch, alpha, cov float64, x, y int) {
+	if cov <= 0 || !insideCanvasClip(clip, x, y, s) {
+		return
+	}
+	canvasBlend(target, x, y, canvasPaintAt(op, clr, t, x, y), alpha*cov)
+}
+
+// canvasPaintAt returns the color an op paints at a device pixel: its flat
+// color, or its gradient's color there.
+func canvasPaintAt(op canvasOp, clr color.NRGBA, t canvasTransform, x, y int) color.NRGBA {
+	if op.Gradient == nil {
+		return clr
+	}
+	return canvasGradientAt(op.Gradient, t, float64(x)+0.5, float64(y)+0.5)
+}
+
+// canvasGradientAt samples a gradient at a device pixel of the op's space.
+func canvasGradientAt(g *canvasGradient, t canvasTransform, px, py float64) color.NRGBA {
+	// Device pixel back to user space.
+	det := t.a*t.d - t.b*t.c
+	if math.Abs(det) < 1e-12 {
+		return color.NRGBA{}
+	}
+	dx, dy := px-t.e, py-t.f
+	ux := (t.d*dx - t.c*dy) / det
+	uy := (-t.b*dx + t.a*dy) / det
+	var fraction float64
+	if g.Radial {
+		start := math.Hypot(ux-g.X0, uy-g.Y0) - g.R0
+		end := math.Hypot(ux-g.X1, uy-g.Y1) - g.R1
+		if end == start {
+			fraction = 0
+		} else {
+			fraction = start / (start - end)
+		}
+	} else {
+		dx, dy := g.X1-g.X0, g.Y1-g.Y0
+		length := dx*dx + dy*dy
+		if length == 0 {
+			return canvasColor(g.Stops[0].Color)
+		}
+		fraction = ((ux-g.X0)*dx + (uy-g.Y0)*dy) / length
+	}
+	return canvasGradientColor(g.Stops, fraction)
+}
+
+// canvasGradientColor mixes a gradient's stops at a fraction it clamps.
+func canvasGradientColor(stops []canvasGradientStop, fraction float64) color.NRGBA {
+	if len(stops) == 0 {
+		return color.NRGBA{}
+	}
+	fraction = min(1, max(0, fraction))
+	first := stops[0]
+	if fraction <= first.Offset {
+		return canvasColor(first.Color)
+	}
+	for i := 1; i < len(stops); i++ {
+		next := stops[i]
+		if fraction > next.Offset {
+			first = next
+			continue
+		}
+		span := next.Offset - first.Offset
+		mix := 0.0
+		if span > 0 {
+			mix = (fraction - first.Offset) / span
+		}
+		return canvasMix(canvasColor(first.Color), canvasColor(next.Color), mix)
+	}
+	return canvasColor(stops[len(stops)-1].Color)
+}
+
+// canvasDashPattern scales a dash pattern to device pixels, dropping an
+// unusable one.
+func canvasDashPattern(dash []float64, scale float64) []float64 {
+	if len(dash) < 2 {
+		return nil
+	}
+	out := make([]float64, len(dash))
+	total := 0.0
+	for i, value := range dash {
+		out[i] = math.Abs(value) * scale
+		total += out[i]
+	}
+	if total <= 0 {
+		return nil
+	}
+	return out
+}
+
+// dashRuns splits a segment into the visible runs of a dash pattern,
+// starting at the segment's beginning.
+func dashRuns(a, b canvasPoint, pattern []float64) [][2]canvasPoint {
+	dx, dy := b.x-a.x, b.y-a.y
+	length := math.Hypot(dx, dy)
+	if length == 0 {
+		return nil
+	}
+	ux, uy := dx/length, dy/length
+	var runs [][2]canvasPoint
+	at := 0.0
+	index := 0
+	visible := true
+	for at < length {
+		step := pattern[index%len(pattern)]
+		if step <= 0 {
+			index++
+			visible = !visible
+			continue
+		}
+		end := math.Min(length, at+step)
+		if visible {
+			runs = append(runs, [2]canvasPoint{
+				{a.x + ux*at, a.y + uy*at},
+				{a.x + ux*end, a.y + uy*end},
+			})
+		}
+		at = end
+		index++
+		visible = !visible
+	}
+	return runs
+}
+
+func canvasMix(from, to color.NRGBA, mix float64) color.NRGBA {
+	blend := func(a, b uint8) uint8 {
+		return uint8(float64(a) + (float64(b)-float64(a))*mix + 0.5)
+	}
+	return color.NRGBA{R: blend(from.R, to.R), G: blend(from.G, to.G), B: blend(from.B, to.B), A: blend(from.A, to.A)}
+}
+
+// canvasClipOf flattens an op's clip path into device-space polygons.
+func canvasClipOf(op canvasOp, t canvasTransform) []canvasPoly {
+	if len(op.Clip) == 0 {
+		return nil
+	}
+	return flattenCanvasPath(op.Clip, t)
+}
+
+// insideCanvasClip reports whether a device pixel is inside the clip.
+func insideCanvasClip(clip []canvasPoly, x, y int, s *canvasScratch) bool {
+	if len(clip) == 0 {
+		return true
+	}
+	crossings := s.crossings[:0]
+	for _, poly := range clip {
+		pts := poly.pts
+		for i := range pts {
+			a := pts[i]
+			b := pts[(i+1)%len(pts)]
+			if !poly.closed && i == len(pts)-1 {
+				break
+			}
+			if (a.y <= float64(y) && b.y > float64(y)) || (b.y <= float64(y) && a.y > float64(y)) {
+				crossingX := a.x + (float64(y)-a.y)/(b.y-a.y)*(b.x-a.x)
+				dir := 1
+				if b.y < a.y {
+					dir = -1
+				}
+				crossings = append(crossings, canvasCrossing{x: crossingX, dir: dir})
+			}
+		}
+	}
+	s.crossings = crossings
+	winding := 0
+	for _, c := range crossings {
+		if c.x > float64(x) {
+			winding += c.dir
+		}
+	}
+	return winding != 0
+}
+
 func canvasBlend(target *image.RGBA, x, y int, clr color.NRGBA, alpha float64) {
 	if alpha <= 0 {
 		return
@@ -465,7 +643,18 @@ func strokeCanvasPolys(target *image.RGBA, polys []canvasPoly, t canvasTransform
 	addDisk := func(p canvasPoint) {
 		rasterizeCanvasDisk(p.x, p.y, half, width, height, s, mark)
 	}
+	dash := canvasDashPattern(op.Dash, t.scale())
+	var drawRun func(a, b canvasPoint)
 	segment := func(a, b canvasPoint) {
+		if len(dash) > 0 {
+			for _, run := range dashRuns(a, b, dash) {
+				drawRun(run[0], run[1])
+			}
+			return
+		}
+		drawRun(a, b)
+	}
+	drawRun = func(a, b canvasPoint) {
 		dx, dy := b.x-a.x, b.y-a.y
 		length := math.Hypot(dx, dy)
 		if length == 0 {
@@ -553,10 +742,11 @@ func strokeCanvasPolys(target *image.RGBA, polys []canvasPoly, t canvasTransform
 		}
 	}
 	clr := canvasColor(op.Color)
+	clip := canvasClipOf(op, t)
 	for y := dirty.Min.Y; y < dirty.Max.Y; y++ {
 		for x := dirty.Min.X; x < dirty.Max.X; x++ {
 			if v := mask[y*width+x]; v > 0 {
-				canvasBlend(target, x, y, clr, op.Alpha*float64(v)/255)
+				paintCanvas(target, op, clr, t, clip, s, op.Alpha, float64(v)/255, x, y)
 			}
 		}
 	}
@@ -648,17 +838,18 @@ func (r *renderer) drawCanvasOps(target *image.RGBA, payloadOps []canvasOp, scal
 		t := newCanvasTransform(op.TF, scale)
 		switch op.Op {
 		case "fillRect":
-			if t.b == 0 && t.c == 0 {
+			if t.b == 0 && t.c == 0 && op.Gradient == nil && len(op.Clip) == 0 {
 				r.canvasAxisRect(target, op, t, false)
 				continue
 			}
 			clr := canvasColor(op.Color)
 			poly := canvasRectPoly(op.X, op.Y, op.W, op.H, t)
+			clip := canvasClipOf(op, t)
 			rasterizeCanvasPolys([]canvasPoly{poly}, false, width, height, &r.scratch, func(x, y int, cov float64) {
-				canvasBlend(target, x, y, clr, op.Alpha*cov)
+				paintCanvas(target, op, clr, t, clip, &r.scratch, op.Alpha, cov, x, y)
 			})
 		case "clearRect":
-			if t.b == 0 && t.c == 0 {
+			if t.b == 0 && t.c == 0 && len(op.Clip) == 0 {
 				r.canvasAxisRect(target, op, t, true)
 				continue
 			}
@@ -672,8 +863,9 @@ func (r *renderer) drawCanvasOps(target *image.RGBA, payloadOps []canvasOp, scal
 		case "fill":
 			polys := flattenCanvasPath(op.Path, t)
 			clr := canvasColor(op.Color)
+			clip := canvasClipOf(op, t)
 			rasterizeCanvasPolys(polys, op.Rule == "evenodd", width, height, &r.scratch, func(x, y int, cov float64) {
-				canvasBlend(target, x, y, clr, op.Alpha*cov)
+				paintCanvas(target, op, clr, t, clip, &r.scratch, op.Alpha, cov, x, y)
 			})
 		case "stroke":
 			polys := flattenCanvasPath(op.Path, t)
@@ -682,6 +874,8 @@ func (r *renderer) drawCanvasOps(target *image.RGBA, payloadOps []canvasOp, scal
 			r.canvasText(target, op, t)
 		case "drawImage":
 			r.canvasImage(target, op, t)
+		case "clip":
+			// Clip paths apply to the ops that follow, which carry them.
 		}
 	}
 }
@@ -749,8 +943,17 @@ func (r *renderer) canvasImage(target *image.RGBA, op canvasOp, t canvasTransfor
 	if w <= 0 || h <= 0 {
 		return
 	}
+	source := img.Bounds()
+	if op.SrcRect[2] > 0 && op.SrcRect[3] > 0 {
+		x0 := source.Min.X + int(math.Round(op.SrcRect[0]))
+		y0 := source.Min.Y + int(math.Round(op.SrcRect[1]))
+		source = image.Rect(x0, y0, x0+int(math.Round(op.SrcRect[2])), y0+int(math.Round(op.SrcRect[3]))).Intersect(source)
+		if source.Empty() {
+			return
+		}
+	}
 	scaled := image.NewRGBA(image.Rect(0, 0, w, h))
-	xdraw.ApproxBiLinear.Scale(scaled, scaled.Bounds(), img, img.Bounds(), xdraw.Src, nil)
+	xdraw.ApproxBiLinear.Scale(scaled, scaled.Bounds(), img, source, xdraw.Src, nil)
 	if alpha := max(0, min(1, op.Alpha)); alpha < 1 {
 		for index := range scaled.Pix {
 			scaled.Pix[index] = uint8(float64(scaled.Pix[index]) * alpha)

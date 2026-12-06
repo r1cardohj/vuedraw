@@ -14,8 +14,10 @@ export interface CanvasSegment {
 type Matrix = [number, number, number, number, number, number]
 
 interface CanvasState {
-  fillStyle: string
-  strokeStyle: string
+  fillStyle: CanvasStyle
+  strokeStyle: CanvasStyle
+  lineDash: number[]
+  clip: CanvasSegment[] | null
   lineWidth: number
   lineCap: CanvasLineCap
   lineJoin: CanvasLineJoin
@@ -43,6 +45,8 @@ function initialState(): CanvasState {
   return {
     fillStyle: '#000000',
     strokeStyle: '#000000',
+    lineDash: [],
+    clip: null,
     lineWidth: 1,
     lineCap: 'butt',
     lineJoin: 'miter',
@@ -63,7 +67,19 @@ export const CanvasOp = {
   stroke: 5,
   fillText: 6,
   drawImage: 7,
+  clip: 8,
 } as const
+
+export type CanvasGradient =
+  | { kind: 'linear'; x0: number; y0: number; x1: number; y1: number; stops: CanvasGradientStop[] }
+  | { kind: 'radial'; x0: number; y0: number; r0: number; x1: number; y1: number; r1: number; stops: CanvasGradientStop[] }
+
+export interface CanvasGradientStop {
+  offset: number
+  color: string
+}
+
+export type CanvasStyle = string | CanvasGradient
 
 const segmentCode: Record<CanvasSegment['t'], number> = { M: 0, L: 1, C: 2, Q: 3, A: 4, Z: 5 }
 
@@ -98,12 +114,40 @@ export class CanvasContext2D {
   }
 
   /** Prefix shared by every op: code, box, color, alpha, transform. */
-  head(code: number, x: number, y: number, w: number, h: number, color: string): number[] {
+  head(code: number, x: number, y: number, w: number, h: number, color: CanvasStyle | ''): number[] {
     const tf = this.state.transform
+    const plain = typeof color === 'string' ? color : ''
     return [
-      code, x, y, w, h, color ? this.intern(color) : -1, this.state.globalAlpha,
+      code, x, y, w, h, plain ? this.intern(plain) : typeof color === 'string' ? -1 : -2,
+      this.state.globalAlpha,
       tf[0], tf[1], tf[2], tf[3], tf[4], tf[5],
     ]
+  }
+
+  /** Appends a gradient's geometry and stops to an op whose style is -2. */
+  appendStyle(op: number[], style: CanvasStyle): void {
+    if (typeof style === 'string') return
+    if (style.kind === 'linear') {
+      op.push(0, style.x0, style.y0, style.x1, style.y1)
+    } else {
+      op.push(1, style.x0, style.y0, style.r0, style.x1, style.y1, style.r1)
+    }
+    op.push(style.stops.length)
+    for (const stop of style.stops) op.push(stop.offset, this.intern(stop.color))
+  }
+
+  /** Appends the current clip path and dash pattern, which ops carry. */
+  appendDecor(op: number[]): void {
+    const clip = this.state.clip
+    op.push(clip ? 1 : 0, this.state.lineDash.length)
+    for (const value of this.state.lineDash) op.push(value)
+    if (clip) {
+      op.push(clip.length)
+      for (const segment of clip) {
+        op.push(segmentCode[segment.t], segment.p.length)
+        for (const value of segment.p) op.push(value)
+      }
+    }
   }
 
   appendPath(op: number[]): void {
@@ -114,10 +158,12 @@ export class CanvasContext2D {
     }
   }
 
-  get fillStyle(): string { return this.state.fillStyle }
-  set fillStyle(value: string) { this.state.fillStyle = value }
-  get strokeStyle(): string { return this.state.strokeStyle }
-  set strokeStyle(value: string) { this.state.strokeStyle = value }
+  get fillStyle(): CanvasStyle { return this.state.fillStyle }
+  set fillStyle(value: CanvasStyle) { this.state.fillStyle = value }
+  get strokeStyle(): CanvasStyle { return this.state.strokeStyle }
+  set strokeStyle(value: CanvasStyle) { this.state.strokeStyle = value }
+  get lineDash(): number[] { return this.state.lineDash }
+  set lineDash(value: number[]) { this.state.lineDash = value.slice() }
   get lineWidth(): number { return this.state.lineWidth }
   set lineWidth(value: number) { this.state.lineWidth = value }
   get lineCap(): CanvasLineCap { return this.state.lineCap }
@@ -133,8 +179,48 @@ export class CanvasContext2D {
   get fontWeight(): number { return this.state.fontWeight }
   set fontWeight(value: number) { this.state.fontWeight = value }
 
+  /** A linear gradient in user space, for fillStyle, strokeStyle or a fill. */
+  createLinearGradient(x0: number, y0: number, x1: number, y1: number): CanvasGradient {
+    return { kind: 'linear', x0, y0, x1, y1, stops: [] }
+  }
+
+  /** A radial gradient between two circles, as Canvas2D's createRadialGradient. */
+  createRadialGradient(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number): CanvasGradient {
+    return { kind: 'radial', x0, y0, r0, x1, y1, r1, stops: [] }
+  }
+
+  /** Adds a color stop, as CanvasGradient.addColorStop. */
+  addColorStop(gradient: CanvasGradient, offset: number, color: string): void {
+    gradient.stops.push({ offset: Math.min(1, Math.max(0, offset)), color })
+    gradient.stops.sort((a, b) => a.offset - b.offset)
+  }
+
+  /** Dashes strokes with the given pattern, as Canvas2D's setLineDash. */
+  setLineDash(segments: number[]): void {
+    this.state.lineDash = segments.slice()
+  }
+
+  /**
+   * Intersects the following drawing with the current path, as Canvas2D's
+   * clip: the path is taken in user space and stays while the state does.
+   */
+  clip(rule: CanvasFillRule = 'nonzero'): void {
+    if (this.path.length === 0) return
+    const op = this.head(CanvasOp.clip, 0, 0, 0, 0, '')
+    op.push(rule === 'evenodd' ? 1 : 0)
+    this.appendPath(op)
+    this.appendDecor(op)
+    this.ops.push(op)
+    this.state.clip = this.path.slice()
+  }
+
   save(): void {
-    this.stack.push({ ...this.state, transform: [...this.state.transform] as Matrix })
+    this.stack.push({
+      ...this.state,
+      transform: [...this.state.transform] as Matrix,
+      lineDash: this.state.lineDash.slice(),
+      clip: this.state.clip ? this.state.clip.slice() : null,
+    })
   }
 
   restore(): void {
@@ -232,6 +318,8 @@ export class CanvasContext2D {
     const op = this.head(CanvasOp.fill, 0, 0, 0, 0, this.state.fillStyle)
     op.push(rule === 'evenodd' ? 1 : 0)
     this.appendPath(op)
+    this.appendStyle(op, this.state.fillStyle)
+    this.appendDecor(op)
     this.ops.push(op)
   }
 
@@ -240,36 +328,58 @@ export class CanvasContext2D {
     const op = this.head(CanvasOp.stroke, 0, 0, 0, 0, this.state.strokeStyle)
     op.push(this.state.lineWidth, this.state.miterLimit, lineCapCode(this.state.lineCap), lineJoinCode(this.state.lineJoin))
     this.appendPath(op)
+    this.appendStyle(op, this.state.strokeStyle)
+    this.appendDecor(op)
     this.ops.push(op)
   }
 
   fillRect(x: number, y: number, w: number, h: number): void {
-    this.ops.push(this.head(CanvasOp.fillRect, x, y, w, h, this.state.fillStyle))
+    const op = this.head(CanvasOp.fillRect, x, y, w, h, this.state.fillStyle)
+    this.appendStyle(op, this.state.fillStyle)
+    this.appendDecor(op)
+    this.ops.push(op)
   }
 
   strokeRect(x: number, y: number, w: number, h: number): void {
     if (this.state.lineWidth <= 0) return
     const op = this.head(CanvasOp.strokeRect, x, y, w, h, this.state.strokeStyle)
     op.push(this.state.lineWidth, this.state.miterLimit, lineCapCode(this.state.lineCap), lineJoinCode(this.state.lineJoin))
+    this.appendStyle(op, this.state.strokeStyle)
+    this.appendDecor(op)
     this.ops.push(op)
   }
 
   clearRect(x: number, y: number, w: number, h: number): void {
-    this.ops.push(this.head(CanvasOp.clearRect, x, y, w, h, ''))
+    const op = this.head(CanvasOp.clearRect, x, y, w, h, '')
+    this.appendDecor(op)
+    this.ops.push(op)
   }
 
   fillText(text: string, x: number, y: number): void {
     if (!text) return
     const op = this.head(CanvasOp.fillText, x, y, 0, 0, this.state.fillStyle)
     op.push(this.intern(text), this.state.fontSize, this.state.fontWeight)
+    this.appendStyle(op, this.state.fillStyle)
+    this.appendDecor(op)
     this.ops.push(op)
   }
 
-  /** Draws an image already loaded by the host (via Image or image.load). */
-  drawImage(src: string, x: number, y: number, w: number, h: number): void {
-    if (!src || w <= 0 || h <= 0) return
-    const op = this.head(CanvasOp.drawImage, x, y, w, h, '')
-    op.push(this.intern(src))
+  /**
+   * Draws an image already loaded by the host (via Image or image.load),
+   * wholly, or the `sx, sy, sw, sh` part of it, as Canvas2D's drawImage.
+   */
+  drawImage(src: string, x: number, y: number, w: number, h: number): void
+  drawImage(src: string, sx: number, sy: number, sw: number, sh: number, x: number, y: number, w: number, h: number): void
+  drawImage(src: string, a: number, b: number, c: number, d: number, e?: number, f?: number, g?: number, h?: number): void {
+    if (!src) return
+    const source = e === undefined
+      ? [0, 0, 0, 0]
+      : [a, b, c, d]
+    const dest = e === undefined ? [a, b, c, d] : [e, f!, g!, h!]
+    if (dest[2]! <= 0 || dest[3]! <= 0) return
+    const op = this.head(CanvasOp.drawImage, dest[0]!, dest[1]!, dest[2]!, dest[3]!, '')
+    op.push(this.intern(src), source[0]!, source[1]!, source[2]!, source[3]!)
+    this.appendDecor(op)
     this.ops.push(op)
   }
 

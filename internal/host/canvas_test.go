@@ -350,3 +350,100 @@ func TestCanvasMaskNotReusedAcrossFrames(t *testing.T) {
 		t.Error("second frame stroke missing")
 	}
 }
+
+func TestCanvasGradientFill(t *testing.T) {
+	r := canvasTestRenderer(t)
+	payload := canvasTestPayload(16, 4, 1, canvasOp{
+		Op: "fillRect", X: 0, Y: 0, W: 16, H: 4, Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0},
+		Gradient: &canvasGradient{
+			X0: 0, Y0: 0, X1: 16, Y1: 0,
+			Stops: []canvasGradientStop{{0, "#ff0000"}, {1, "#0000ff"}},
+		},
+	})
+	img := r.rasterizeCanvas(payload, 1)
+	left := canvasPixel(img, 1, 2)
+	right := canvasPixel(img, 14, 2)
+	if left.R < 200 || left.B > 60 {
+		t.Errorf("left edge = %+v, want red", left)
+	}
+	if right.B < 200 || right.R > 60 {
+		t.Errorf("right edge = %+v, want blue", right)
+	}
+	mid := canvasPixel(img, 8, 2)
+	if mid.R < 80 || mid.R > 180 || mid.B < 80 || mid.B > 180 {
+		t.Errorf("middle = %+v, want a red-blue mix", mid)
+	}
+}
+
+func TestCanvasClip(t *testing.T) {
+	r := canvasTestRenderer(t)
+	// Fill the whole canvas but clip to the left half.
+	payload := canvasTestPayload(20, 10, 1, canvasOp{
+		Op: "fillRect", X: 0, Y: 0, W: 20, H: 10, Color: "#ff0000", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0},
+		Clip: []canvasSeg{
+			{T: "M", P: []float64{0, 0}}, {T: "L", P: []float64{10, 0}},
+			{T: "L", P: []float64{10, 10}}, {T: "L", P: []float64{0, 10}}, {T: "Z"},
+		},
+	})
+	img := r.rasterizeCanvas(payload, 1)
+	if canvasPixel(img, 3, 5).A == 0 {
+		t.Error("inside the clip was not painted")
+	}
+	if canvasPixel(img, 16, 5).A != 0 {
+		t.Errorf("outside the clip was painted: %+v", canvasPixel(img, 16, 5))
+	}
+}
+
+func TestCanvasDash(t *testing.T) {
+	r := canvasTestRenderer(t)
+	payload := canvasTestPayload(40, 6, 1, canvasOp{
+		Op: "stroke", Color: "#000000", Alpha: 1, LW: 2, Cap: "butt", Join: "miter", ML: 10,
+		TF:   [6]float64{1, 0, 0, 1, 0, 0},
+		Dash: []float64{4, 4},
+		Path: []canvasSeg{{T: "M", P: []float64{0, 3}}, {T: "L", P: []float64{40, 3}}},
+	})
+	img := r.rasterizeCanvas(payload, 1)
+	ink := 0
+	gaps := 0
+	for x := 0; x < 40; x++ {
+		if canvasPixel(img, x, 3).A > 0 {
+			ink++
+		} else {
+			gaps++
+		}
+	}
+	if ink == 0 || gaps == 0 {
+		t.Errorf("dashes ink=%d gaps=%d, want both", ink, gaps)
+	}
+}
+
+func TestCanvasImageSourceRect(t *testing.T) {
+	r := canvasTestRenderer(t)
+	// A 4x1 image: left half red, right half blue; draw only the blue half.
+	source := image.NewRGBA(image.Rect(0, 0, 4, 1))
+	for x := 0; x < 4; x++ {
+		for y := 0; y < 1; y++ {
+			if x < 2 {
+				source.Set(x, y, color.NRGBA{R: 255, A: 255})
+			} else {
+				source.Set(x, y, color.NRGBA{B: 255, A: 255})
+			}
+		}
+	}
+	images.Lock()
+	images.m["test:sourcerect"] = source
+	images.Unlock()
+	t.Cleanup(func() {
+		images.Lock()
+		delete(images.m, "test:sourcerect")
+		images.Unlock()
+	})
+	payload := canvasTestPayload(10, 10, 1, canvasOp{
+		Op: "drawImage", X: 0, Y: 0, W: 10, H: 10, Alpha: 1, Src: "test:sourcerect",
+		SrcRect: [4]float64{2, 0, 2, 1}, TF: [6]float64{1, 0, 0, 1, 0, 0},
+	})
+	img := r.rasterizeCanvas(payload, 1)
+	if got := canvasPixel(img, 5, 5); got.B < 200 || got.R > 60 {
+		t.Errorf("drawn pixel = %+v, want the blue half only", got)
+	}
+}
