@@ -199,33 +199,40 @@ globalThis.nativePromise = globalThis.__vuedrawNative.invoke("dialog.openFile", 
 	}
 }
 
-func TestUIThreadInlineDrainResolvesWithoutPostedNotify(t *testing.T) {
+func TestProcessNativeResultsDrainsWorkQueuedFromPromise(t *testing.T) {
 	app, err := newApplicationConfigured("app.js", `
+globalThis.first = "";
+globalThis.second = "";
 globalThis.__vuedrawDesktop = {
   dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
 };
+globalThis.__vuedrawNative.invoke("window.show", "null").then(
+  () => { globalThis.first = "ok"; },
+  error => {
+    globalThis.first = String(error);
+    return globalThis.__vuedrawNative.invoke("app.quit", "null").then(
+      () => { globalThis.second = "ok"; },
+      quitError => { globalThis.second = String(quitError); }
+    );
+  }
+);
 `, Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.uiInlineDrain = true
-	app.js.Set("nativeError", "")
-	app.js.Set("nativeResult", "")
-	if _, err := app.js.RunString(`
-globalThis.nativePromise = globalThis.__vuedrawNative.invoke("window.show", "null").then(
-  value => { globalThis.nativeResult = value; },
-  error => { globalThis.nativeError = String(error); }
-);
-`); err != nil {
+	if err := app.processNativeResults(); err != nil {
 		t.Fatal(err)
+	}
+	if got := app.js.Get("first").String(); !strings.Contains(got, "unavailable") && !strings.Contains(got, "unknown") {
+		t.Fatalf("first error = %q", got)
+	}
+	if got := app.js.Get("second").String(); !strings.Contains(got, "unavailable") && !strings.Contains(got, "unknown") && got != "ok" {
+		t.Fatalf("second invoke stranded after promise flush: %q", got)
 	}
 	app.native.uiMu.Lock()
 	pending := len(app.native.uiPending)
 	app.native.uiMu.Unlock()
 	if pending != 0 {
-		t.Fatalf("uiPending = %d, want 0 after inline drain", pending)
-	}
-	if got := app.js.Get("nativeError").String(); !strings.Contains(got, "unavailable") && !strings.Contains(got, "unknown") {
-		t.Fatalf("inline drain error = %q", got)
+		t.Fatalf("uiPending = %d, want 0 after nested promise queue drain", pending)
 	}
 }

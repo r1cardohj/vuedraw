@@ -352,7 +352,6 @@ func (host *nativeWindow) teardownSurface() {
 func (host *nativeWindow) installWindowOps() {
 	host.app.showNativeWindow = host.showAndFocus
 	host.app.quitNativeApp = host.requestQuit
-	host.app.uiInlineDrain = true
 }
 
 func (host *nativeWindow) showAndFocus() error {
@@ -821,6 +820,10 @@ func cocoaMouseUp(self objc.ID, _ objc.SEL, event objc.ID) {
 		}
 		host.pointer(self, event, "pointerup")
 		host.pointer(self, event, "click")
+		// Ensure UI-thread work queued by the click (e.g. window.open) is
+		// scheduled after this mouse-up returns — never create windows
+		// re-entrantly inside the AppKit event.
+		host.app.native.notify()
 	}
 }
 

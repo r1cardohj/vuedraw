@@ -3,8 +3,8 @@
     <View class="toolbar">
       <Button class="tool" @click="openMarkdown">Open</Button>
       <Button class="tool" @click="saveMarkdown">Save</Button>
-      <Button v-if="isPrimaryWindow" class="tool secondary" @click="openSecondWindow">New Window</Button>
-      <Button v-if="isPrimaryWindow && childWindowId" class="tool secondary" @click="closeSecondWindow">Close Window</Button>
+      <Button v-if="isPrimaryWindow" class="tool secondary" :disabled="openingWindow" @click="openSecondWindow">New Window</Button>
+      <Button v-if="isPrimaryWindow && childWindowId" class="tool secondary" :disabled="openingWindow" @click="closeSecondWindow">Close Window</Button>
       <Button v-if="!isPrimaryWindow" class="tool secondary" @click="closeSelf">Close</Button>
       <Text class="path">{{ pathLabel }}</Text>
     </View>
@@ -46,6 +46,7 @@ const draft = ref('# Hello Markdown\n\nType on the left, see the preview on the 
 const filePath = ref('')
 const status = ref(isPrimaryWindow ? '' : 'Secondary window')
 const childWindowId = ref('')
+const openingWindow = ref(false)
 
 const pathLabel = computed(() => {
   if (status.value) return status.value
@@ -162,12 +163,20 @@ function handleMenuClick(id: string): void {
 }
 
 async function openSecondWindow(): Promise<void> {
+  if (openingWindow.value) {
+    status.value = 'Window open already in progress'
+    return
+  }
+  openingWindow.value = true
+  status.value = 'Opening window…'
   try {
     const opened = await openWindow({ title: 'Markdown Preview', width: 720, height: 560 })
     childWindowId.value = opened.id
     status.value = `Opened window ${opened.id}`
   } catch (error) {
     status.value = `New window failed: ${error instanceof Error ? error.message : String(error)}`
+  } finally {
+    openingWindow.value = false
   }
 }
 

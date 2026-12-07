@@ -83,11 +83,10 @@ type application struct {
 	layoutDirty bool
 	paintOnly   bool
 	dirtyIDs    []int
-	// uiInlineDrain runs UI-thread invokes on the calling stack (click/key
-	// handlers) instead of waiting for a posted wmAppNativeResult / selector.
-	// Prevents intermittent lost wakeups where openWindow stays queued.
-	uiInlineDrain bool
-	uiDrainDepth  int
+	// uiDrainDepth tracks nested processNativeResults. Invokes queued while
+	// draining must not assume the outer loop already saw them — the drain
+	// loop rechecks after promise flushes, and notify() is still posted.
+	uiDrainDepth int
 }
 
 func newApplication(bundlePath string) (*application, error) {

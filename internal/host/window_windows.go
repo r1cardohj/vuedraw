@@ -260,7 +260,6 @@ var _ platformWindow = (*nativeWindow)(nil)
 func (host *nativeWindow) installWindowOps() {
 	host.app.showNativeWindow = host.showAndFocus
 	host.app.quitNativeApp = host.requestQuit
-	host.app.uiInlineDrain = true
 }
 
 func sharedWindowsProc(hwnd uintptr, message uintptr, wParam uintptr, lParam uintptr) uintptr {
@@ -380,6 +379,15 @@ func runNativeWindow(app *application) error {
 	proc.closeNative = closeWindowsNativeWindow
 	proc.showNative = showWindowsNativeWindow
 	proc.quitNative = func() error { return proc.quitAllWindows() }
+	proc.restorePrimaryGraphics = func() {
+		primary, ok := proc.primaryApp.nativeSurface.(*nativeWindow)
+		if !ok || primary == nil || primary.gpu == nil {
+			return
+		}
+		if err := primary.gpu.makeCurrent(); err != nil {
+			log.Printf("restore primary GPU context: %v", err)
+		}
+	}
 
 	host := &nativeWindow{app: app, primary: true, started: time.Now(), frameInterval: windowsFrameInterval}
 	bindWindowsApplication(app, host)
@@ -589,6 +597,12 @@ func (host *nativeWindow) runLoop() error {
 				}
 			default:
 			}
+		}
+		// Drain UI-thread invokes between messages so window.open never runs
+		// re-entrantly inside WM_LBUTTONUP / present, and a lost PostMessage
+		// cannot leave openWindow queued forever.
+		if err := host.app.processNativeResults(); err != nil {
+			log.Printf("process native result: %v", err)
 		}
 		result := getMessageW(&message, 0, 0, 0)
 		if result == -1 {
@@ -960,6 +974,11 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		host.pointer("click", lParam)
 		releaseCapture()
 		host.flushPresent()
+		// Wake the run loop to drain UI invokes (window.open) between
+		// messages — do not create windows re-entrantly inside WM_LBUTTONUP.
+		if host.app != nil && host.app.native != nil {
+			host.app.native.notify()
+		}
 		return 0
 	case wmRButtonUp:
 		host.pointer("contextmenu", lParam)

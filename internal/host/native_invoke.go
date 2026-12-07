@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/url"
 	"os/exec"
 	"runtime"
@@ -83,20 +82,9 @@ func (app *application) invokeNative(method, payload string) goja.Value {
 		state.uiMu.Lock()
 		state.uiPending = append(state.uiPending, pendingUIInvoke{id: id, method: method, payload: payload})
 		state.uiMu.Unlock()
-		if app.uiDrainDepth > 0 {
-			// Already draining; the outer processNativeResults loop will
-			// continue until uiPending is empty.
-			return app.js.ToValue(promise)
-		}
-		if app.uiInlineDrain {
-			// Run on this stack so click → openWindow does not depend on a
-			// posted notify message that can be delayed or ordered behind
-			// presents.
-			if err := app.processNativeResults(); err != nil {
-				log.Printf("ui invoke: %v", err)
-			}
-			return app.js.ToValue(promise)
-		}
+		// Always wake the UI loop. Even when already draining, promise
+		// callbacks may queue more work after the outer loop's idle check;
+		// a posted notify is the reliable fallback if the recheck misses.
 		state.notify()
 		return app.js.ToValue(promise)
 	}
@@ -148,21 +136,46 @@ func (app *application) processNativeResults() error {
 	}
 	app.uiDrainDepth++
 	defer func() { app.uiDrainDepth-- }()
+	drained := false
 	for {
+		hadUI := app.hasUIThreadWork()
 		app.drainUIThreadInvokes()
+		if hadUI {
+			drained = true
+		}
 		select {
 		case result := <-app.native.results:
 			app.completeNativeResult(result)
+			drained = true
 			continue
 		default:
 		}
-		// Promise callbacks may have queued more UI-thread work without a
-		// reliable posted wakeup — keep draining until idle.
 		if app.hasUIThreadWork() {
 			continue
 		}
-		_, err := app.js.RunString("")
-		return err
+		if !drained {
+			// Hot path: runLoop polls this every message. Avoid empty RunString
+			// when there was nothing to do.
+			return nil
+		}
+		// Flush promise jobs. Continuations may queue more UI-thread work
+		// (depth > 0 skips nested processNativeResults), so recheck after.
+		if _, err := app.js.RunString(""); err != nil {
+			return err
+		}
+		drained = false
+		if app.hasUIThreadWork() {
+			drained = true
+			continue
+		}
+		select {
+		case result := <-app.native.results:
+			app.completeNativeResult(result)
+			drained = true
+			continue
+		default:
+			return nil
+		}
 	}
 }
 

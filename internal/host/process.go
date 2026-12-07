@@ -15,6 +15,7 @@ import (
 // goja runtime + Vue root (model A).
 type windowProcess struct {
 	mu          sync.Mutex
+	openMu      sync.Mutex
 	primaryID   string
 	primaryApp  *application
 	sessions    map[string]*windowSession
@@ -23,10 +24,11 @@ type windowProcess struct {
 	bundleSource string
 	baseConfig  Config
 
-	createNative func(app *application, primary bool) error
-	closeNative  func(app *application) error
-	showNative   func(app *application) error
-	quitNative   func() error
+	createNative            func(app *application, primary bool) error
+	closeNative             func(app *application) error
+	showNative              func(app *application) error
+	quitNative              func() error
+	restorePrimaryGraphics  func()
 }
 
 type windowSession struct {
@@ -75,6 +77,11 @@ func (proc *windowProcess) openWindow(opts openWindowOptions) (string, error) {
 	if proc.createNative == nil {
 		return "", fmt.Errorf("native window factory unavailable")
 	}
+	// Serialize secondary creation: WGL/Cocoa setup is process-wide and must
+	// not interleave with another open or with the click that requested it.
+	proc.openMu.Lock()
+	defer proc.openMu.Unlock()
+
 	sourceName, source, err := proc.resolveEntry(opts)
 	if err != nil {
 		return "", err
@@ -109,6 +116,9 @@ func (proc *windowProcess) openWindow(opts openWindowOptions) (string, error) {
 		delete(proc.sessions, id)
 		proc.mu.Unlock()
 		return "", err
+	}
+	if proc.restorePrimaryGraphics != nil {
+		proc.restorePrimaryGraphics()
 	}
 	return id, nil
 }
