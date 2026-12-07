@@ -26,3 +26,31 @@ func TestBrowserWheelPageModeIsEased(t *testing.T) {
 		t.Fatalf("empty page height = (%v, %v), want (1, false)", delta, immediate)
 	}
 }
+
+func TestBrowserWheelKeepsDOMSign(t *testing.T) {
+	// Positive DOM deltaY must increase scrollTop (no Cocoa-style negate).
+	delta, _ := browserWheel(8, 0, 400)
+	if delta != 8 {
+		t.Fatalf("pixel sign flipped: got %v, want 8", delta)
+	}
+	delta, _ = browserWheel(-8, 0, 400)
+	if delta != -8 {
+		t.Fatalf("pixel sign flipped: got %v, want -8", delta)
+	}
+}
+
+func TestBrowserWheelIntentIgnoresPinchZoom(t *testing.T) {
+	if _, _, ok := browserWheelIntent(0, 10, 0, 400, true); ok {
+		t.Fatal("ctrlKey pinch-zoom should be ignored")
+	}
+}
+
+func TestBrowserWheelIntentIgnoresHorizontalDominant(t *testing.T) {
+	if _, _, ok := browserWheelIntent(20, 5, 0, 400, false); ok {
+		t.Fatal("horizontal-dominant pan should be ignored")
+	}
+	delta, immediate, ok := browserWheelIntent(5, 20, 0, 400, false)
+	if !ok || delta != 20 || !immediate {
+		t.Fatalf("vertical-dominant = (%v, %v, %v), want (20, true, true)", delta, immediate, ok)
+	}
+}

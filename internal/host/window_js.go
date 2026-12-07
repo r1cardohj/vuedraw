@@ -175,12 +175,18 @@ func (s *browserSurface) bindWheelEvents() {
 	s.canvas.Call("addEventListener", "wheel", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		event := args[0]
 		event.Call("preventDefault")
+		if !s.app.nativeEnabled {
+			return nil
+		}
 		x, y := s.eventPosition(event)
-		raw := event.Get("deltaY").Float()
-		mode := event.Get("deltaMode").Int()
-		pageHeight := s.canvas.Get("clientHeight").Float()
-		delta, immediate := browserWheel(raw, mode, pageHeight)
-		if !s.app.nativeEnabled || delta == 0 {
+		delta, immediate, ok := browserWheelIntent(
+			event.Get("deltaX").Float(),
+			event.Get("deltaY").Float(),
+			event.Get("deltaMode").Int(),
+			s.canvas.Get("clientHeight").Float(),
+			event.Get("ctrlKey").Bool(),
+		)
+		if !ok {
 			return nil
 		}
 		box := s.app.nativeUI.HitTest(x, y)
