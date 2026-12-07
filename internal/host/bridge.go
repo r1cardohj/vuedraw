@@ -45,6 +45,7 @@ type application struct {
 	cancelFrame           func(int)
 	frameTimestamp        func() float64
 	writeClipboard        func(string) error
+	dialogOwner           uintptr // HWND on Windows; unused elsewhere
 	nativeUI              *ui.Engine
 	nativeRoots           []*ui.Node
 	nativeNodes           map[int]*ui.Node

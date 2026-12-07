@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/dop251/goja"
 	vuedrawnative "github.com/r1cardohj/vuedraw/native"
@@ -24,11 +25,32 @@ type nativeInvokeResult struct {
 	err    error
 }
 
+type pendingUIInvoke struct {
+	id      uint64
+	method  string
+	payload string
+}
+
+// uiThreadMethods must run on the platform UI thread (Win32 message pump /
+// Cocoa main queue). Expand this set as more modal/native-UI APIs land.
+var uiThreadMethods = map[string]struct{}{
+	"dialog.openFile":      {},
+	"dialog.saveFile":      {},
+	"dialog.openDirectory": {},
+}
+
+func runsOnUIThread(method string) bool {
+	_, ok := uiThreadMethods[method]
+	return ok
+}
+
 type nativeBridgeState struct {
-	nextID  uint64
-	pending map[uint64]pendingNativeInvoke
-	results chan nativeInvokeResult
-	notify  func()
+	nextID    uint64
+	pending   map[uint64]pendingNativeInvoke
+	results   chan nativeInvokeResult
+	uiMu      sync.Mutex
+	uiPending []pendingUIInvoke
+	notify    func()
 }
 
 func newNativeBridgeState() *nativeBridgeState {
@@ -45,6 +67,13 @@ func (app *application) invokeNative(method, payload string) goja.Value {
 	state.nextID++
 	id := state.nextID
 	state.pending[id] = pendingNativeInvoke{resolve: resolve, reject: reject}
+	if runsOnUIThread(method) {
+		state.uiMu.Lock()
+		state.uiPending = append(state.uiPending, pendingUIInvoke{id: id, method: method, payload: payload})
+		state.uiMu.Unlock()
+		state.notify()
+		return app.js.ToValue(promise)
+	}
 	go func() {
 		result, err := app.executeNativeMethod(method, payload)
 		state.results <- nativeInvokeResult{id: id, result: result, err: err}
@@ -66,7 +95,20 @@ func (app *application) completeNativeResult(result nativeInvokeResult) {
 	}
 }
 
+func (app *application) drainUIThreadInvokes() {
+	state := app.native
+	state.uiMu.Lock()
+	pending := state.uiPending
+	state.uiPending = nil
+	state.uiMu.Unlock()
+	for _, inv := range pending {
+		result, err := app.executeNativeMethod(inv.method, inv.payload)
+		app.completeNativeResult(nativeInvokeResult{id: inv.id, result: result, err: err})
+	}
+}
+
 func (app *application) processNativeResults() error {
+	app.drainUIThreadInvokes()
 	for {
 		select {
 		case result := <-app.native.results:
@@ -140,6 +182,7 @@ func (app *application) registerNativeCommands() {
 		}
 		return "{}", nil
 	}))
+	app.registerDialogCommands()
 	commands := app.config.Commands
 	if commands == nil {
 		commands = vuedrawnative.Default

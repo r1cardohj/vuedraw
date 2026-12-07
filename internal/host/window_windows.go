@@ -400,6 +400,7 @@ func (host *nativeWindow) run() error {
 		return fmt.Errorf("CreateWindowExW: %w", syscall.GetLastError())
 	}
 	host.hwnd = hwnd
+	host.app.dialogOwner = hwnd
 	host.frameInterval = host.displayFrameInterval()
 	host.app.native.notify()
 	showWindow(hwnd, swShow)

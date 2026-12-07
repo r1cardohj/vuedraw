@@ -141,3 +141,60 @@ func TestMarkdownParseFeature(t *testing.T) {
 		t.Fatal("markdown.parse available without the markdown feature")
 	}
 }
+
+func TestDialogCommandsAlwaysRegistered(t *testing.T) {
+	app := newNativeInvokeTestApplication(t, "os.getInfo")
+	for _, method := range []string{"dialog.openFile", "dialog.saveFile", "dialog.openDirectory"} {
+		_, err := app.executeNativeMethod(method, `{"title":"t"}`)
+		if err == nil {
+			continue
+		}
+		if strings.Contains(err.Error(), "unknown native method") {
+			t.Fatalf("%s not registered: %v", method, err)
+		}
+		// Platform stubs or headless hosts may reject showing a dialog; registration is what matters.
+		if !strings.Contains(err.Error(), "unavailable") && !strings.Contains(err.Error(), "dialog") {
+			t.Fatalf("%s unexpected error: %v", method, err)
+		}
+	}
+	if feature := nativeMethodFeature("dialog.openFile"); feature != "" {
+		t.Fatalf("dialog methods must not require a native feature, got %q", feature)
+	}
+}
+
+func TestUIThreadInvokeDrainsViaProcessNativeResults(t *testing.T) {
+	app, err := newApplicationConfigured("app.js", `
+globalThis.nativeResult = "";
+globalThis.nativeError = "";
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
+};
+globalThis.nativePromise = globalThis.__vuedrawNative.invoke("dialog.openFile", "{\"title\":\"t\"}").then(
+  value => { globalThis.nativeResult = value; },
+  error => { globalThis.nativeError = String(error); }
+);
+`, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := app.js.Get("nativeResult").String(); got != "" {
+		t.Fatalf("UI-thread invoke resolved synchronously: %q", got)
+	}
+	select {
+	case <-app.native.results:
+		t.Fatal("UI-thread invoke should not use the background results channel")
+	case <-time.After(50 * time.Millisecond):
+	}
+	app.native.uiMu.Lock()
+	pending := len(app.native.uiPending)
+	app.native.uiMu.Unlock()
+	if pending != 1 {
+		t.Fatalf("uiPending = %d, want 1", pending)
+	}
+	if err := app.processNativeResults(); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.js.Get("nativeResult").String(); got == "" && app.js.Get("nativeError").String() == "" {
+		t.Fatal("expected UI-thread invoke to resolve or reject after processNativeResults")
+	}
+}

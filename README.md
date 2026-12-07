@@ -156,6 +156,24 @@ const todos = await response.json()
 
 Relative file paths use an application-specific config directory by default. `cwd` and `absolute` bases, Base64 files, directory operations, request headers, bodies, and timeouts are also supported.
 
+File dialogs (`openFile`, `saveFile`, `openDirectory`) are always available host builtins — no `native.features` flag. They run on the UI thread and resolve to `{ canceled, paths? }`:
+
+```ts
+import { openFile, saveFile, openDirectory } from '@vuedraw/native'
+
+const opened = await openFile({
+  title: 'Open Markdown',
+  filters: [{ name: 'Markdown', extensions: ['md', 'txt'] }],
+  multiple: true,
+})
+if (!opened.canceled) {
+  console.log(opened.paths)
+}
+
+const saved = await saveFile({ title: 'Save As', defaultPath: 'note.md' })
+const folder = await openDirectory({ title: 'Choose folder' })
+```
+
 Applications are Go modules: `main.go` calls `vuedraw.NewApp`/`App.Run` from `github.com/r1cardohj/vuedraw`, and `commands.go` registers an `app.echo` example through `native.Register`. `npm run dev` and `npm run build` compile this module, so your commands are always part of the executable. Custom commands use the same Promise-based `invoke` API. Restart `npm run dev` after changing Go code.
 
 ## Repository layout
