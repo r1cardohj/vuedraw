@@ -143,6 +143,9 @@ func TestMarkdownParseFeature(t *testing.T) {
 }
 
 func TestDialogCommandsAlwaysRegistered(t *testing.T) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		t.Skip("platform shows real dialogs")
+	}
 	app := newNativeInvokeTestApplication(t, "os.getInfo")
 	for _, method := range []string{"dialog.openFile", "dialog.saveFile", "dialog.openDirectory"} {
 		_, err := app.executeNativeMethod(method, `{"title":"t"}`)
@@ -163,6 +166,9 @@ func TestDialogCommandsAlwaysRegistered(t *testing.T) {
 }
 
 func TestUIThreadInvokeDrainsViaProcessNativeResults(t *testing.T) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		t.Skip("platform shows real dialogs")
+	}
 	app, err := newApplicationConfigured("app.js", `
 globalThis.nativeResult = "";
 globalThis.nativeError = "";

@@ -148,7 +148,7 @@ func (proc *windowProcess) openWindow(opts openWindowOptions) (string, error) {
 
 func (proc *windowProcess) resolveEntry(opts openWindowOptions) (string, string, error) {
 	if opts.URL != "" {
-		return "", "", fmt.Errorf("window.open url is not supported yet; use entry or omit for the primary bundle")
+		return "", "", fmt.Errorf("window.open url is reserved and unsupported; use entry or omit for the primary bundle")
 	}
 	entry := opts.Entry
 	if entry == "" || entry == "main" {

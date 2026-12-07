@@ -6,7 +6,10 @@ export interface OpenWindowOptions {
   height?: number
   /** Empty or `"main"` reuses the primary app bundle in a new goja/Vue runtime. */
   entry?: string
-  /** Reserved; not supported yet. */
+  /**
+   * Reserved long-term for URL-loaded bundles; there is no plan to support it.
+   * Use `entry` or omit to reuse the primary bundle.
+   */
   url?: string
 }
 

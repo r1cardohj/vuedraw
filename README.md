@@ -72,6 +72,7 @@ npm run dev --workspace @vuedraw/counter
 npm run dev:todo
 npm run dev:canvas
 npm run dev:paint
+npm run dev:windows
 ```
 
 ## Build
@@ -148,6 +149,14 @@ With the Todo desktop window running:
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/todo-smoke.ps1
 ```
+
+With the Windows (multi-window) desktop example running:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/windows-smoke.ps1
+```
+
+The multi-window smoke opens secondary windows, verifies both runtimes stay interactive, moves focus back to the primary window, closes secondaries from both sides, and rechecks primary hit-testing after each close.
 
 ## Native APIs
 
@@ -252,7 +261,9 @@ await showWindow(id)
 await closeWindow(id)
 ```
 
-`openWindow({ entry: 'main' })` (default) reuses the primary JS bundle in a fresh runtime. A custom `entry` path may point at another `.js` bundle; `url` is reserved and not supported yet. Linux has no window backend (same as today).
+`openWindow({ entry: 'main' })` (default) reuses the primary JS bundle in a fresh runtime. A custom `entry` path may point at another `.js` bundle; `url` is reserved long-term and there is no plan to support it. Linux has no window backend (same as today).
+
+The `apps/windows` example exercises the full multi-window lifecycle: open, focus, close from either window, close notifications, and primary-window interactivity after secondary windows close.
 
 Applications are Go modules: `main.go` calls `vuedraw.NewApp`/`App.Run` from `github.com/r1cardohj/vuedraw`, and `commands.go` registers an `app.echo` example through `native.Register`. `npm run dev` and `npm run build` compile this module, so your commands are always part of the executable. Custom commands use the same Promise-based `invoke` API. Restart `npm run dev` after changing Go code.
 
@@ -270,6 +281,7 @@ apps/counter/                Counter Vue SFC example
 apps/todo/                   Todo input and list example
 apps/canvas/                 Canvas drawing and context menu example
 apps/paint/                  Pointer painting with layered canvases
+apps/windows/                Multi-window lifecycle example
 vuedraw.go, bundle.go        Public Go library: NewApp/Run and bundle loading
 internal/ui/                 Platform-independent Go layout, scrolling, and display lists
 internal/host/               goja and the custom Windows/macOS backends
