@@ -1134,10 +1134,10 @@ func cocoaNativeResults(self objc.ID, _ objc.SEL) {
 }
 
 func cocoaLifecycle(self objc.ID, _ objc.SEL) {
+	// mygo postMain drain: until empty on the process wake turn (not inside
+	// vuedrawNativeResults / mouse handlers).
 	if host := cocoaHost(self); host != nil && host.app != nil && host.app.process != nil {
-		for host.app.process.hasLifecycleWork() {
-			host.app.process.drainLifecycle()
-		}
+		host.app.process.drainLifecycle()
 	}
 }
 

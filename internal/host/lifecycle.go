@@ -27,37 +27,40 @@ func (proc *windowProcess) postLifecycle(fn func()) bool {
 		return false
 	}
 	proc.lifeQueue = append(proc.lifeQueue, fn)
+	first := len(proc.lifeQueue) == 1
 	proc.lifeMu.Unlock()
-	// Always wake — unlike a pure empty→nonempty coalesce, present/frame
-	// traffic can delay a single posted message; redundant wakes are cheap.
-	if proc.signalLifecycle != nil {
+	// mygo mainLoop.post: signal on empty→nonempty. The process wake target
+	// (hidden appHwnd / vuedrawLifecycle) coalesces further posts.
+	if first && proc.signalLifecycle != nil {
 		proc.signalLifecycle()
 	}
 	return true
 }
 
-// drainLifecycle runs at most one queued job (mygo mainLoop.drain). Remaining
-// work is re-signaled so the next UI-loop turn handles it — never create or
-// show a window in the same turn that drained the request that enqueued it
-// from a Win32/AppKit callback (CreateWindowEx inside WndProc corrupts input).
+// drainLifecycle runs queued jobs until empty (mygo mainLoop.drain). Called
+// from the process-owned wake target — not from a visible window's input or
+// notify WndProc. Re-signals before each job when more remain so a nested
+// native pump cannot trap the rest of the queue.
 func (proc *windowProcess) drainLifecycle() {
 	if proc == nil {
 		return
 	}
-	proc.lifeMu.Lock()
-	if len(proc.lifeQueue) == 0 {
+	for {
+		proc.lifeMu.Lock()
+		if len(proc.lifeQueue) == 0 {
+			proc.lifeMu.Unlock()
+			return
+		}
+		fn := proc.lifeQueue[0]
+		proc.lifeQueue[0] = nil
+		proc.lifeQueue = proc.lifeQueue[1:]
+		more := len(proc.lifeQueue) > 0
 		proc.lifeMu.Unlock()
-		return
+		if more && proc.signalLifecycle != nil {
+			proc.signalLifecycle()
+		}
+		fn()
 	}
-	fn := proc.lifeQueue[0]
-	proc.lifeQueue[0] = nil
-	proc.lifeQueue = proc.lifeQueue[1:]
-	more := len(proc.lifeQueue) > 0
-	proc.lifeMu.Unlock()
-	if more && proc.signalLifecycle != nil {
-		proc.signalLifecycle()
-	}
-	fn()
 }
 
 func (proc *windowProcess) hasLifecycleWork() bool {

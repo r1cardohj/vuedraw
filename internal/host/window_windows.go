@@ -7,6 +7,7 @@ import (
 	"image"
 	"log"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -263,6 +264,15 @@ var (
 	windowsClassErr  error
 	windowsCreating  *nativeWindow
 	windowsClassName *uint16
+
+	// Process-owned hidden HWND (mygo appHwnd): lifecycle create/show/close
+	// drains here, never inside a visible window's WndProc.
+	windowsAppOnce     sync.Once
+	windowsAppErr      error
+	windowsAppHwnd     uintptr
+	windowsAppClass    *uint16
+	windowsAppProcess  *windowProcess
+	windowsLifeSignal  atomic.Bool
 )
 
 var _ platformWindow = (*nativeWindow)(nil)
@@ -310,6 +320,81 @@ func ensureWindowsWindowClass() error {
 	return windowsClassErr
 }
 
+// ensureWindowsAppHwnd creates the process-owned hidden window mygo uses as
+// appHwnd: PostMessage(wmAppLifecycle) wakes it, and CreateWindowEx for
+// secondaries runs from that WndProc — never from the primary's input/notify
+// handler, which nested create was corrupting.
+func ensureWindowsAppHwnd(proc *windowProcess) error {
+	windowsAppOnce.Do(func() {
+		if err := registerNativeFunctions(); err != nil {
+			windowsAppErr = err
+			return
+		}
+		className, err := syscall.UTF16PtrFromString("VueDrawApp")
+		if err != nil {
+			windowsAppErr = err
+			return
+		}
+		windowsAppClass = className
+		instance := getModuleHandleW(nil)
+		class := nativeWindowClass{
+			WndProc:   purego.NewCallback(windowsAppWndProc),
+			Instance:  instance,
+			ClassName: className,
+		}
+		class.Size = uint32(unsafe.Sizeof(class))
+		if registerClassExW(&class) == 0 {
+			windowsAppErr = fmt.Errorf("RegisterClassExW(VueDrawApp): %w", syscall.GetLastError())
+			return
+		}
+		// Hidden 0×0 process window (mygo appHwnd); never shown.
+		hwnd := createWindowExW(0, className, className, 0, 0, 0, 0, 0, 0, 0, instance, 0)
+		if hwnd == 0 {
+			windowsAppErr = fmt.Errorf("CreateWindowExW(VueDrawApp): %w", syscall.GetLastError())
+			return
+		}
+		windowsAppHwnd = hwnd
+	})
+	if windowsAppErr != nil {
+		return windowsAppErr
+	}
+	windowsAppProcess = proc
+	return nil
+}
+
+func windowsAppWndProc(hwnd uintptr, message uintptr, wParam uintptr, lParam uintptr) uintptr {
+	switch message {
+	case wmAppLifecycle:
+		// mygo wmAppDispatch: clear coalesce flag, then drain postMain.
+		windowsLifeSignal.Store(false)
+		if windowsAppProcess != nil {
+			windowsAppProcess.drainLifecycle()
+		}
+		return 0
+	case wmDestroy:
+		if hwnd == windowsAppHwnd {
+			windowsAppHwnd = 0
+		}
+		return 0
+	default:
+		if defWindowProcW != nil {
+			return defWindowProcW(hwnd, message, wParam, lParam)
+		}
+		return 0
+	}
+}
+
+func signalWindowsLifecycle() {
+	if windowsAppHwnd == 0 || postMessageW == nil {
+		return
+	}
+	// mygo Backend.Signal: coalesce while a dispatch is already pending.
+	if !windowsLifeSignal.CompareAndSwap(false, true) {
+		return
+	}
+	postMessageW(windowsAppHwnd, wmAppLifecycle, 0, 0)
+}
+
 func (host *nativeWindow) showAndFocus() error {
 	if host.hwnd == 0 {
 		return fmt.Errorf("window handle unavailable")
@@ -325,6 +410,8 @@ func (host *nativeWindow) showAndFocus() error {
 	} else {
 		showWindow(host.hwnd, swShow)
 	}
+	// mygo Show: ShowWindow + SetForegroundWindow. Also SetFocus so the next
+	// click on this HWND is not spent only on activation.
 	if setForegroundWindow != nil {
 		setForegroundWindow(host.hwnd)
 	}
@@ -443,13 +530,12 @@ func runNativeWindow(app *application) error {
 
 	host := &nativeWindow{app: app, primary: true, started: time.Now(), frameInterval: windowsFrameInterval}
 	bindWindowsApplication(app, host)
-	// Process-owned wake target (mygo appHwnd): lifecycle posts always go to
-	// the primary HWND so open/close do not depend on a secondary still living.
-	proc.signalLifecycle = func() {
-		if host.hwnd != 0 && postMessageW != nil {
-			postMessageW(host.hwnd, wmAppLifecycle, 0, 0)
-		}
+	if err := ensureWindowsAppHwnd(proc); err != nil {
+		return err
 	}
+	// mygo appHwnd: lifecycle create/show/close drain on the hidden process
+	// window, independent of primary/secondary HWNDs.
+	proc.signalLifecycle = signalWindowsLifecycle
 	if app.config.WatchPath != "" {
 		go watchBundle(app.config.WatchPath, host)
 	}
@@ -517,6 +603,11 @@ func (proc *windowProcess) quitAllWindows() error {
 		}
 		_ = host.destroySurface()
 	}
+	if windowsAppHwnd != 0 && destroyWindow != nil {
+		_ = destroyWindow(windowsAppHwnd)
+		windowsAppHwnd = 0
+	}
+	windowsAppProcess = nil
 	postQuitMessage(0)
 	return nil
 }
@@ -669,15 +760,10 @@ func (host *nativeWindow) runLoop() error {
 			default:
 			}
 		}
-		// Drain UI-thread invokes and lifecycle BETWEEN messages only.
-		// Never CreateWindowEx/DestroyWindow inside a WndProc (including
-		// wmAppNativeResult) — nested dispatch leaves clicks without press
-		// darkening or toolbar actions.
+		// Drain UI-thread promise/notify work between messages. Lifecycle
+		// create/show runs on the hidden appHwnd (mygo), not here.
 		if err := host.app.processNativeResults(); err != nil {
 			log.Printf("process native result: %v", err)
-		}
-		for host.app.process != nil && host.app.process.hasLifecycleWork() {
-			host.app.process.drainLifecycle()
 		}
 		result := getMessageW(&message, 0, 0, 0)
 		if result == -1 {
@@ -1225,14 +1311,11 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		}
 		return 0
 	case wmAppNativeResult:
-		// Queue work and wake only — runLoop drains lifecycle between messages.
+		// Queue UI invokes / wake lifecycle onto appHwnd — never create windows
+		// inside this visible-window WndProc (mygo drains on appHwnd only).
 		if err := host.app.processNativeResults(); err != nil {
 			log.Printf("process native result: %v", err)
 		}
-		return 0
-	case wmAppLifecycle:
-		// Wake GetMessage so runLoop can drain between messages. Do not create
-		// or destroy windows here inside WndProc.
 		return 0
 	case wmAppReload:
 		if host.reloadPending != nil {

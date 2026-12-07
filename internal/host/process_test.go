@@ -185,20 +185,16 @@ func TestLifecycleQueueDefersAndDrains(t *testing.T) {
 	if !proc.postLifecycle(func() { order = append(order, "b") }) {
 		t.Fatal("second postLifecycle failed")
 	}
-	// Always re-signal so a delayed/lost wake cannot strand the queue.
-	if signaled != 2 {
-		t.Fatalf("signal=%d after second post, want 2", signaled)
-	}
-	proc.drainLifecycle()
-	if got := strings.Join(order, ""); got != "a" {
-		t.Fatalf("first drain order=%q, want a (one job per drain)", got)
-	}
-	if !proc.hasLifecycleWork() {
-		t.Fatal("second job should remain queued")
+	// mygo: coalesce empty→nonempty; drain re-signals when more remain.
+	if signaled != 1 {
+		t.Fatalf("signal=%d after second post, want 1 (coalesced)", signaled)
 	}
 	proc.drainLifecycle()
 	if got := strings.Join(order, ""); got != "ab" {
-		t.Fatalf("order=%q, want ab", got)
+		t.Fatalf("order=%q, want ab (drain until empty)", got)
+	}
+	if signaled < 2 {
+		t.Fatalf("signal=%d after drain, want re-signal while more remained", signaled)
 	}
 	if proc.hasLifecycleWork() {
 		t.Fatal("queue should be empty")
