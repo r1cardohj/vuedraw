@@ -1,4 +1,4 @@
-import { computed, defineComponent, h, ref, watch } from '@vue/runtime-core'
+import { computed, defineComponent, h, onScopeDispose, ref, watch } from '@vue/runtime-core'
 import { dragTo } from '@vuedraw/core'
 import type { HostElement } from '@vuedraw/renderer-interface'
 import { glass } from './glass'
@@ -25,7 +25,36 @@ export const Slider = defineComponent({
       return span === 0 ? 0 : Math.min(1, Math.max(0, (props.modelValue - props.min) / span))
     })
 
+    // Coalesce model updates to one animation frame so pointer moves keep the
+    // cheap native ReposeDrag path; width/label patches otherwise force a full
+    // layout on every WM_MOUSEMOVE and stall Windows presents.
+    let pendingX: number | null = null
+    let frame = 0
     const valueAt = (x: number) => props.min + (travel.value === 0 ? 0 : Math.min(1, Math.max(0, x / travel.value))) * (props.max - props.min)
+    const flushPending = () => {
+      frame = 0
+      if (pendingX == null) return
+      const x = pendingX
+      pendingX = null
+      emit('update:modelValue', valueAt(x))
+    }
+    const scheduleValue = (x: number) => {
+      pendingX = x
+      if (frame !== 0) return
+      frame = requestAnimationFrame(flushPending)
+    }
+    const commitValue = (x: number) => {
+      if (frame !== 0) {
+        cancelAnimationFrame(frame)
+        frame = 0
+      }
+      pendingX = null
+      emit('update:modelValue', valueAt(x))
+    }
+    onScopeDispose(() => {
+      if (frame !== 0) cancelAnimationFrame(frame)
+    })
+
     const syncKnob = () => {
       const id = knobEl.value?.id
       if (id == null || dragging.value) return
@@ -78,9 +107,9 @@ export const Slider = defineComponent({
         },
         drag: { axis: 'x', bounds: { minX: 0, maxX: travel.value, minY: 0, maxY: 0 }, duration: 300, bounce: 0 },
         onDragStart: () => { dragging.value = true },
-        onDragMove: (event: { x: number }) => emit('update:modelValue', valueAt(event.x)),
+        onDragMove: (event: { x: number }) => scheduleValue(event.x),
         onDragSettle: (event: { x: number }) => {
-          emit('update:modelValue', valueAt(event.x))
+          commitValue(event.x)
           dragging.value = false
           syncing.value = false
         },
