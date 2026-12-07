@@ -36,39 +36,28 @@ func (proc *windowProcess) postLifecycle(fn func()) bool {
 	return true
 }
 
-// drainLifecycle runs queued lifecycle jobs one at a time (mygo mainLoop.drain).
-// If more work remains after popping, it re-signals so a nested native pump
-// cannot trap the rest of the queue.
+// drainLifecycle runs at most one queued job (mygo mainLoop.drain). Remaining
+// work is re-signaled so the next UI-loop turn handles it — never create or
+// show a window in the same turn that drained the request that enqueued it
+// from a Win32/AppKit callback (CreateWindowEx inside WndProc corrupts input).
 func (proc *windowProcess) drainLifecycle() {
 	if proc == nil {
 		return
 	}
-	for {
-		proc.lifeMu.Lock()
-		if len(proc.lifeQueue) == 0 {
-			proc.lifeMu.Unlock()
-			return
-		}
-		fn := proc.lifeQueue[0]
-		proc.lifeQueue[0] = nil
-		proc.lifeQueue = proc.lifeQueue[1:]
-		more := len(proc.lifeQueue) > 0
+	proc.lifeMu.Lock()
+	if len(proc.lifeQueue) == 0 {
 		proc.lifeMu.Unlock()
-		if more && proc.signalLifecycle != nil {
-			proc.signalLifecycle()
-		}
-		fn()
-	}
-}
-
-// drainLifecycleAfterInvoke runs lifecycle work right after UI invokes were
-// deferred onto the queue. Safe once the original input/notify handler has
-// returned to the message loop (wmAppNativeResult / runLoop top).
-func (app *application) drainLifecycleAfterInvoke() {
-	if app == nil || app.process == nil {
 		return
 	}
-	app.process.drainLifecycle()
+	fn := proc.lifeQueue[0]
+	proc.lifeQueue[0] = nil
+	proc.lifeQueue = proc.lifeQueue[1:]
+	more := len(proc.lifeQueue) > 0
+	proc.lifeMu.Unlock()
+	if more && proc.signalLifecycle != nil {
+		proc.signalLifecycle()
+	}
+	fn()
 }
 
 func (proc *windowProcess) hasLifecycleWork() bool {
@@ -86,14 +75,15 @@ func (proc *windowProcess) shutdownLifecycle() {
 		return
 	}
 	for {
-		proc.drainLifecycle()
 		proc.lifeMu.Lock()
-		if len(proc.lifeQueue) == 0 {
+		empty := len(proc.lifeQueue) == 0
+		if empty {
 			proc.lifeClosed = true
 			proc.lifeMu.Unlock()
 			return
 		}
 		proc.lifeMu.Unlock()
+		proc.drainLifecycle()
 	}
 }
 

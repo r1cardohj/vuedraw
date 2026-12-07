@@ -123,22 +123,26 @@ func (proc *windowProcess) openWindow(opts openWindowOptions) (string, error) {
 		proc.mu.Unlock()
 		return "", err
 	}
-	// openWindow only runs from the lifecycle queue (already off the click
-	// stack). Show in this same turn — a second postMain hop for settleShow
-	// was losing wakeups under present-message pressure.
-	if proc.showNative != nil {
-		if err := proc.showNative(child); err != nil {
-			log.Printf("show secondary window: %v", err)
-			if proc.closeNative != nil {
-				_ = proc.closeNative(child)
-			}
-			proc.removeSession(id)
-			return "", err
+	// mygo settleShow: publish the session now, show on the next lifecycle
+	// turn so CreateWindowEx/ShowWindow are not stacked inside one callback.
+	showChild := child
+	showID := id
+	proc.postLifecycle(func() {
+		if proc.lookup(showID) == nil {
+			return
 		}
-	}
-	// Secondary steal of focus/GL must not leave the primary's paint and
-	// hit-test out of sync — otherwise toolbar clicks show no press feedback.
-	proc.refreshPrimaryInput()
+		if proc.showNative != nil {
+			if err := proc.showNative(showChild); err != nil {
+				log.Printf("show secondary window: %v", err)
+				if proc.closeNative != nil {
+					_ = proc.closeNative(showChild)
+				}
+				proc.removeSession(showID)
+				return
+			}
+		}
+		proc.refreshPrimaryInput()
+	})
 	return id, nil
 }
 

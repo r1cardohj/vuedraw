@@ -1125,16 +1125,19 @@ func cocoaDrawableReady(self objc.ID, _ objc.SEL) {
 
 func cocoaNativeResults(self objc.ID, _ objc.SEL) {
 	if host := cocoaHost(self); host != nil && !host.closed {
+		// Queue / settle promises only. Lifecycle runs on a later
+		// vuedrawLifecycle turn (mygo postMain), not inside this callback.
 		if err := host.app.processNativeResults(); err != nil {
 			log.Printf("process native result: %v", err)
 		}
-		host.app.drainLifecycleAfterInvoke()
 	}
 }
 
 func cocoaLifecycle(self objc.ID, _ objc.SEL) {
 	if host := cocoaHost(self); host != nil && host.app != nil && host.app.process != nil {
-		host.app.process.drainLifecycle()
+		for host.app.process.hasLifecycleWork() {
+			host.app.process.drainLifecycle()
+		}
 	}
 }
 

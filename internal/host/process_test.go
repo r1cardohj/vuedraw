@@ -122,6 +122,54 @@ func TestCloseWindowIdempotentAndClearsSession(t *testing.T) {
 	}
 }
 
+func TestOpenWindowSettleShowIsSeparateLifecycleJob(t *testing.T) {
+	primary, err := newApplicationConfigured("app.js", `
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
+};
+`, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proc := newWindowProcess(primary, "app.js", `
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
+};
+`)
+	created := 0
+	shown := 0
+	proc.createNative = func(app *application, isPrimary bool) error {
+		created++
+		if isPrimary {
+			t.Fatal("secondary createNative called with primary=true")
+		}
+		return nil
+	}
+	proc.showNative = func(app *application) error {
+		shown++
+		return nil
+	}
+	proc.signalLifecycle = func() {}
+
+	id, err := proc.openWindow(openWindowOptions{Title: "Preview"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created != 1 || shown != 0 {
+		t.Fatalf("after openWindow: created=%d shown=%d, want create only (settleShow deferred)", created, shown)
+	}
+	if !proc.hasLifecycleWork() {
+		t.Fatal("expected settleShow on lifecycle queue")
+	}
+	proc.drainLifecycle()
+	if shown != 1 {
+		t.Fatalf("after settleShow drain: shown=%d, want 1", shown)
+	}
+	if proc.lookup(id) == nil {
+		t.Fatal("session missing after settleShow")
+	}
+}
+
 func TestLifecycleQueueDefersAndDrains(t *testing.T) {
 	primary := &application{windowID: "primary"}
 	proc := newWindowProcess(primary, "app.js", "/* empty */")
@@ -140,6 +188,13 @@ func TestLifecycleQueueDefersAndDrains(t *testing.T) {
 	// Always re-signal so a delayed/lost wake cannot strand the queue.
 	if signaled != 2 {
 		t.Fatalf("signal=%d after second post, want 2", signaled)
+	}
+	proc.drainLifecycle()
+	if got := strings.Join(order, ""); got != "a" {
+		t.Fatalf("first drain order=%q, want a (one job per drain)", got)
+	}
+	if !proc.hasLifecycleWork() {
+		t.Fatal("second job should remain queued")
 	}
 	proc.drainLifecycle()
 	if got := strings.Join(order, ""); got != "ab" {

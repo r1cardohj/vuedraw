@@ -669,12 +669,14 @@ func (host *nativeWindow) runLoop() error {
 			default:
 			}
 		}
-		// Drain UI-thread invokes and deferred lifecycle (open/close/show)
-		// between messages — mygo postMain / settleShow style.
+		// Drain UI-thread invokes and lifecycle BETWEEN messages only.
+		// Never CreateWindowEx/DestroyWindow inside a WndProc (including
+		// wmAppNativeResult) — nested dispatch leaves clicks without press
+		// darkening or toolbar actions.
 		if err := host.app.processNativeResults(); err != nil {
 			log.Printf("process native result: %v", err)
 		}
-		if host.app.process != nil {
+		for host.app.process != nil && host.app.process.hasLifecycleWork() {
 			host.app.process.drainLifecycle()
 		}
 		result := getMessageW(&message, 0, 0, 0)
@@ -1223,17 +1225,14 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		}
 		return 0
 	case wmAppNativeResult:
+		// Queue work and wake only — runLoop drains lifecycle between messages.
 		if err := host.app.processNativeResults(); err != nil {
 			log.Printf("process native result: %v", err)
 		}
-		// Open/close were deferred onto the lifecycle queue during the drain;
-		// run them now (still outside WM_LBUTTONUP).
-		host.app.drainLifecycleAfterInvoke()
 		return 0
 	case wmAppLifecycle:
-		if host.app.process != nil {
-			host.app.process.drainLifecycle()
-		}
+		// Wake GetMessage so runLoop can drain between messages. Do not create
+		// or destroy windows here inside WndProc.
 		return 0
 	case wmAppReload:
 		if host.reloadPending != nil {
