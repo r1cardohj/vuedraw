@@ -14,27 +14,31 @@ import (
 
 func platformReduceMotion() bool { return false }
 
-// RunBrowserApp evaluates the bundle and mounts it onto the page's
-// canvas#vuedraw element. Text measurement uses the stub engine until the
-// cluster text stack lands; drawing is Canvas2D via window.vuedrawPresent.
-func RunBrowserApp(bundleName, source string) error {
-	app, err := newApplicationFromSource(bundleName, source)
+// RunBrowserApp evaluates the bundle and mounts it onto the canvas with
+// the given DOM id. Any number of applications can run side by side, each
+// with its own goja runtime and canvas. Drawing goes through the page's
+// vuedrawPresent(canvasID, frameJSON); text measures via vuedrawMeasureRuns.
+func RunBrowserApp(canvasID, source string) error {
+	app, err := newApplicationFromSource(canvasID+".js", source)
 	if err != nil {
 		return err
 	}
+	app.browserCanvasID = canvasID
 	return runNativeWindow(app)
 }
 
 type browserSurface struct {
 	app          *application
 	started      time.Time
+	canvasID     string
 	canvas       js.Value
 	framePending bool
 }
 
 func runNativeWindow(app *application) error {
+	canvasID := app.browserCanvasID
 	newWindowProcess(app, app.bundleName, app.bundleSource)
-	surface := &browserSurface{app: app, started: time.Now()}
+	surface := &browserSurface{app: app, started: time.Now(), canvasID: canvasID}
 	app.nativeSurface = surface
 	app.invalidate = surface.invalidate
 	app.scheduleFrame = surface.scheduleFrame
@@ -54,33 +58,31 @@ func runNativeWindow(app *application) error {
 		}), 0)
 	}
 
-	canvas := js.Global().Get("document").Call("querySelector", "canvas#vuedraw")
+	canvas := js.Global().Get("document").Call("getElementById", canvasID)
 	if canvas.IsNull() || canvas.IsUndefined() {
-		return fmt.Errorf("page has no canvas#vuedraw element")
+		return fmt.Errorf("page has no canvas with id %q", canvasID)
 	}
 	surface.canvas = canvas
 	surface.resizeCanvas()
 	surface.bindPointerEvents()
 	surface.bindWheelEvents()
 	js.Global().Call("addEventListener", "resize", js.FuncOf(func(js.Value, []js.Value) any {
-		surface.resizeCanvas()
+		if surface.canvas.Get("isConnected").Bool() {
+			surface.resizeCanvas()
+		}
 		return nil
 	}))
 	surface.invalidate()
 	return nil
 }
 
-// resizeCanvas tracks the browser viewport instead of the bundle's desktop
-// window configuration: the canvas is the window here.
+// resizeCanvas sizes the backing store to the element's CSS box: the
+// canvas is the window here, and the bundle's desktop size is ignored.
 func (s *browserSurface) resizeCanvas() {
-	top := s.canvas.Call("getBoundingClientRect").Get("top").Float()
-	width := js.Global().Get("innerWidth").Float() - 64
-	height := js.Global().Get("innerHeight").Float() - top - 24
-	if width < 320 {
-		width = 320
-	}
-	if height < 240 {
-		height = 240
+	width := s.canvas.Get("clientWidth").Float()
+	height := s.canvas.Get("clientHeight").Float()
+	if width <= 0 || height <= 0 {
+		return
 	}
 	s.canvas.Set("width", int(width))
 	s.canvas.Set("height", int(height))
@@ -113,7 +115,7 @@ func (s *browserSurface) invalidate() {
 			log.Printf("marshal frame: %v", err)
 			return nil
 		}
-		js.Global().Call("vuedrawPresent", string(data))
+		js.Global().Call("vuedrawPresent", s.canvasID, string(data))
 		return nil
 	}))
 }

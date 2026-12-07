@@ -12,8 +12,8 @@ import (
 func main() {
 	js.Global().Set("vuedrawBoot", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		go func() {
-			if err := host.RunBrowserApp("app.js", args[0].String()); err != nil {
-				log.Printf("boot: %v", err)
+			if err := host.RunBrowserApp(args[0].String(), args[1].String()); err != nil {
+				log.Printf("boot %s: %v", args[0].String(), err)
 			}
 		}()
 		return nil

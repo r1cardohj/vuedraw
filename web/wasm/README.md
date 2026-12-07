@@ -11,13 +11,21 @@ the desktop.
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/build-wasm.ps1
 npx http-server web/wasm -p 8791 -c-1
+# http://localhost:8791/gallery.html  (per-component gallery, one goja+Vue
+#                                      instance and canvas per component)
 # http://localhost:8791/?app=counter
-# http://localhost:8791/?app=styles   (Style Lab component gallery)
+# http://localhost:8791/?app=styles   (Style Lab page)
 ```
 
 `vuedraw.wasm`, `wasm_exec.js`, and `bundles/` are build artifacts. Drop any
 other application's split-build bundle into `bundles/<name>.js` and open
-`?app=<name>` to try it. The canvas follows the browser viewport.
+`?app=<name>` to try it. Canvases size to their CSS box.
+
+The gallery mounts `bundles/demos.js` (built from `web/demos/`) with
+`__vuedrawDemo=<name>` prepended, one small component per canvas; instances
+share the WASM module but nothing else, and mount lazily on scroll. Adding a
+component means a `web/demos/components/<Name>Demo.vue`, an entry in
+`components/index.ts`, and a line in `gallery.js`.
 
 ## How it works
 
@@ -34,8 +42,10 @@ other application's split-build bundle into `bundles/<name>.js` and open
 
 - Canvas and image commands are not drawn yet (Style Lab's drag/bounce cards
   stay blank), and text spans with mixed styles render in the base style.
-- Keyboard and IME input, clipboard, native dialogs/menus/tray/multi-window
-  are not wired up; window operations report unavailable.
+- Keyboard and IME input, clipboard, contextmenu, native
+  dialogs/menus/tray/multi-window are not wired up; window operations report
+  unavailable. Input/TextArea/ContextMenu demos wait for those bridges;
+  Canvas/Image/Markdown wait for canvas drawing and native commands.
 - No devicePixelRatio scaling yet.
 - Headless Chrome's `Page.captureScreenshot` can lag the canvas; use
   `canvas.toDataURL()` when verifying pixels.

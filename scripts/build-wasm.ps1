@@ -15,8 +15,9 @@ try {
     }
     Copy-Item "apps/$app/dist/desktop/app.js" "web/wasm/bundles/$app.js" -Force
   }
+  npx vite build --config web/demos/vite.config.ts
   Write-Output 'ready; serve with: npx http-server web/wasm -p 8791 -c-1'
-  Write-Output 'then open http://localhost:8791/?app=counter or ?app=styles'
+  Write-Output 'gallery: http://localhost:8791/gallery.html ; single app: /?app=counter or ?app=styles'
 } finally {
   Pop-Location
 }

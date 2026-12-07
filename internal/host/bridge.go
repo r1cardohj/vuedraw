@@ -45,6 +45,7 @@ type application struct {
 	bundleName            string
 	bundleSource          string
 	nativeSurface         any // *nativeWindow on desktop platforms
+	browserCanvasID       string // js/wasm only
 	animationFrames       map[int]goja.Callable
 	animationNextID       int
 	scheduleFrame         func(int)
