@@ -5,7 +5,7 @@ heroImage: /vuedraw-logo.png
 heroAlt: VueDraw
 heroHeight: 220
 heroText: VueDraw
-tagline: Experimental desktop UI with Vue SFC, goja, and a lightweight native Go host.
+tagline: No WebView. No Electron. Experimental desktop UI with Vue SFC, goja, and a lightweight native Go host.
 actions:
   - text: Get started
     link: /guide/getting-started.html
@@ -14,8 +14,8 @@ actions:
     link: /components/
     type: secondary
 features:
-  - title: One page per component
-    details: Docs keep each control on its own page with a focused WASM demo — no mega-gallery dump.
+  - title: Native, not Chromium
+    details: No WebView and no Electron shell — Vue SFCs drive a custom renderer into a Go host that lays out and paints on Win32/OpenGL or Cocoa/Metal.
   - title: Same engine in the browser
     details: Live demos boot the real goja + internal/ui stack through the js/wasm host when assets are built.
   - title: Native shell APIs

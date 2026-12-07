@@ -112,6 +112,7 @@ jobs:
             --headless=new \
             --no-sandbox \
             --disable-dev-shm-usage \
+            --remote-debugging-address=127.0.0.1 \
             --remote-debugging-port=9555 \
             --user-data-dir="$RUNNER_TEMP/vuedraw-chrome" \
             about:blank >"$RUNNER_TEMP/vuedraw-chrome.log" 2>&1 &

@@ -75,13 +75,14 @@ async function click(cdp, x, y) {
 }
 
 async function waitForEndpoint(url) {
-  const deadline = Date.now() + 10_000
+  // Headless Chrome on GitHub runners can take >10s before CDP is reachable.
+  const deadline = Date.now() + 30_000
   while (Date.now() < deadline) {
     try {
       const response = await fetch(url)
       if (response.ok) return
     } catch {}
-    await sleep(50)
+    await sleep(100)
   }
   throw new Error(`endpoint is not ready: ${url}`)
 }
