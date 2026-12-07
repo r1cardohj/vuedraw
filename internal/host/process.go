@@ -25,11 +25,10 @@ type windowProcess struct {
 
 	// Lifecycle queue (mygo postMain): window open/close/quit always run on a
 	// later UI turn via signalLifecycle, never inside the click/drain stack.
-	lifeMu           sync.Mutex
-	lifeQueue        []func()
-	lifeClosed       bool
-	signalLifecycle  func()
-	lifeDraining     bool
+	lifeMu          sync.Mutex
+	lifeQueue       []func()
+	lifeClosed      bool
+	signalLifecycle func()
 
 	createNative func(app *application, primary bool) error
 	closeNative  func(app *application) error
