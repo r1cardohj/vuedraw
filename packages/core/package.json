@@ -1,6 +1,6 @@
 {
   "name": "@vuedraw/core",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/r1cardohj/vuedraw.git",
@@ -13,7 +13,7 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
-    "@vuedraw/renderer-interface": "0.1.2",
+    "@vuedraw/renderer-interface": "0.1.3",
     "@vue/reactivity": "^3.5.0",
     "@vue/runtime-core": "^3.5.0"
   }
