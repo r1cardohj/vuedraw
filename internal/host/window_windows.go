@@ -901,6 +901,16 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		return 0
 	case wmEraseBkgnd:
 		return 1
+	case wmMeasureItem:
+		if host.handleMenuMeasureItem(lParam) {
+			return 1
+		}
+		return defWindowProcW(hwnd, message, wParam, lParam)
+	case wmDrawItem:
+		if host.handleMenuDrawItem(lParam) {
+			return 1
+		}
+		return defWindowProcW(hwnd, message, wParam, lParam)
 	case wmCommand:
 		if host.handleMenuCommand(wParam) {
 			return 0
