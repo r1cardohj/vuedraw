@@ -1133,6 +1133,9 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		if err := host.app.processNativeResults(); err != nil {
 			log.Printf("process native result: %v", err)
 		}
+		// Open/close were deferred onto the lifecycle queue during the drain;
+		// run them now (still outside WM_LBUTTONUP).
+		host.app.drainLifecycleAfterInvoke()
 		return 0
 	case wmAppLifecycle:
 		if host.app.process != nil {

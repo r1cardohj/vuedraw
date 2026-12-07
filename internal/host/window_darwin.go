@@ -1073,6 +1073,7 @@ func cocoaNativeResults(self objc.ID, _ objc.SEL) {
 		if err := host.app.processNativeResults(); err != nil {
 			log.Printf("process native result: %v", err)
 		}
+		host.app.drainLifecycleAfterInvoke()
 	}
 }
 

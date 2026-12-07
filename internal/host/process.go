@@ -123,17 +123,19 @@ func (proc *windowProcess) openWindow(opts openWindowOptions) (string, error) {
 		proc.mu.Unlock()
 		return "", err
 	}
-	// mygo settleShow: reveal on the next lifecycle turn so create/show are
-	// not stacked inside the same native re-entrancy window as surface init.
-	showApp := child
-	proc.postLifecycle(func() {
-		if proc.lookup(id) == nil || proc.showNative == nil {
-			return
-		}
-		if err := proc.showNative(showApp); err != nil {
+	// openWindow only runs from the lifecycle queue (already off the click
+	// stack). Show in this same turn — a second postMain hop for settleShow
+	// was losing wakeups under present-message pressure.
+	if proc.showNative != nil {
+		if err := proc.showNative(child); err != nil {
 			log.Printf("show secondary window: %v", err)
+			if proc.closeNative != nil {
+				_ = proc.closeNative(child)
+			}
+			proc.removeSession(id)
+			return "", err
 		}
-	})
+	}
 	return id, nil
 }
 

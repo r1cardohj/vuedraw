@@ -27,9 +27,10 @@ func (proc *windowProcess) postLifecycle(fn func()) bool {
 		return false
 	}
 	proc.lifeQueue = append(proc.lifeQueue, fn)
-	first := len(proc.lifeQueue) == 1
 	proc.lifeMu.Unlock()
-	if first && proc.signalLifecycle != nil {
+	// Always wake — unlike a pure empty→nonempty coalesce, present/frame
+	// traffic can delay a single posted message; redundant wakes are cheap.
+	if proc.signalLifecycle != nil {
 		proc.signalLifecycle()
 	}
 	return true
@@ -58,6 +59,16 @@ func (proc *windowProcess) drainLifecycle() {
 		}
 		fn()
 	}
+}
+
+// drainLifecycleAfterInvoke runs lifecycle work right after UI invokes were
+// deferred onto the queue. Safe once the original input/notify handler has
+// returned to the message loop (wmAppNativeResult / runLoop top).
+func (app *application) drainLifecycleAfterInvoke() {
+	if app == nil || app.process == nil {
+		return
+	}
+	app.process.drainLifecycle()
 }
 
 func (proc *windowProcess) hasLifecycleWork() bool {

@@ -126,9 +126,9 @@ func TestLifecycleQueueDefersAndDrains(t *testing.T) {
 	if !proc.postLifecycle(func() { order = append(order, "b") }) {
 		t.Fatal("second postLifecycle failed")
 	}
-	// Second post while queue non-empty should not re-signal (mygo first-only).
-	if signaled != 1 {
-		t.Fatalf("signal=%d after second post, want 1", signaled)
+	// Always re-signal so a delayed/lost wake cannot strand the queue.
+	if signaled != 2 {
+		t.Fatalf("signal=%d after second post, want 2", signaled)
 	}
 	proc.drainLifecycle()
 	if got := strings.Join(order, ""); got != "ab" {

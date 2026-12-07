@@ -3,8 +3,8 @@
     <View class="toolbar">
       <Button class="tool" @click="openMarkdown">Open</Button>
       <Button class="tool" @click="saveMarkdown">Save</Button>
-      <Button v-if="isPrimaryWindow" class="tool secondary" :disabled="windowBusy" @click="openSecondWindow">New Window</Button>
-      <Button v-if="isPrimaryWindow && childWindowId" class="tool secondary" :disabled="windowBusy" @click="closeSecondWindow">Close Window</Button>
+      <Button v-if="isPrimaryWindow" class="tool secondary" @click="openSecondWindow">New Window</Button>
+      <Button v-if="isPrimaryWindow && childWindowId" class="tool secondary" @click="closeSecondWindow">Close Window</Button>
       <Button v-if="!isPrimaryWindow" class="tool secondary" @click="closeSelf">Close</Button>
       <Text class="path">{{ pathLabel }}</Text>
     </View>
@@ -165,12 +165,17 @@ function handleMenuClick(id: string): void {
 }
 
 async function openSecondWindow(): Promise<void> {
+  // Do not disable the button while busy — a stuck/slow promise would swallow
+  // clicks with no feedback. Coalesce in the handler and always update status.
   if (windowBusy.value) {
     status.value = closingWindow.value ? 'Close already in progress' : 'Window open already in progress'
     return
   }
   if (childWindowId.value) {
-    status.value = `Secondary already open (${childWindowId.value}) — close it first`
+    // Focus the existing secondary instead of looking like a dead click.
+    const id = childWindowId.value
+    status.value = `Secondary already open (${id})`
+    void showWindow(id).catch(() => {})
     return
   }
   openingWindow.value = true
@@ -206,7 +211,6 @@ async function closeSecondWindow(): Promise<void> {
     status.value = `Closed window ${id}`
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    // Host close is idempotent for unknown ids; still clear a stale tracked id.
     if (childWindowId.value === id) {
       childWindowId.value = ''
     }
