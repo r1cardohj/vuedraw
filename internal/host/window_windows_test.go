@@ -178,3 +178,28 @@ func TestFlushPresentDefersWithinFrameInterval(t *testing.T) {
 		t.Fatalf("deferred present posted immediately: %d", posts)
 	}
 }
+
+func TestPresentNowKeepsDirtyWhenPresentFails(t *testing.T) {
+	var posts []uintptr
+	previous := postMessageW
+	postMessageW = func(hwnd, msg, wParam, lParam uintptr) int32 {
+		posts = append(posts, msg)
+		return 1
+	}
+	t.Cleanup(func() { postMessageW = previous })
+
+	host := &nativeWindow{
+		hwnd:          1,
+		frameInterval: windowsFrameInterval,
+		frameDirty:    true,
+		app:           &application{renderer: &renderer{}},
+		gpu:           &gpuContext{}, // dc/context zero → makeCurrent fails
+	}
+	host.presentNow()
+	if !host.frameDirty {
+		t.Fatal("failed present cleared frameDirty; paint would desync from HitTest")
+	}
+	if len(posts) != 1 || posts[0] != wmAppPresent {
+		t.Fatalf("posts = %v, want retry wmAppPresent", posts)
+	}
+}

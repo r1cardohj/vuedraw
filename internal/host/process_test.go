@@ -83,8 +83,16 @@ func TestCloseWindowIdempotentAndClearsSession(t *testing.T) {
 	primary := &application{windowID: "primary"}
 	proc := newWindowProcess(primary, "app.js", "/* empty */")
 	closed := 0
+	shown := 0
 	proc.closeNative = func(app *application) error {
 		closed++
+		return nil
+	}
+	proc.showNative = func(app *application) error {
+		shown++
+		if app != primary {
+			t.Fatalf("showNative after close targeted non-primary")
+		}
 		return nil
 	}
 
@@ -98,6 +106,9 @@ func TestCloseWindowIdempotentAndClearsSession(t *testing.T) {
 	}
 	if closed != 1 {
 		t.Fatalf("closeNative=%d, want 1", closed)
+	}
+	if shown != 1 {
+		t.Fatalf("showNative(primary) after close=%d, want 1", shown)
 	}
 	if proc.lookup("window-2") != nil {
 		t.Fatal("session should be removed after close")

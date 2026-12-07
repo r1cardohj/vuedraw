@@ -113,6 +113,8 @@ func registerCocoaClasses() error {
 				{Cmd: selector("windowDidResize:"), Fn: cocoaWindowDidResize},
 				{Cmd: selector("windowDidChangeBackingProperties:"), Fn: cocoaWindowDidChangeBacking},
 				{Cmd: selector("windowDidChangeOcclusionState:"), Fn: cocoaWindowDidChangeOcclusion},
+				{Cmd: selector("windowDidBecomeKey:"), Fn: cocoaWindowDidBecomeKey},
+				{Cmd: selector("windowDidResignKey:"), Fn: cocoaWindowDidResignKey},
 				{Cmd: selector("windowWillClose:"), Fn: cocoaWindowWillClose},
 				{Cmd: selector("applicationShouldTerminateAfterLastWindowClosed:"), Fn: cocoaTerminateAfterLastWindow},
 				{Cmd: selector("vuedrawAnimationFrame:"), Fn: cocoaAnimationFrame},
@@ -325,13 +327,48 @@ func (host *nativeWindow) createSurface(primary bool, deferShow bool) error {
 
 	host.resize(width, height)
 	host.updateBackingScale()
-	host.window.Send(selector("center"))
+	if primary {
+		host.window.Send(selector("center"))
+	} else {
+		// Offset from the primary so the secondary does not cover the primary
+		// toolbar and steal clicks (no press darkening on the window beneath).
+		host.placeBesidePrimary()
+	}
 	if !deferShow {
 		host.window.Send(selector("makeKeyAndOrderFront:"), objc.ID(0))
 		host.window.Send(selector("makeFirstResponder:"), host.view)
 		host.nsApplication.Send(selector("activateIgnoringOtherApps:"), true)
 	}
 	return nil
+}
+
+func (host *nativeWindow) placeBesidePrimary() {
+	if host == nil || host.window == 0 || host.app == nil || host.app.process == nil {
+		host.window.Send(selector("center"))
+		return
+	}
+	primary, ok := host.app.process.primaryApp.nativeSurface.(*nativeWindow)
+	if !ok || primary == nil || primary.window == 0 {
+		host.window.Send(selector("center"))
+		return
+	}
+	primaryFrame := objc.Send[nsRect](primary.window, selector("frame"))
+	frame := objc.Send[nsRect](host.window, selector("frame"))
+	frame.Origin.X = primaryFrame.Origin.X + 48
+	frame.Origin.Y = primaryFrame.Origin.Y - 48
+	host.window.Send(selector("setFrame:display:"), frame, false)
+}
+
+// refreshForInput restores click hit-testing after secondary create/destroy.
+func (host *nativeWindow) refreshForInput() {
+	if host == nil || host.closed || host.window == 0 {
+		return
+	}
+	if host.app != nil && host.app.nativeEnabled && host.app.nativeUI != nil {
+		host.app.nativeUI.Pointer(nil, "pointerup", -1, -1)
+	}
+	host.invalidate()
+	host.presentScheduledFrame()
 }
 
 func (host *nativeWindow) teardownSurface() {
@@ -822,9 +859,12 @@ func cocoaMouseDown(self objc.ID, _ objc.SEL, event objc.ID) {
 		self.Send(selector("window")).Send(selector("makeFirstResponder:"), self)
 		if objc.Send[uint64](event, selector("modifierFlags"))&nsEventModifierFlagControl != 0 {
 			host.pointer(self, event, "contextmenu")
+			host.presentScheduledFrame()
 			return
 		}
 		host.pointer(self, event, "pointerdown")
+		// Show press darkening in this turn before any deferred lifecycle work.
+		host.presentScheduledFrame()
 	}
 }
 
@@ -835,6 +875,7 @@ func cocoaMouseUp(self objc.ID, _ objc.SEL, event objc.ID) {
 		}
 		host.pointer(self, event, "pointerup")
 		host.pointer(self, event, "click")
+		host.presentScheduledFrame()
 		// Ensure UI-thread work queued by the click (e.g. window.open) is
 		// scheduled after this mouse-up returns — never create windows
 		// re-entrantly inside the AppKit event.
@@ -1004,6 +1045,20 @@ func cocoaWindowDidChangeBacking(self objc.ID, _ objc.SEL, _ objc.ID) {
 
 func cocoaWindowDidChangeOcclusion(self objc.ID, _ objc.SEL, _ objc.ID) {
 	if host := cocoaHost(self); host != nil && objc.Send[uint](host.window, selector("occlusionState"))&(1<<1) != 0 {
+		host.invalidate()
+	}
+}
+
+func cocoaWindowDidBecomeKey(self objc.ID, _ objc.SEL, _ objc.ID) {
+	if host := cocoaHost(self); host != nil {
+		host.invalidate()
+		host.presentScheduledFrame()
+	}
+}
+
+func cocoaWindowDidResignKey(self objc.ID, _ objc.SEL, _ objc.ID) {
+	if host := cocoaHost(self); host != nil && host.app != nil && host.app.nativeEnabled && host.app.nativeUI != nil {
+		host.app.nativeUI.Pointer(nil, "pointerup", -1, -1)
 		host.invalidate()
 	}
 }

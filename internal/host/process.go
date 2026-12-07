@@ -136,6 +136,9 @@ func (proc *windowProcess) openWindow(opts openWindowOptions) (string, error) {
 			return "", err
 		}
 	}
+	// Secondary steal of focus/GL must not leave the primary's paint and
+	// hit-test out of sync — otherwise toolbar clicks show no press feedback.
+	proc.refreshPrimaryInput()
 	return id, nil
 }
 
@@ -189,7 +192,31 @@ func (proc *windowProcess) closeWindow(id string) error {
 		}
 	}
 	proc.removeSession(id)
+	// Return activation to the primary so the next toolbar click is not an
+	// "activation-only" dead click with no press darkening.
+	if proc.showNative != nil && proc.primaryApp != nil {
+		if err := proc.showNative(proc.primaryApp); err != nil {
+			log.Printf("refocus primary after close: %v", err)
+			proc.refreshPrimaryInput()
+		}
+	} else {
+		proc.refreshPrimaryInput()
+	}
 	return nil
+}
+
+// refreshPrimaryInput restores primary click hit-testing after secondary
+// create/destroy (capture, button press state, and a forced present).
+func (proc *windowProcess) refreshPrimaryInput() {
+	if proc == nil || proc.primaryApp == nil {
+		return
+	}
+	type inputRefresher interface {
+		refreshForInput()
+	}
+	if host, ok := proc.primaryApp.nativeSurface.(inputRefresher); ok && host != nil {
+		host.refreshForInput()
+	}
 }
 
 func (proc *windowProcess) showWindow(id string) error {

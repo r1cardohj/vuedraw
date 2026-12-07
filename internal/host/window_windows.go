@@ -57,6 +57,9 @@ const (
 	wmMouseWheel               = 0x020a
 	wmDisplayChange            = 0x007e
 	wmExitSizeMove             = 0x0232
+	wmActivate                 = 0x0006
+	wmMouseActivate            = 0x0021
+	wmCaptureChanged           = 0x0215
 	monitorDefaultToNearest    = 2
 	enumCurrentSettings        = 0xffffffff
 	pmRemove                   = 0x0001
@@ -70,6 +73,9 @@ const (
 	csOwnDC                    = 0x0020
 	swShow                     = 5
 	swRestore                  = 9
+	waInactive                 = 0
+	maActivate                 = 1
+	cwUseDefault               = -2147483648
 )
 
 var (
@@ -89,6 +95,9 @@ var (
 	postMessageW             func(uintptr, uintptr, uintptr, uintptr) int32
 	setCapture               func(uintptr) uintptr
 	releaseCapture           func() int32
+	getCapture               func() uintptr
+	setFocus                 func(uintptr) uintptr
+	getWindowRect            func(uintptr, *nativeRect) int32
 	screenToClient           func(uintptr, *nativePoint) int32
 	invalidateRect           func(uintptr, uintptr, int32) int32
 	beginPaint               func(uintptr, *nativePaint) uintptr
@@ -305,6 +314,12 @@ func (host *nativeWindow) showAndFocus() error {
 	if host.hwnd == 0 {
 		return fmt.Errorf("window handle unavailable")
 	}
+	// Drop any capture held by another VueDraw window before activating this
+	// one — a lingering SetCapture after open/close steals clicks with no
+	// button press feedback on the window the user is looking at.
+	if releaseCapture != nil {
+		releaseCapture()
+	}
 	if isIconic != nil && isIconic(host.hwnd) != 0 {
 		showWindow(host.hwnd, swRestore)
 	} else {
@@ -313,7 +328,43 @@ func (host *nativeWindow) showAndFocus() error {
 	if setForegroundWindow != nil {
 		setForegroundWindow(host.hwnd)
 	}
+	if setFocus != nil {
+		setFocus(host.hwnd)
+	}
+	host.invalidate()
 	return nil
+}
+
+// refreshForInput restores click hit-testing after another window's GL/lifecycle
+// work: release capture, clear native button press, and present immediately so
+// the painted frame matches HitTest boxes again.
+func (host *nativeWindow) refreshForInput() {
+	if host == nil || host.hwnd == 0 {
+		return
+	}
+	if releaseCapture != nil {
+		releaseCapture()
+	}
+	if host.app != nil && host.app.nativeEnabled && host.app.nativeUI != nil {
+		host.app.nativeUI.Pointer(nil, "pointerup", -1, -1)
+	}
+	host.invalidate()
+	host.presentNow()
+}
+
+func (host *nativeWindow) secondaryCreateOrigin() (x, y int32, ok bool) {
+	if host == nil || host.primary || host.app == nil || host.app.process == nil || getWindowRect == nil {
+		return 0, 0, false
+	}
+	primary, castOK := host.app.process.primaryApp.nativeSurface.(*nativeWindow)
+	if !castOK || primary == nil || primary.hwnd == 0 {
+		return 0, 0, false
+	}
+	var rect nativeRect
+	if getWindowRect(primary.hwnd, &rect) == 0 {
+		return 0, 0, false
+	}
+	return rect.Left + 48, rect.Top + 48, true
 }
 
 func (host *nativeWindow) requestQuit() error {
@@ -333,6 +384,9 @@ func (host *nativeWindow) requestQuit() error {
 func (host *nativeWindow) destroySurface() error {
 	if host.hwnd == 0 {
 		return nil
+	}
+	if releaseCapture != nil && getCapture != nil && getCapture() == host.hwnd {
+		releaseCapture()
 	}
 	if destroyWindow(host.hwnd) == 0 {
 		return fmt.Errorf("DestroyWindow: %w", syscall.GetLastError())
@@ -503,6 +557,9 @@ func registerNativeFunctions() error {
 		{"user32", &postMessageW, "PostMessageW"},
 		{"user32", &setCapture, "SetCapture"},
 		{"user32", &releaseCapture, "ReleaseCapture"},
+		{"user32", &getCapture, "GetCapture"},
+		{"user32", &setFocus, "SetFocus"},
+		{"user32", &getWindowRect, "GetWindowRect"},
 		{"user32", &screenToClient, "ScreenToClient"},
 		{"user32", &invalidateRect, "InvalidateRect"},
 		{"user32", &beginPaint, "BeginPaint"},
@@ -552,14 +609,20 @@ func (host *nativeWindow) createSurface(deferShow bool) error {
 	width, height := initialWindowSize(host.app.config)
 	instance := getModuleHandleW(nil)
 
+	x, y := int32(cwUseDefault), int32(0)
+	if originX, originY, ok := host.secondaryCreateOrigin(); ok {
+		// Place secondary beside the primary so it does not sit on top of the
+		// toolbar and silently eat clicks (no press darkening on the primary).
+		x, y = originX, originY
+	}
 	windowsCreating = host
 	hwnd := createWindowExW(
 		0,
 		windowsClassName,
 		title,
 		nativeWindowStyle(host.app.config, !deferShow),
-		-2147483648,
-		0,
+		x,
+		y,
 		width,
 		height,
 		0,
@@ -957,6 +1020,30 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 			}
 		}
 		return 0
+	case wmMouseActivate:
+		// Activate and deliver the click (do not MA_ACTIVATEANDEAT). Without
+		// this, an inactive primary after openWindow can look dead: no press
+		// darkening and no toolbar action on the first click.
+		return maActivate
+	case wmActivate:
+		if int(wParam&0xffff) == waInactive {
+			if releaseCapture != nil && getCapture != nil && getCapture() == hwnd {
+				releaseCapture()
+			}
+			if host.app != nil && host.app.nativeEnabled && host.app.nativeUI != nil {
+				host.app.nativeUI.Pointer(nil, "pointerup", -1, -1)
+			}
+		} else {
+			// Resync paint with HitTest after focus returns from a secondary.
+			host.invalidate()
+			host.presentNow()
+		}
+		return defWindowProcW(hwnd, message, wParam, lParam)
+	case wmCaptureChanged:
+		if lParam != hwnd && host.app != nil && host.app.nativeEnabled && host.app.nativeUI != nil {
+			host.app.nativeUI.Pointer(nil, "pointerup", -1, -1)
+		}
+		return 0
 	case wmMouseMove:
 		// Collapse queued moves so drag ReposeDrag keeps the latest cursor
 		// instead of replaying a backlog that starves presents.
@@ -972,18 +1059,20 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 	case wmLButtonDown:
 		setCapture(hwnd)
 		host.pointer("pointerdown", lParam)
-		host.flushPresent()
+		// Press darkening must show in this turn — frame-interval deferral
+		// lets pointerup clear the press before the user ever sees it.
+		host.presentNow()
 		return 0
 	case wmLButtonDblClk:
 		setCapture(hwnd)
 		host.pointerClickCount("pointerdown", lParam, 2)
-		host.flushPresent()
+		host.presentNow()
 		return 0
 	case wmLButtonUp:
 		host.pointer("pointerup", lParam)
 		host.pointer("click", lParam)
 		releaseCapture()
-		host.flushPresent()
+		host.presentNow()
 		// Wake the run loop to drain UI invokes (window.open) between
 		// messages — do not create windows re-entrantly inside WM_LBUTTONUP.
 		if host.app != nil && host.app.native != nil {
@@ -992,7 +1081,7 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		return 0
 	case wmRButtonUp:
 		host.pointer("contextmenu", lParam)
-		host.flushPresent()
+		host.presentNow()
 		return 0
 	case wmMouseWheel:
 		host.wheel(hwnd, wParam, lParam)
@@ -1084,13 +1173,17 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 	case wmPaint:
 		var paint nativePaint
 		dc := beginPaint(hwnd, &paint)
-		host.frameDirty = false
 		host.frameScheduled = false
 		if host.presentTimer != nil {
 			host.presentTimer.Stop()
 			host.presentTimer = nil
 		}
-		host.present(dc)
+		if err := host.present(dc); err != nil {
+			endPaint(hwnd, &paint)
+			host.schedulePresent()
+			return 0
+		}
+		host.frameDirty = false
 		host.lastPresent = time.Now()
 		endPaint(hwnd, &paint)
 		return 0
@@ -1260,19 +1353,20 @@ func (host *nativeWindow) imeResult(hwnd uintptr) {
 	}
 }
 
-func (host *nativeWindow) present(_ uintptr) {
+func (host *nativeWindow) present(_ uintptr) error {
 	if host.gpu == nil {
 		dc := getDC(host.hwnd)
 		if dc == 0 {
-			log.Printf("GetDC failed: %v", syscall.GetLastError())
+			err := fmt.Errorf("GetDC failed: %w", syscall.GetLastError())
+			log.Printf("%v", err)
 			postQuitMessage(1)
-			return
+			return err
 		}
 		gpu, err := newGPUContext(dc, host.app.renderer)
 		if err != nil {
 			log.Printf("initialize GPU backend: %v", err)
 			postQuitMessage(1)
-			return
+			return err
 		}
 		host.gpu = gpu
 		host.app.renderer.evictImage = gpu.evictImage
@@ -1282,19 +1376,22 @@ func (host *nativeWindow) present(_ uintptr) {
 	// before drawing so the primary is not left rendering into the secondary.
 	if err := host.gpu.makeCurrent(); err != nil {
 		log.Printf("activate GPU context: %v", err)
-		return
+		return err
 	}
 	if host.composition != "" && host.app.renderer.frame.Caret != nil {
 		if err := host.gpu.render(withComposition(host.app.renderer, host.composition, host.app.renderer.frame)); err != nil {
 			log.Printf("render GPU frame: %v", err)
 			postQuitMessage(1)
+			return err
 		}
-		return
+		return nil
 	}
 	if err := host.gpu.render(host.app.renderer.frame); err != nil {
 		log.Printf("render GPU frame: %v", err)
 		postQuitMessage(1)
+		return err
 	}
+	return nil
 }
 
 func (host *nativeWindow) invalidate() {
@@ -1356,8 +1453,14 @@ func (host *nativeWindow) presentNow() {
 	if host.hwnd == 0 || !host.frameDirty {
 		return
 	}
+	// Keep frameDirty until present succeeds. Clearing first left HitTest boxes
+	// ahead of the painted frame after multi-window WGL makeCurrent failures —
+	// clicks looked dead (no press darkening, no toolbar action).
+	if err := host.present(0); err != nil {
+		host.schedulePresent()
+		return
+	}
 	host.frameDirty = false
-	host.present(0)
 	host.lastPresent = time.Now()
 	if host.frameDirty {
 		host.schedulePresent()
