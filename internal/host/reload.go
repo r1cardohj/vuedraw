@@ -95,6 +95,7 @@ func (app *application) reloadFromSource(source string) error {
 	app.textInput = fresh.textInput
 	app.resize = fresh.resize
 	app.layout = fresh.layout
+	app.menuClick = fresh.menuClick
 	app.invalidate()
 	return nil
 }

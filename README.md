@@ -174,6 +174,31 @@ const saved = await saveFile({ title: 'Save As', defaultPath: 'note.md' })
 const folder = await openDirectory({ title: 'Choose folder' })
 ```
 
+System menus (`setApplicationMenu`, `onMenuClick`) are always-available host builtins on the same UI-thread path. Pass a template of top-level submenus; leaf items need an `id` and may include `accelerator` (`CmdOrCtrl+O`, `Ctrl+S`, …). Clicks are delivered to `onMenuClick` listeners:
+
+```ts
+import { onMenuClick, setApplicationMenu } from '@vuedraw/native'
+
+onMenuClick((id) => {
+  if (id === 'file.open') { /* … */ }
+})
+
+await setApplicationMenu([
+  {
+    label: 'File',
+    submenu: [
+      { id: 'file.open', label: 'Open…', accelerator: 'CmdOrCtrl+O' },
+      { type: 'separator' },
+      { id: 'file.save', label: 'Save', accelerator: 'CmdOrCtrl+S' },
+    ],
+  },
+  {
+    label: 'Help',
+    submenu: [{ id: 'help.about', label: 'About' }],
+  },
+])
+```
+
 Applications are Go modules: `main.go` calls `vuedraw.NewApp`/`App.Run` from `github.com/r1cardohj/vuedraw`, and `commands.go` registers an `app.echo` example through `native.Register`. `npm run dev` and `npm run build` compile this module, so your commands are always part of the executable. Custom commands use the same Promise-based `invoke` API. Restart `npm run dev` after changing Go code.
 
 ## Repository layout

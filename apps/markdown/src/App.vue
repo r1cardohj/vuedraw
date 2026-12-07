@@ -18,7 +18,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from '@vuedraw/core'
-import { openFile, readFile, saveFile, writeFile } from '@vuedraw/native'
+import { onMenuClick, openFile, readFile, saveFile, setApplicationMenu, writeFile } from '@vuedraw/native'
 
 const draft = ref('# Hello Markdown\n\nType on the left, see the preview on the right.\n\nSome **bold**, *italic*, and `inline code` in one paragraph.\n\n- [x] Go parser\n- [ ] TextArea\n\n```go\nfmt.Println("hi")\n```\n\n| Strategy | Per token |\n|:--|--:|\n| Re-parse all | O(n) |\n| **MyGo** | O(open block) |\n\n[Read the guide](https://example.com/guide), or [mail us](mailto:hi@example.com).\n\n![Go gopher](https://go.dev/doc/gopher/frontpage.png)\n')
 const filePath = ref('')
@@ -79,6 +79,69 @@ async function saveMarkdown(): Promise<void> {
     status.value = `Save failed: ${error instanceof Error ? error.message : String(error)}`
   }
 }
+
+async function saveMarkdownAs(): Promise<void> {
+  status.value = ''
+  const result = await saveFile({
+    title: 'Save Markdown As',
+    defaultPath: isRealPath(filePath.value) ? filePath.value : 'note.md',
+    filters: markdownFilters,
+  })
+  const path = result.paths?.[0]
+  if (result.canceled || !path) {
+    status.value = '(save canceled)'
+    return
+  }
+  try {
+    await writeFile(path, draft.value, absolute)
+    filePath.value = path
+    status.value = `Saved ${path}`
+  } catch (error) {
+    status.value = `Save failed: ${error instanceof Error ? error.message : String(error)}`
+  }
+}
+
+function handleMenuClick(id: string): void {
+  switch (id) {
+    case 'file.open':
+      void openMarkdown()
+      break
+    case 'file.save':
+      void saveMarkdown()
+      break
+    case 'file.saveAs':
+      void saveMarkdownAs()
+      break
+    case 'edit.copyPath':
+      status.value = filePath.value ? `Path: ${filePath.value}` : 'No file path to copy'
+      break
+    case 'help.about':
+      status.value = 'VueDraw Markdown — native menu demo'
+      break
+  }
+}
+
+onMenuClick(handleMenuClick)
+void setApplicationMenu([
+  {
+    label: 'File',
+    submenu: [
+      { id: 'file.open', label: 'Open…', accelerator: 'CmdOrCtrl+O' },
+      { id: 'file.save', label: 'Save', accelerator: 'CmdOrCtrl+S' },
+      { id: 'file.saveAs', label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S' },
+    ],
+  },
+  {
+    label: 'Edit',
+    submenu: [{ id: 'edit.copyPath', label: 'Show Path' }],
+  },
+  {
+    label: 'Help',
+    submenu: [{ id: 'help.about', label: 'About' }],
+  },
+]).catch((error) => {
+  status.value = `Menu failed: ${error instanceof Error ? error.message : String(error)}`
+})
 </script>
 
 <style>

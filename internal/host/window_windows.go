@@ -239,6 +239,7 @@ type nativeWindow struct {
 	presentTimer   *time.Timer
 	frameDirty     bool
 	frameScheduled bool
+	menuState      *windowsMenuState
 }
 
 var _ platformWindow = (*nativeWindow)(nil)
@@ -409,6 +410,7 @@ func (host *nativeWindow) run() error {
 	}
 	host.hwnd = hwnd
 	host.app.dialogOwner = hwnd
+	host.installMenuSupport()
 	host.frameInterval = host.displayFrameInterval()
 	// Drain frames/timers queued during JS init now that PostMessage has a target.
 	host.app.flushPendingTimers()
@@ -434,6 +436,9 @@ func (host *nativeWindow) run() error {
 		}
 		if result == 0 {
 			return nil
+		}
+		if host.translateMenuAccelerator(&message) {
+			continue
 		}
 		translateMessage(&message)
 		dispatchMessageW(&message)
@@ -896,6 +901,11 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		return 0
 	case wmEraseBkgnd:
 		return 1
+	case wmCommand:
+		if host.handleMenuCommand(wParam) {
+			return 0
+		}
+		return defWindowProcW(hwnd, message, wParam, lParam)
 	case wmClose:
 		destroyWindow(hwnd)
 		return 0
@@ -916,6 +926,7 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		}
 		return 0
 	case wmDestroy:
+		host.clearWindowsMenu()
 		host.app.cancelAnimationFrames()
 		host.app.cancelTimers()
 		if host.presentTimer != nil {

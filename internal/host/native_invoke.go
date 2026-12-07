@@ -37,6 +37,7 @@ var uiThreadMethods = map[string]struct{}{
 	"dialog.openFile":      {},
 	"dialog.saveFile":      {},
 	"dialog.openDirectory": {},
+	"menu.set":             {},
 }
 
 func runsOnUIThread(method string) bool {
@@ -183,6 +184,7 @@ func (app *application) registerNativeCommands() {
 		return "{}", nil
 	}))
 	app.registerDialogCommands()
+	app.registerMenuCommands()
 	commands := app.config.Commands
 	if commands == nil {
 		commands = vuedrawnative.Default

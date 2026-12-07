@@ -53,6 +53,7 @@ type nativeWindow struct {
 	frameScheduled bool
 	scale          float64
 	closed         bool
+	menuState      *darwinMenuState
 }
 
 func cocoaHost(self objc.ID) *nativeWindow {
@@ -115,6 +116,7 @@ func registerCocoaClasses() error {
 				{Cmd: selector("vuedrawDrawableReady"), Fn: cocoaDrawableReady},
 				{Cmd: selector("vuedrawNativeResults"), Fn: cocoaNativeResults},
 				{Cmd: selector("vuedrawReload"), Fn: cocoaReload},
+				{Cmd: selector("vuedrawMenuAction:"), Fn: cocoaMenuAction},
 			},
 		)
 	})
@@ -177,6 +179,7 @@ func runNativeWindow(app *application) error {
 			selector("vuedrawNativeResults"), objc.ID(0), false,
 		)
 	}
+	host.installMenuSupport()
 	app.native.notify()
 
 	title := app.config.Title
@@ -254,6 +257,7 @@ func (host *nativeWindow) close() {
 		return
 	}
 	host.closed = true
+	host.clearCocoaMenu()
 	if host.displayLink != 0 {
 		host.displayLink.Send(selector("invalidate"))
 		host.displayLink.Send(selector("release"))
