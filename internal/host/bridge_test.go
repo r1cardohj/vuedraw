@@ -3,6 +3,7 @@ package host
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -126,11 +127,15 @@ globalThis.__vuedrawNative.cancelAnimationFrame(globalThis.cancelledID);
 	if err != nil {
 		t.Fatal(err)
 	}
+	nativeID, err := app.requestNativeAnimationFrame(func(float64) {})
+	if err != nil {
+		t.Fatal(err)
+	}
 	var scheduled []int
 	app.scheduleFrame = func(id int) { scheduled = append(scheduled, id) }
 	app.flushPendingFrames()
-	if len(scheduled) != 1 || scheduled[0] != 1 {
-		t.Fatalf("scheduled frames = %v, want [1]", scheduled)
+	if len(scheduled) != 2 || !slices.Contains(scheduled, 1) || !slices.Contains(scheduled, nativeID) {
+		t.Fatalf("scheduled frames = %v, want [1 %d]", scheduled, nativeID)
 	}
 }
 

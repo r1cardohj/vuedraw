@@ -44,7 +44,7 @@ type application struct {
 	windowID              string
 	bundleName            string
 	bundleSource          string
-	nativeSurface         any // *nativeWindow on desktop platforms
+	nativeSurface         any    // *nativeWindow on desktop platforms
 	browserCanvasID       string // js/wasm only
 	animationFrames       map[int]goja.Callable
 	animationNextID       int
@@ -307,7 +307,9 @@ func (app *application) flushPendingFrames() {
 	}
 	for id := range app.pendingFrames {
 		delete(app.pendingFrames, id)
-		if _, ok := app.animationFrames[id]; ok {
+		_, jsCallback := app.animationFrames[id]
+		_, nativeCallback := app.nativeAnimationFrames[id]
+		if jsCallback || nativeCallback {
 			app.scheduleFrame(id)
 		}
 	}

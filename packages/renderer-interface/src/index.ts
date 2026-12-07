@@ -55,6 +55,8 @@ export interface Style {
    * frames without re-running Vue; new elements start at their target.
    */
   transition?: string
+  /** Runs a native 1200ms indeterminate progress sweep within the parent. */
+  indeterminate?: boolean
   /** 'smooth' animates scrollTop prop changes with the native scroll easing. */
   scrollBehavior?: 'auto' | 'smooth'
   overflowY?: 'visible' | 'scroll' | 'hidden'

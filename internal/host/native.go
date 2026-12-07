@@ -460,12 +460,13 @@ func (app *application) emitNativeLayout(boxes []*ui.Box) error {
 }
 
 func (app *application) requestNativeAnimationFrame(callback func(float64)) (int, error) {
-	if app.scheduleFrame == nil {
-		return 0, fmt.Errorf("animation frames require a running window")
-	}
 	id := app.animationNextID
 	app.animationNextID++
 	app.nativeAnimationFrames[id] = callback
-	app.scheduleFrame(id)
+	if app.scheduleFrame != nil {
+		app.scheduleFrame(id)
+	} else {
+		app.pendingFrames[id] = struct{}{}
+	}
 	return id, nil
 }
