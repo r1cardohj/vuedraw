@@ -53,10 +53,24 @@ it('loads release metadata without injecting it into the application bundle', as
   directories.push(directory)
   const configPath = path.join(directory, 'vuedraw.config.json')
   await writeFile(configPath, JSON.stringify({
-    release: { name: 'Sample App', identifier: 'dev.example.sample', publisher: 'Example' },
+    release: {
+      name: 'Sample App',
+      identifier: 'dev.example.sample',
+      publisher: 'Example',
+      version: '1.2.3',
+      copyright: 'Copyright Example',
+      icon: { darwin: 'build/icon.icns', windows: 'build/icon.ico' },
+    },
   }))
   expect(await loadVuedrawConfig(configPath)).toEqual({
-    release: { name: 'Sample App', identifier: 'dev.example.sample', publisher: 'Example' },
+    release: {
+      name: 'Sample App',
+      identifier: 'dev.example.sample',
+      publisher: 'Example',
+      version: '1.2.3',
+      copyright: 'Copyright Example',
+      icon: { darwin: 'build/icon.icns', windows: 'build/icon.ico' },
+    },
   })
   expect(await buildBundle(JSON.stringify({ release: { name: 'Sample App' } }))).not.toContain('Sample App')
 })
@@ -81,6 +95,12 @@ it('rejects invalid release metadata', async () => {
     .rejects.toThrow('release.name must be a non-empty string')
   await expect(buildBundle('{"release":{"identifier":42}}'))
     .rejects.toThrow('release.identifier must be a non-empty string')
+  await expect(buildBundle('{"release":{"version":""}}'))
+    .rejects.toThrow('release.version must be a non-empty string')
+  await expect(buildBundle('{"release":{"icon":"icon.png"}}'))
+    .rejects.toThrow('release.icon must be an object')
+  await expect(buildBundle('{"release":{"icon":{"windows":42}}}'))
+    .rejects.toThrow('release.icon.windows must be a non-empty string')
 })
 
 it('rejects invalid native feature configuration', async () => {

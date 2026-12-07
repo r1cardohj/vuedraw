@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { MissingCommandError, packageApplication, parseReleaseTargets, windowsInstallerScript } from '../src/release'
+import { MissingCommandError, packageApplication, parseReleaseTargets, resolveReleaseVersion, windowsInstallerScript } from '../src/release'
 
 const directories: string[] = []
 
@@ -30,6 +30,14 @@ it('parses and deduplicates cross-platform release targets', () => {
   expect(() => parseReleaseTargets('darwin/universal')).toThrow('Invalid release target')
 })
 
+it('resolves the release version with the CLI override taking precedence', () => {
+  expect(resolveReleaseVersion('0.0.0')).toBe('0.0.0')
+  expect(resolveReleaseVersion('0.0.0', '1.2.3')).toBe('1.2.3')
+  expect(resolveReleaseVersion('0.0.0', '1.2.3', '2.0.0-beta.1')).toBe('2.0.0-beta.1')
+  expect(() => resolveReleaseVersion(undefined)).toThrow('release version must be a non-empty string')
+  expect(() => resolveReleaseVersion('../1.2.3')).toThrow('cannot contain path separators')
+})
+
 it('generates a per-user Windows installer with shortcuts and an uninstaller', () => {
   const script = windowsInstallerScript({
     appName: 'sample-app',
@@ -37,11 +45,17 @@ it('generates a per-user Windows installer with shortcuts and an uninstaller', (
     version: '1.2.3',
     identifier: 'dev.example.sample',
     publisher: 'Example "Team"',
+    copyright: 'Copyright Example',
+    iconPath: 'C:\\work\\sample.ico',
     executablePath: 'C:\\work\\sample-app.exe',
     outputPath: 'C:\\work\\sample-setup.exe',
   })
   expect(script).toContain('!define PRODUCT_NAME "Sample $$ App"')
   expect(script).toContain('!define PUBLISHER "Example $\\"Team$\\""')
+  expect(script).toContain('!define MUI_ICON "${APP_ICON}"')
+  expect(script).toContain('BrandingText "${PRODUCT_COPYRIGHT}"')
+  expect(script).toContain('File "/oname=${APP_NAME}.ico" "${APP_ICON}"')
+  expect(script).toContain('"$INSTDIR\\${APP_NAME}.exe" "" "$INSTDIR\\${APP_NAME}.ico"')
   expect(script).toContain('InstallDir "$LOCALAPPDATA\\Programs\\${PRODUCT_NAME}"')
   expect(script).toContain('File "/oname=${APP_NAME}.exe" "${APP_EXECUTABLE}"')
   expect(script).toContain('CreateShortcut "$DESKTOP\\${PRODUCT_NAME}.lnk"')
@@ -53,7 +67,7 @@ it('packages a macOS app and creates a DMG with an Applications shortcut', { ski
   const { directory, executable } = await temporaryApplication()
   await writeFile(path.join(directory, 'vuedraw.config.json'), JSON.stringify({
     window: { title: 'Sample & App' },
-    release: { identifier: 'dev.example.sample' },
+    release: { identifier: 'dev.example.sample', copyright: 'Copyright & Example' },
   }))
   const commands: string[][] = []
   const output = await packageApplication({
@@ -75,6 +89,9 @@ it('packages a macOS app and creates a DMG with an Applications shortcut', { ski
   expect(plist).toContain('<key>CFBundleDisplayName</key><string>Sample &amp; App</string>')
   expect(plist).toContain('<key>CFBundleIdentifier</key><string>dev.example.sample</string>')
   expect(plist).toContain('<key>CFBundleShortVersionString</key><string>1.2.3</string>')
+  expect(plist).toContain('<key>CFBundleIconFile</key><string>vuedraw.icns</string>')
+  expect(plist).toContain('<key>NSHumanReadableCopyright</key><string>Copyright &amp; Example</string>')
+  expect(await readFile(path.join(appBundle, 'Contents', 'Resources', 'vuedraw.icns'))).toEqual(await readFile(new URL('../assets/vuedraw.icns', import.meta.url)))
   expect(await readFile(path.join(appBundle, 'Contents', 'MacOS', 'sample-app'), 'utf8')).toBe('standalone executable')
   expect(commands[0]?.[0]).toBe('hdiutil')
   expect(commands[0]).toContain('Sample & App')
@@ -100,6 +117,8 @@ it('invokes NSIS for Windows releases', async () => {
   expect(commands[0]?.[0]).toBe('makensis')
   const script = await readFile(commands[0]![1]!, 'utf8')
   expect(script).toContain('!define OUTPUT_FILE')
+  expect(script).toContain('!define MUI_ICON "${APP_ICON}"')
+  expect(script).toContain('vuedraw.ico')
   expect(output).toBe(path.join(directory, 'dist', 'release', 'sample-app-1.2.3-windows-x64-setup.exe'))
 })
 
@@ -133,6 +152,39 @@ it('skips a Windows installer with a note when NSIS is unavailable', async () =>
     },
   })
   expect(output).toBeNull()
+})
+
+it('uses custom icon paths and rejects invalid icon files', async () => {
+  const { directory, executable } = await temporaryApplication()
+  await mkdir(path.join(directory, 'build'))
+  await writeFile(path.join(directory, 'build', 'product.ico'), 'icon')
+  await writeFile(path.join(directory, 'vuedraw.config.json'), JSON.stringify({
+    release: { icon: { windows: 'build/product.ico' } },
+  }))
+  await packageApplication({
+    appDirectory: directory,
+    appName: 'sample-app',
+    version: '1.2.3',
+    executablePath: executable,
+    platform: 'win32',
+    architecture: 'x64',
+    async runCommand() {},
+  })
+  const script = await readFile(path.join(directory, 'node_modules', '.vuedraw', 'release.nsi'), 'utf8')
+  expect(script).toContain(`!define APP_ICON "${path.join(directory, 'build', 'product.ico')}"`)
+
+  await writeFile(path.join(directory, 'vuedraw.config.json'), JSON.stringify({
+    release: { icon: { windows: 'build/product.png' } },
+  }))
+  await expect(packageApplication({
+    appDirectory: directory,
+    appName: 'sample-app',
+    version: '1.2.3',
+    executablePath: executable,
+    platform: 'win32',
+    architecture: 'x64',
+    async runCommand() {},
+  })).rejects.toThrow('release.icon.windows must reference an .ico file')
 })
 
 it('rejects unsupported release platforms', async () => {

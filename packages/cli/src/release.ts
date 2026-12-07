@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { chmod, cp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { loadVuedrawConfig } from './window-config.ts'
 
 export interface ReleaseOptions {
@@ -14,6 +15,13 @@ export interface ReleaseOptions {
   hostPlatform?: NodeJS.Platform
   outputDirectory?: string
   runCommand?: (command: string, args: string[]) => Promise<void>
+}
+
+export function resolveReleaseVersion(packageVersion: unknown, configuredVersion?: string, override?: string): string {
+  const version = override ?? configuredVersion ?? packageVersion
+  if (typeof version !== 'string' || !version.trim()) throw new Error('The application release version must be a non-empty string')
+  if (/[/\\]/.test(version)) throw new Error('The application release version cannot contain path separators')
+  return version.trim()
 }
 
 export interface ReleaseTarget {
@@ -92,6 +100,8 @@ export function windowsInstallerScript(options: {
   version: string
   identifier: string
   publisher: string
+  copyright?: string
+  iconPath?: string
   executablePath: string
   outputPath: string
 }): string {
@@ -103,10 +113,20 @@ export function windowsInstallerScript(options: {
     PUBLISHER: options.publisher,
     APP_EXECUTABLE: options.executablePath,
     OUTPUT_FILE: options.outputPath,
+    ...(options.copyright ? { PRODUCT_COPYRIGHT: options.copyright } : {}),
+    ...(options.iconPath ? { APP_ICON: options.iconPath } : {}),
   }
   const defines = Object.entries(values).map(([key, value]) => `!define ${key} "${nsis(value)}"`).join('\n')
+  const icon = options.iconPath ? `!define MUI_ICON "\${APP_ICON}"
+!define MUI_UNICON "\${APP_ICON}"
+` : ''
+  const installIcon = options.iconPath ? `  File "/oname=\${APP_NAME}.ico" "\${APP_ICON}"\n` : ''
+  const shortcutIcon = options.iconPath ? ' "" "$INSTDIR\\\${APP_NAME}.ico"' : ''
+  const displayIcon = options.iconPath ? '$INSTDIR\\\${APP_NAME}.ico' : '$INSTDIR\\\${APP_NAME}.exe'
+  const uninstallIcon = options.iconPath ? `  Delete "$INSTDIR\\\${APP_NAME}.ico"\n` : ''
+  const copyright = options.copyright ? `  BrandingText "\${PRODUCT_COPYRIGHT}"\n` : ''
   return `${defines}
-Unicode true
+${icon}Unicode true
 Name "\${PRODUCT_NAME}"
 OutFile "\${OUTPUT_FILE}"
 InstallDir "$LOCALAPPDATA\\Programs\\\${PRODUCT_NAME}"
@@ -121,16 +141,16 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_LANGUAGE "English"
 
 Section "Install"
-  SetOutPath "$INSTDIR"
+${copyright}  SetOutPath "$INSTDIR"
   File "/oname=\${APP_NAME}.exe" "\${APP_EXECUTABLE}"
-  WriteUninstaller "$INSTDIR\\Uninstall.exe"
+${installIcon}  WriteUninstaller "$INSTDIR\\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\\\${PRODUCT_NAME}"
-  CreateShortcut "$SMPROGRAMS\\\${PRODUCT_NAME}\\\${PRODUCT_NAME}.lnk" "$INSTDIR\\\${APP_NAME}.exe"
-  CreateShortcut "$DESKTOP\\\${PRODUCT_NAME}.lnk" "$INSTDIR\\\${APP_NAME}.exe"
+  CreateShortcut "$SMPROGRAMS\\\${PRODUCT_NAME}\\\${PRODUCT_NAME}.lnk" "$INSTDIR\\\${APP_NAME}.exe"${shortcutIcon}
+  CreateShortcut "$DESKTOP\\\${PRODUCT_NAME}.lnk" "$INSTDIR\\\${APP_NAME}.exe"${shortcutIcon}
   WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\${PRODUCT_ID}" "DisplayName" "\${PRODUCT_NAME}"
   WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\${PRODUCT_ID}" "DisplayVersion" "\${PRODUCT_VERSION}"
   WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\${PRODUCT_ID}" "Publisher" "\${PUBLISHER}"
-  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\${PRODUCT_ID}" "DisplayIcon" "$INSTDIR\\\${APP_NAME}.exe"
+  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\${PRODUCT_ID}" "DisplayIcon" "${displayIcon}"
   WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\${PRODUCT_ID}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\${PRODUCT_ID}" "UninstallString" "$INSTDIR\\Uninstall.exe"
   WriteRegDWORD HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\${PRODUCT_ID}" "NoModify" 1
@@ -139,7 +159,7 @@ SectionEnd
 
 Section "Uninstall"
   Delete "$INSTDIR\\\${APP_NAME}.exe"
-  Delete "$INSTDIR\\Uninstall.exe"
+${uninstallIcon}  Delete "$INSTDIR\\Uninstall.exe"
   Delete "$SMPROGRAMS\\\${PRODUCT_NAME}\\\${PRODUCT_NAME}.lnk"
   Delete "$DESKTOP\\\${PRODUCT_NAME}.lnk"
   RMDir "$SMPROGRAMS\\\${PRODUCT_NAME}"
@@ -157,6 +177,9 @@ interface PackagingOptions extends ReleaseOptions {
   productName: string
   identifier: string
   publisher: string
+  copyright?: string
+  darwinIcon?: string
+  windowsIcon?: string
   runCommand: (command: string, args: string[]) => Promise<void>
 }
 
@@ -164,9 +187,13 @@ async function packageMac(options: PackagingOptions): Promise<string | null> {
   const appBundle = path.join(options.outputDirectory, `${options.productName}.app`)
   const contents = path.join(appBundle, 'Contents')
   const executableName = path.basename(options.executablePath)
+  const iconName = options.darwinIcon ? path.basename(options.darwinIcon) : undefined
+  const icon = iconName ? `  <key>CFBundleIconFile</key><string>${xml(iconName)}</string>\n` : ''
+  const copyright = options.copyright ? `  <key>NSHumanReadableCopyright</key><string>${xml(options.copyright)}</string>\n` : ''
   await rm(appBundle, { recursive: true, force: true })
   await mkdir(path.join(contents, 'MacOS'), { recursive: true })
   await mkdir(path.join(contents, 'Resources'), { recursive: true })
+  if (options.darwinIcon && iconName) await cp(options.darwinIcon, path.join(contents, 'Resources', iconName))
   await writeFile(path.join(contents, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -174,7 +201,7 @@ async function packageMac(options: PackagingOptions): Promise<string | null> {
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleDisplayName</key><string>${xml(options.productName)}</string>
   <key>CFBundleExecutable</key><string>${xml(executableName)}</string>
-  <key>CFBundleIdentifier</key><string>${xml(options.identifier)}</string>
+${icon}  <key>CFBundleIdentifier</key><string>${xml(options.identifier)}</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>${xml(options.productName)}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -182,7 +209,7 @@ async function packageMac(options: PackagingOptions): Promise<string | null> {
   <key>CFBundleVersion</key><string>${xml(options.version)}</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
-</dict>
+${copyright}</dict>
 </plist>
 `)
   await cp(options.executablePath, path.join(contents, 'MacOS', executableName))
@@ -220,11 +247,24 @@ async function packageWindows(options: PackagingOptions): Promise<string> {
     version: options.version,
     identifier: options.identifier,
     publisher: options.publisher,
+    copyright: options.copyright,
+    iconPath: options.windowsIcon,
     executablePath: options.executablePath,
     outputPath,
   }))
   await options.runCommand('makensis', [scriptPath])
   return outputPath
+}
+
+function applicationIcon(appDirectory: string, configured: string | undefined, platform: 'darwin' | 'windows'): string | undefined {
+  if (!configured) return undefined
+  const extension = platform === 'darwin' ? '.icns' : '.ico'
+  if (path.extname(configured).toLowerCase() !== extension) {
+    throw new Error(`release.icon.${platform} must reference an ${extension} file`)
+  }
+  const iconPath = path.resolve(appDirectory, configured)
+  if (!existsSync(iconPath)) throw new Error(`Release icon does not exist: ${iconPath}`)
+  return iconPath
 }
 
 export async function packageApplication(options: ReleaseOptions): Promise<string | null> {
@@ -237,10 +277,15 @@ export async function packageApplication(options: ReleaseOptions): Promise<strin
   const productName = config?.release?.name || config?.window?.title || options.appName
   const identifier = bundleIdentifier(options.appName, config?.release?.identifier)
   const publisher = config?.release?.publisher || productName
+  const copyright = config?.release?.copyright
+  const defaultDarwinIcon = fileURLToPath(new URL(/* @vite-ignore */ '../assets/vuedraw.icns', import.meta.url))
+  const defaultWindowsIcon = fileURLToPath(new URL(/* @vite-ignore */ '../assets/vuedraw.ico', import.meta.url))
+  const darwinIcon = platform === 'darwin' ? applicationIcon(options.appDirectory, config?.release?.icon?.darwin ?? defaultDarwinIcon, 'darwin') : undefined
+  const windowsIcon = platform === 'win32' ? applicationIcon(options.appDirectory, config?.release?.icon?.windows ?? defaultWindowsIcon, 'windows') : undefined
   const outputDirectory = options.outputDirectory ?? path.join(options.appDirectory, 'dist', 'release')
   await mkdir(outputDirectory, { recursive: true })
 
-  const common = { ...options, platform, architecture, hostPlatform, productName, identifier, publisher, outputDirectory, runCommand }
+  const common = { ...options, platform, architecture, hostPlatform, productName, identifier, publisher, copyright, darwinIcon, windowsIcon, outputDirectory, runCommand }
   if (platform === 'darwin') return packageMac(common)
   if (platform === 'win32') {
     try {

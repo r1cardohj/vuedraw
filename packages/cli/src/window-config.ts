@@ -17,6 +17,12 @@ export interface ReleaseConfig {
   name?: string
   identifier?: string
   publisher?: string
+  version?: string
+  copyright?: string
+  icon?: {
+    darwin?: string
+    windows?: string
+  }
 }
 
 export interface ApplicationConfig {
@@ -75,11 +81,21 @@ function parseNativeConfig(value: unknown): ApplicationConfig['native'] {
 function parseReleaseConfig(value: unknown): ReleaseConfig {
   const release = object(value, 'release')
   const result: ReleaseConfig = {}
-  for (const key of ['name', 'identifier', 'publisher'] as const) {
+  for (const key of ['name', 'identifier', 'publisher', 'version', 'copyright'] as const) {
     const setting = release[key]
     if (setting === undefined) continue
     if (typeof setting !== 'string' || !setting.trim()) throw invalidConfig(`release.${key} must be a non-empty string`)
     result[key] = setting
+  }
+  if (release.icon !== undefined) {
+    const icon = object(release.icon, 'release.icon')
+    result.icon = {}
+    for (const key of ['darwin', 'windows'] as const) {
+      const setting = icon[key]
+      if (setting === undefined) continue
+      if (typeof setting !== 'string' || !setting.trim()) throw invalidConfig(`release.icon.${key} must be a non-empty string`)
+      result.icon[key] = setting
+    }
   }
   return result
 }
