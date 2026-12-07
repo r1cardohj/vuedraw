@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"log"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -229,6 +230,7 @@ type nativeWindowClass struct {
 type nativeWindow struct {
 	app            *application
 	hwnd           uintptr
+	primary        bool
 	gpu            *gpuContext
 	composition    string
 	high           uint16
@@ -245,11 +247,57 @@ type nativeWindow struct {
 	menuState      *windowsMenuState
 }
 
+var (
+	windowsHosts     sync.Map // hwnd -> *nativeWindow
+	windowsClassOnce sync.Once
+	windowsClassErr  error
+	windowsCreating  *nativeWindow
+	windowsClassName *uint16
+)
+
 var _ platformWindow = (*nativeWindow)(nil)
 
 func (host *nativeWindow) installWindowOps() {
 	host.app.showNativeWindow = host.showAndFocus
 	host.app.quitNativeApp = host.requestQuit
+}
+
+func sharedWindowsProc(hwnd uintptr, message uintptr, wParam uintptr, lParam uintptr) uintptr {
+	if value, ok := windowsHosts.Load(hwnd); ok {
+		return value.(*nativeWindow).windowProc(hwnd, message, wParam, lParam)
+	}
+	if windowsCreating != nil {
+		return windowsCreating.windowProc(hwnd, message, wParam, lParam)
+	}
+	if defWindowProcW != nil {
+		return defWindowProcW(hwnd, message, wParam, lParam)
+	}
+	return 0
+}
+
+func ensureWindowsWindowClass() error {
+	windowsClassOnce.Do(func() {
+		className, err := syscall.UTF16PtrFromString("VueDrawWindow")
+		if err != nil {
+			windowsClassErr = err
+			return
+		}
+		windowsClassName = className
+		instance := getModuleHandleW(nil)
+		cursor := loadCursorW(0, 32512)
+		class := nativeWindowClass{
+			Style:     csDoubleClicks | csOwnDC,
+			WndProc:   purego.NewCallback(sharedWindowsProc),
+			Instance:  instance,
+			Cursor:    cursor,
+			ClassName: className,
+		}
+		class.Size = uint32(unsafe.Sizeof(class))
+		if registerClassExW(&class) == 0 {
+			windowsClassErr = fmt.Errorf("RegisterClassExW: %w", syscall.GetLastError())
+		}
+	})
+	return windowsClassErr
 }
 
 func (host *nativeWindow) showAndFocus() error {
@@ -268,12 +316,25 @@ func (host *nativeWindow) showAndFocus() error {
 }
 
 func (host *nativeWindow) requestQuit() error {
+	if host.app != nil && host.app.process != nil {
+		return host.app.process.quitAllWindows()
+	}
 	if host.hwnd == 0 {
 		return fmt.Errorf("window handle unavailable")
 	}
 	// WM_CLOSE → DestroyWindow → WM_DESTROY (tray teardown) → PostQuitMessage.
 	if postMessageW(host.hwnd, wmClose, 0, 0) == 0 {
 		return fmt.Errorf("PostMessageW(WM_CLOSE): %w", syscall.GetLastError())
+	}
+	return nil
+}
+
+func (host *nativeWindow) destroySurface() error {
+	if host.hwnd == 0 {
+		return nil
+	}
+	if destroyWindow(host.hwnd) == 0 {
+		return fmt.Errorf("DestroyWindow: %w", syscall.GetLastError())
 	}
 	return nil
 }
@@ -313,7 +374,22 @@ func runNativeWindow(app *application) error {
 	if err := registerNativeFunctions(); err != nil {
 		return err
 	}
-	host := &nativeWindow{app: app, started: time.Now(), frameInterval: windowsFrameInterval}
+	proc := newWindowProcess(app, app.bundleName, app.bundleSource)
+	proc.createNative = createWindowsNativeWindow
+	proc.closeNative = closeWindowsNativeWindow
+	proc.showNative = showWindowsNativeWindow
+	proc.quitNative = func() error { return proc.quitAllWindows() }
+
+	host := &nativeWindow{app: app, primary: true, started: time.Now(), frameInterval: windowsFrameInterval}
+	bindWindowsApplication(app, host)
+	if app.config.WatchPath != "" {
+		go watchBundle(app.config.WatchPath, host)
+	}
+	return host.runLoop()
+}
+
+func bindWindowsApplication(app *application, host *nativeWindow) {
+	app.nativeSurface = host
 	app.writeClipboard = func(text string) error { return writeWindowsClipboard(host.hwnd, text) }
 	app.invalidate = host.invalidate
 	app.scheduleFrame = host.scheduleFrame
@@ -326,10 +402,54 @@ func runNativeWindow(app *application) error {
 			postMessageW(host.hwnd, wmAppNativeResult, 0, 0)
 		}
 	}
-	if app.config.WatchPath != "" {
-		go watchBundle(app.config.WatchPath, host)
+	app.showNativeWindow = host.showAndFocus
+	app.quitNativeApp = host.requestQuit
+}
+
+func createWindowsNativeWindow(app *application, primary bool) error {
+	host := &nativeWindow{
+		app:           app,
+		primary:       primary,
+		started:       time.Now(),
+		frameInterval: windowsFrameInterval,
+		frameTimers:   make(map[int]*time.Timer),
+		jsTimers:      make(map[int]*time.Timer),
 	}
-	return host.run()
+	bindWindowsApplication(app, host)
+	return host.createSurface()
+}
+
+func closeWindowsNativeWindow(app *application) error {
+	host, ok := app.nativeSurface.(*nativeWindow)
+	if !ok || host == nil {
+		return fmt.Errorf("window surface unavailable")
+	}
+	return host.destroySurface()
+}
+
+func showWindowsNativeWindow(app *application) error {
+	host, ok := app.nativeSurface.(*nativeWindow)
+	if !ok || host == nil {
+		return fmt.Errorf("window surface unavailable")
+	}
+	return host.showAndFocus()
+}
+
+func (proc *windowProcess) quitAllWindows() error {
+	var hosts []*nativeWindow
+	proc.forEachSession(func(session *windowSession) {
+		if host, ok := session.app.nativeSurface.(*nativeWindow); ok && host != nil && host.hwnd != 0 {
+			hosts = append(hosts, host)
+		}
+	})
+	for _, host := range hosts {
+		if host.app != nil && host.app.nativeTray != nil {
+			_ = host.app.nativeTray.destroy()
+		}
+		_ = host.destroySurface()
+	}
+	postQuitMessage(0)
+	return nil
 }
 
 func registerNativeFunctions() error {
@@ -405,8 +525,10 @@ func registerNativeFunctions() error {
 	return nil
 }
 
-func (host *nativeWindow) run() error {
-	className, _ := syscall.UTF16PtrFromString("VueDrawWindow")
+func (host *nativeWindow) createSurface() error {
+	if err := ensureWindowsWindowClass(); err != nil {
+		return err
+	}
 	windowTitle := host.app.config.Title
 	if windowTitle == "" {
 		windowTitle = "VueDraw"
@@ -414,22 +536,11 @@ func (host *nativeWindow) run() error {
 	title, _ := syscall.UTF16PtrFromString(windowTitle)
 	width, height := initialWindowSize(host.app.config)
 	instance := getModuleHandleW(nil)
-	cursor := loadCursorW(0, 32512)
-	class := nativeWindowClass{
-		Style:     csDoubleClicks | csOwnDC,
-		WndProc:   purego.NewCallback(host.windowProc),
-		Instance:  instance,
-		Cursor:    cursor,
-		ClassName: className,
-	}
-	class.Size = uint32(unsafe.Sizeof(class))
-	if registerClassExW(&class) == 0 {
-		return fmt.Errorf("RegisterClassExW: %w", syscall.GetLastError())
-	}
 
+	windowsCreating = host
 	hwnd := createWindowExW(
 		0,
-		className,
+		windowsClassName,
 		title,
 		nativeWindowStyle(host.app.config),
 		-2147483648,
@@ -441,13 +552,17 @@ func (host *nativeWindow) run() error {
 		instance,
 		0,
 	)
+	windowsCreating = nil
 	if hwnd == 0 {
 		return fmt.Errorf("CreateWindowExW: %w", syscall.GetLastError())
 	}
 	host.hwnd = hwnd
+	windowsHosts.Store(hwnd, host)
 	host.app.dialogOwner = hwnd
-	host.installMenuSupport()
-	host.installTraySupport()
+	if host.primary {
+		host.installMenuSupport()
+		host.installTraySupport()
+	}
 	host.installWindowOps()
 	host.frameInterval = host.displayFrameInterval()
 	// Drain frames/timers queued during JS init now that PostMessage has a target.
@@ -456,7 +571,13 @@ func (host *nativeWindow) run() error {
 	host.app.native.notify()
 	showWindow(hwnd, swShow)
 	updateWindow(hwnd)
+	return nil
+}
 
+func (host *nativeWindow) runLoop() error {
+	if err := host.createSurface(); err != nil {
+		return err
+	}
 	var message nativeMessage
 	for {
 		if host.app.reloadChannel != nil {
@@ -481,6 +602,10 @@ func (host *nativeWindow) run() error {
 		translateMessage(&message)
 		dispatchMessageW(&message)
 	}
+}
+
+func (host *nativeWindow) run() error {
+	return host.runLoop()
 }
 
 func virtualKeyName(key uintptr) string {
@@ -958,10 +1083,17 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		}
 		return defWindowProcW(hwnd, message, wParam, lParam)
 	case wmClose:
+		if host.primary && host.app.process != nil && host.app.process.sessionCount() > 1 {
+			_ = host.app.process.quit()
+			return 0
+		}
+		if host.app.process != nil {
+			host.app.process.dispatchWindowClose(host.app.windowID)
+		}
 		destroyWindow(hwnd)
 		return 0
 	case wmAppTray:
-		if controller, ok := host.app.nativeTray.(*windowsTrayController); ok && controller != nil {
+		if controller, ok := host.app.shellApp().nativeTray.(*windowsTrayController); ok && controller != nil {
 			controller.handleCallback(lParam)
 		}
 		return 0
@@ -982,10 +1114,13 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		}
 		return 0
 	case wmDestroy:
-		if host.app.nativeTray != nil {
-			_ = host.app.nativeTray.destroy()
+		windowsHosts.Delete(hwnd)
+		if host.primary {
+			if host.app.nativeTray != nil {
+				_ = host.app.nativeTray.destroy()
+			}
+			host.clearWindowsMenu()
 		}
-		host.clearWindowsMenu()
 		host.app.cancelAnimationFrames()
 		host.app.cancelTimers()
 		if host.presentTimer != nil {
@@ -998,7 +1133,14 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		if host.gpu != nil {
 			host.gpu.close()
 		}
-		postQuitMessage(0)
+		quitProcess := true
+		if host.app.process != nil {
+			host.app.process.removeSession(host.app.windowID)
+			quitProcess = host.primary || host.app.process.sessionCount() == 0
+		}
+		if quitProcess {
+			postQuitMessage(0)
+		}
 		return 0
 	default:
 		return defWindowProcW(hwnd, message, wParam, lParam)

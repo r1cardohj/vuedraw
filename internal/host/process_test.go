@@ -1,0 +1,80 @@
+package host
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestShellAppRoutesToPrimary(t *testing.T) {
+	primary := &application{windowID: "primary"}
+	proc := newWindowProcess(primary, "app.js", "/* empty */")
+	child := &application{windowID: "window-2", process: proc}
+	if child.shellApp() != primary {
+		t.Fatal("expected shellApp to return primary")
+	}
+	if primary.shellApp() != primary {
+		t.Fatal("primary shellApp should be itself")
+	}
+}
+
+func TestWindowOpenRegisteredAndUIThread(t *testing.T) {
+	app, err := newApplicationConfigured("app.js", `
+globalThis.nativeResult = "";
+globalThis.nativeError = "";
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
+};
+globalThis.nativePromise = globalThis.__vuedrawNative.invoke(
+  "window.open",
+  JSON.stringify({title:"Preview",width:640,height:480})
+).then(
+  value => { globalThis.nativeResult = value; },
+  error => { globalThis.nativeError = String(error); }
+);
+`, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-app.native.results:
+		t.Fatal("window.open should use the UI-thread queue")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if err := app.processNativeResults(); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.js.Get("nativeError").String(); !strings.Contains(got, "unavailable") && !strings.Contains(got, "process") {
+		t.Fatalf("window.open error = %q", got)
+	}
+}
+
+func TestParseOpenWindowOptions(t *testing.T) {
+	raw := `{"title":"Preview","width":720,"height":560,"entry":"main"}`
+	var opts openWindowOptions
+	if err := json.Unmarshal([]byte(raw), &opts); err != nil {
+		t.Fatal(err)
+	}
+	if opts.Title != "Preview" || opts.Width != 720 || opts.Height != 560 || opts.Entry != "main" {
+		t.Fatalf("opts = %+v", opts)
+	}
+}
+
+func TestDispatchWindowClose(t *testing.T) {
+	app, err := newApplicationConfigured("app.js", `
+globalThis.closedId = "";
+globalThis.__vuedrawWindowClose = function(id) { globalThis.closedId = id; };
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
+};
+`, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.windowID = "window-2"
+	app.dispatchWindowClose("window-2")
+	if got := app.js.Get("closedId").String(); got != "window-2" {
+		t.Fatalf("closedId = %q", got)
+	}
+}

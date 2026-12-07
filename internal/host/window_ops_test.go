@@ -37,7 +37,7 @@ globalThis.nativePromise = globalThis.__vuedrawNative.invoke("window.show", "nul
 	}
 	if got := app.js.Get("nativeError").String(); got == "" {
 		t.Fatal("expected window.show to fail without a native window")
-	} else if !strings.Contains(got, "unavailable") {
+	} else if !strings.Contains(got, "unavailable") && !strings.Contains(got, "unknown") {
 		t.Fatalf("window.show error = %q", got)
 	}
 }

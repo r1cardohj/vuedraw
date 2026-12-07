@@ -44,6 +44,9 @@ var uiThreadMethods = map[string]struct{}{
 	"tray.setContextMenu":   {},
 	"tray.destroy":          {},
 	"window.show":           {},
+	"window.open":           {},
+	"window.close":          {},
+	"window.focus":          {},
 	"app.quit":              {},
 }
 

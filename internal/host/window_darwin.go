@@ -34,6 +34,7 @@ var cocoaClassesErr error
 
 type nativeWindow struct {
 	app            *application
+	primary        bool
 	nsApplication  objc.ID
 	window         objc.ID
 	view           objc.ID
@@ -56,6 +57,8 @@ type nativeWindow struct {
 	menuState      *darwinMenuState
 	trayController *darwinTrayController
 }
+
+var darwinAppDelegate objc.ID
 
 func cocoaHost(self objc.ID) *nativeWindow {
 	value, ok := cocoaHosts.Load(self)
@@ -156,8 +159,15 @@ func runNativeWindow(app *application) error {
 	pool := newAutoreleasePool()
 	defer pool.Send(selector("drain"))
 
+	proc := newWindowProcess(app, app.bundleName, app.bundleSource)
+	proc.createNative = createDarwinNativeWindow
+	proc.closeNative = closeDarwinNativeWindow
+	proc.showNative = showDarwinNativeWindow
+	proc.quitNative = quitDarwinNativeApp
+
 	host := &nativeWindow{
 		app:           app,
+		primary:       true,
 		started:       time.Now(),
 		timers:        make(map[int]objc.ID),
 		jsTimers:      make(map[int]objc.ID),
@@ -165,37 +175,111 @@ func runNativeWindow(app *application) error {
 		scale:         1,
 	}
 	host.nsApplication = objc.ID(objc.GetClass("NSApplication")).Send(selector("sharedApplication"))
-	host.delegate = objc.ID(objc.GetClass("VueDrawWindowDelegate")).Send(selector("new"))
-	cocoaHosts.Store(host.delegate, host)
+	if err := host.createSurface(true); err != nil {
+		return err
+	}
+	if app.config.WatchPath != "" {
+		go watchBundle(app.config.WatchPath, host)
+	}
+
+	host.nsApplication.Send(selector("run"))
+	host.close()
+	host.teardownSurface()
+	return nil
+}
+
+func bindDarwinApplication(app *application, host *nativeWindow) {
+	app.nativeSurface = host
 	app.writeClipboard = writeCocoaClipboard
 	app.invalidate = host.invalidate
 	app.scheduleFrame = host.scheduleFrame
 	app.cancelFrame = host.cancelFrame
 	app.scheduleTimer = host.scheduleTimer
 	app.cancelTimer = host.cancelTimer
-	app.flushPendingTimers()
-	app.flushPendingFrames()
 	app.frameTimestamp = host.frameTimestamp
 	app.native.notify = func() {
-		host.delegate.Send(
-			selector("performSelectorOnMainThread:withObject:waitUntilDone:"),
-			selector("vuedrawNativeResults"), objc.ID(0), false,
-		)
+		if host.delegate != 0 {
+			host.delegate.Send(
+				selector("performSelectorOnMainThread:withObject:waitUntilDone:"),
+				selector("vuedrawNativeResults"), objc.ID(0), false,
+			)
+		}
 	}
-	host.installMenuSupport()
-	host.installTraySupport()
-	host.installWindowOps()
-	app.native.notify()
+	app.showNativeWindow = host.showAndFocus
+	app.quitNativeApp = host.requestQuit
+	app.flushPendingTimers()
+	app.flushPendingFrames()
+}
 
-	title := app.config.Title
+func createDarwinNativeWindow(app *application, primary bool) error {
+	host := &nativeWindow{
+		app:           app,
+		primary:       primary,
+		started:       time.Now(),
+		timers:        make(map[int]objc.ID),
+		jsTimers:      make(map[int]objc.ID),
+		reloadPending: make(chan string, 1),
+		scale:         1,
+	}
+	host.nsApplication = objc.ID(objc.GetClass("NSApplication")).Send(selector("sharedApplication"))
+	return host.createSurface(primary)
+}
+
+func closeDarwinNativeWindow(app *application) error {
+	host, ok := app.nativeSurface.(*nativeWindow)
+	if !ok || host == nil {
+		return fmt.Errorf("window surface unavailable")
+	}
+	if host.window != 0 {
+		host.window.Send(selector("close"))
+	}
+	return nil
+}
+
+func showDarwinNativeWindow(app *application) error {
+	host, ok := app.nativeSurface.(*nativeWindow)
+	if !ok || host == nil {
+		return fmt.Errorf("window surface unavailable")
+	}
+	return host.showAndFocus()
+}
+
+func quitDarwinNativeApp() error {
+	app := objc.ID(objc.GetClass("NSApplication")).Send(selector("sharedApplication"))
+	if darwinAppDelegate != 0 {
+		if host := cocoaHost(darwinAppDelegate); host != nil && host.app != nil && host.app.nativeTray != nil {
+			_ = host.app.nativeTray.destroy()
+		}
+	}
+	app.Send(selector("terminate:"), objc.ID(0))
+	return nil
+}
+
+func (host *nativeWindow) createSurface(primary bool) error {
+	bindDarwinApplication(host.app, host)
+	host.delegate = objc.ID(objc.GetClass("VueDrawWindowDelegate")).Send(selector("new"))
+	cocoaHosts.Store(host.delegate, host)
+
+	if primary {
+		host.installMenuSupport()
+		host.installTraySupport()
+		darwinAppDelegate = host.delegate
+		host.nsApplication.Send(selector("setDelegate:"), host.delegate)
+		objc.Send[bool](host.nsApplication, selector("setActivationPolicy:"), int(nsApplicationActivationRegular))
+		host.nsApplication.Send(selector("finishLaunching"))
+	}
+	host.installWindowOps()
+	host.app.native.notify()
+
+	title := host.app.config.Title
 	if title == "" {
 		title = "VueDraw"
 	}
-	width, height := cocoaInitialWindowSize(app.config)
+	width, height := cocoaInitialWindowSize(host.app.config)
 	contentRect := nsRect{Size: nsSize{Width: width, Height: height}}
 	host.window = objc.ID(objc.GetClass("NSWindow")).Send(selector("alloc")).Send(
 		selector("initWithContentRect:styleMask:backing:defer:"),
-		contentRect, cocoaWindowStyle(app.config), uint(nsBackingStoreBuffered), false,
+		contentRect, cocoaWindowStyle(host.app.config), uint(nsBackingStoreBuffered), false,
 	)
 	if host.window == 0 {
 		return fmt.Errorf("create NSWindow")
@@ -203,9 +287,9 @@ func runNativeWindow(app *application) error {
 	host.window.Send(selector("setReleasedWhenClosed:"), false)
 	host.window.Send(selector("setTitle:"), nsString(title))
 	host.window.Send(selector("setAcceptsMouseMovedEvents:"), true)
-	if app.config.MinWidth > 0 || app.config.MinHeight > 0 {
+	if host.app.config.MinWidth > 0 || host.app.config.MinHeight > 0 {
 		host.window.Send(selector("setContentMinSize:"), nsSize{
-			Width: float64(max(0, app.config.MinWidth)), Height: float64(max(0, app.config.MinHeight)),
+			Width: float64(max(0, host.app.config.MinWidth)), Height: float64(max(0, host.app.config.MinHeight)),
 		})
 	}
 
@@ -223,10 +307,7 @@ func runNativeWindow(app *application) error {
 	host.window.Send(selector("setContentView:"), host.view)
 	host.view.Send(selector("release"))
 	host.window.Send(selector("setDelegate:"), host.delegate)
-	host.nsApplication.Send(selector("setDelegate:"), host.delegate)
 	host.initializeFrameScheduling()
-	objc.Send[bool](host.nsApplication, selector("setActivationPolicy:"), int(nsApplicationActivationRegular))
-	host.nsApplication.Send(selector("finishLaunching"))
 
 	host.resize(width, height)
 	host.updateBackingScale()
@@ -234,12 +315,10 @@ func runNativeWindow(app *application) error {
 	host.window.Send(selector("makeKeyAndOrderFront:"), objc.ID(0))
 	host.window.Send(selector("makeFirstResponder:"), host.view)
 	host.nsApplication.Send(selector("activateIgnoringOtherApps:"), true)
-	if app.config.WatchPath != "" {
-		go watchBundle(app.config.WatchPath, host)
-	}
+	return nil
+}
 
-	host.nsApplication.Send(selector("run"))
-	host.close()
+func (host *nativeWindow) teardownSurface() {
 	for id, timer := range host.timers {
 		timer.Send(selector("invalidate"))
 		delete(host.timers, id)
@@ -248,13 +327,25 @@ func runNativeWindow(app *application) error {
 		timer.Send(selector("invalidate"))
 		delete(host.jsTimers, id)
 	}
-	cocoaHosts.Delete(host.view)
-	cocoaHosts.Delete(host.delegate)
-	host.window.Send(selector("setDelegate:"), objc.ID(0))
-	host.nsApplication.Send(selector("setDelegate:"), objc.ID(0))
-	host.window.Send(selector("release"))
-	host.delegate.Send(selector("release"))
-	return nil
+	if host.view != 0 {
+		cocoaHosts.Delete(host.view)
+	}
+	if host.delegate != 0 {
+		cocoaHosts.Delete(host.delegate)
+	}
+	if host.window != 0 {
+		host.window.Send(selector("setDelegate:"), objc.ID(0))
+		host.window.Send(selector("release"))
+		host.window = 0
+	}
+	if host.primary && host.nsApplication != 0 {
+		host.nsApplication.Send(selector("setDelegate:"), objc.ID(0))
+		darwinAppDelegate = 0
+	}
+	if host.delegate != 0 {
+		host.delegate.Send(selector("release"))
+		host.delegate = 0
+	}
 }
 
 func (host *nativeWindow) installWindowOps() {
@@ -280,15 +371,10 @@ func (host *nativeWindow) showAndFocus() error {
 }
 
 func (host *nativeWindow) requestQuit() error {
-	if host.nsApplication == 0 {
-		return fmt.Errorf("application unavailable")
+	if host.app != nil && host.app.process != nil {
+		return host.app.process.quit()
 	}
-	// Destroy tray first, then terminate the run loop (same path as fatal()).
-	if host.app.nativeTray != nil {
-		_ = host.app.nativeTray.destroy()
-	}
-	host.nsApplication.Send(selector("terminate:"), objc.ID(0))
-	return nil
+	return quitDarwinNativeApp()
 }
 
 func (host *nativeWindow) close() {
@@ -296,10 +382,12 @@ func (host *nativeWindow) close() {
 		return
 	}
 	host.closed = true
-	if host.app.nativeTray != nil {
-		_ = host.app.nativeTray.destroy()
+	if host.primary {
+		if host.app.nativeTray != nil {
+			_ = host.app.nativeTray.destroy()
+		}
+		host.clearCocoaMenu()
 	}
-	host.clearCocoaMenu()
 	if host.displayLink != 0 {
 		host.displayLink.Send(selector("invalidate"))
 		host.displayLink.Send(selector("release"))
@@ -317,6 +405,9 @@ func (host *nativeWindow) close() {
 	if host.gpu != nil {
 		host.gpu.close()
 		host.gpu = nil
+	}
+	if host.app.process != nil && !host.primary {
+		host.app.process.removeSession(host.app.windowID)
 	}
 }
 
@@ -893,8 +984,20 @@ func cocoaWindowDidChangeOcclusion(self objc.ID, _ objc.SEL, _ objc.ID) {
 }
 
 func cocoaWindowWillClose(self objc.ID, _ objc.SEL, _ objc.ID) {
-	if host := cocoaHost(self); host != nil {
-		host.close()
+	host := cocoaHost(self)
+	if host == nil {
+		return
+	}
+	if host.primary && host.app.process != nil && host.app.process.sessionCount() > 1 {
+		_ = host.app.process.quit()
+		return
+	}
+	if host.app.process != nil {
+		host.app.process.dispatchWindowClose(host.app.windowID)
+	}
+	host.close()
+	if !host.primary {
+		host.teardownSurface()
 	}
 }
 

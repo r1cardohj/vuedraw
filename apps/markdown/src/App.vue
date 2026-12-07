@@ -3,6 +3,8 @@
     <View class="toolbar">
       <Button class="tool" @click="openMarkdown">Open</Button>
       <Button class="tool" @click="saveMarkdown">Save</Button>
+      <Button class="tool secondary" @click="openSecondWindow">New Window</Button>
+      <Button v-if="childWindowId" class="tool secondary" @click="closeSecondWindow">Close Window</Button>
       <Text class="path">{{ pathLabel }}</Text>
     </View>
     <View class="panes">
@@ -19,11 +21,14 @@
 <script setup lang="ts">
 import { computed, ref } from '@vuedraw/core'
 import {
+  closeWindow,
   createTray,
   onMenuClick,
   onTrayClick,
   onTrayMenuClick,
+  onWindowClose,
   openFile,
+  openWindow,
   quitApp,
   readFile,
   saveFile,
@@ -36,6 +41,7 @@ import {
 const draft = ref('# Hello Markdown\n\nType on the left, see the preview on the right.\n\nSome **bold**, *italic*, and `inline code` in one paragraph.\n\n- [x] Go parser\n- [ ] TextArea\n\n```go\nfmt.Println("hi")\n```\n\n| Strategy | Per token |\n|:--|--:|\n| Re-parse all | O(n) |\n| **MyGo** | O(open block) |\n\n[Read the guide](https://example.com/guide), or [mail us](mailto:hi@example.com).\n\n![Go gopher](https://go.dev/doc/gopher/frontpage.png)\n')
 const filePath = ref('')
 const status = ref('')
+const childWindowId = ref('')
 
 const pathLabel = computed(() => {
   if (status.value) return status.value
@@ -139,13 +145,50 @@ function handleMenuClick(id: string): void {
     case 'edit.copyPath':
       status.value = filePath.value ? `Path: ${filePath.value}` : 'No file path to copy'
       break
+    case 'window.new':
+      void openSecondWindow()
+      break
+    case 'window.closeChild':
+      void closeSecondWindow()
+      break
     case 'help.about':
-      status.value = 'VueDraw Markdown — native menu demo'
+      status.value = 'VueDraw Markdown — native menu / tray / multi-window demo'
       break
   }
 }
 
+async function openSecondWindow(): Promise<void> {
+  try {
+    const opened = await openWindow({ title: 'Markdown Preview', width: 720, height: 560 })
+    childWindowId.value = opened.id
+    status.value = `Opened window ${opened.id}`
+  } catch (error) {
+    status.value = `New window failed: ${error instanceof Error ? error.message : String(error)}`
+  }
+}
+
+async function closeSecondWindow(): Promise<void> {
+  const id = childWindowId.value
+  if (!id) {
+    status.value = 'No secondary window'
+    return
+  }
+  try {
+    await closeWindow(id)
+    childWindowId.value = ''
+    status.value = `Closed window ${id}`
+  } catch (error) {
+    status.value = `Close window failed: ${error instanceof Error ? error.message : String(error)}`
+  }
+}
+
 onMenuClick(handleMenuClick)
+onWindowClose((id) => {
+  if (id && id === childWindowId.value) {
+    childWindowId.value = ''
+    status.value = `Window ${id} closed`
+  }
+})
 void setApplicationMenu([
   {
     label: 'File',
@@ -167,6 +210,13 @@ void setApplicationMenu([
   {
     label: 'Edit',
     submenu: [{ id: 'edit.copyPath', label: 'Show Path' }],
+  },
+  {
+    label: 'Window',
+    submenu: [
+      { id: 'window.new', label: 'New Window' },
+      { id: 'window.closeChild', label: 'Close Secondary Window' },
+    ],
   },
   {
     label: 'Help',
@@ -235,6 +285,9 @@ void createTray({ tooltip: 'VueDraw Markdown' })
   border-radius: 8;
   color: #ffffff;
   font-size: 14;
+}
+.tool.secondary {
+  background-color: #4b5563;
 }
 .path {
   color: #4b5563;

@@ -61,11 +61,13 @@ func (app *application) handleTrayCreate(payload string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	app.pendingTray = &opts
-	if app.nativeTray == nil {
+	// Tray is process-wide and owned by the primary window.
+	owner := app.shellApp()
+	owner.pendingTray = &opts
+	if owner.nativeTray == nil {
 		return "{}", nil
 	}
-	if err := app.nativeTray.create(opts); err != nil {
+	if err := owner.nativeTray.create(opts); err != nil {
 		return "", err
 	}
 	return "{}", nil
@@ -78,13 +80,14 @@ func (app *application) handleTraySetTooltip(payload string) (string, error) {
 			return "", err
 		}
 	}
-	if app.nativeTray == nil {
-		if app.pendingTray != nil {
-			app.pendingTray.Tooltip = body.Tooltip
+	owner := app.shellApp()
+	if owner.nativeTray == nil {
+		if owner.pendingTray != nil {
+			owner.pendingTray.Tooltip = body.Tooltip
 		}
 		return "{}", nil
 	}
-	if err := app.nativeTray.setTooltip(body.Tooltip); err != nil {
+	if err := owner.nativeTray.setTooltip(body.Tooltip); err != nil {
 		return "", err
 	}
 	return "{}", nil
@@ -97,13 +100,14 @@ func (app *application) handleTraySetImage(payload string) (string, error) {
 			return "", err
 		}
 	}
-	if app.nativeTray == nil {
-		if app.pendingTray != nil {
-			app.pendingTray.Image = body.Image
+	owner := app.shellApp()
+	if owner.nativeTray == nil {
+		if owner.pendingTray != nil {
+			owner.pendingTray.Image = body.Image
 		}
 		return "{}", nil
 	}
-	if err := app.nativeTray.setImage(body.Image); err != nil {
+	if err := owner.nativeTray.setImage(body.Image); err != nil {
 		return "", err
 	}
 	return "{}", nil
@@ -117,23 +121,25 @@ func (app *application) handleTraySetContextMenu(payload string) (string, error)
 	if err := validateContextMenuItems(items); err != nil {
 		return "", err
 	}
-	app.pendingTrayMenu = items
-	if app.nativeTray == nil {
+	owner := app.shellApp()
+	owner.pendingTrayMenu = items
+	if owner.nativeTray == nil {
 		return "{}", nil
 	}
-	if err := app.nativeTray.setContextMenu(items); err != nil {
+	if err := owner.nativeTray.setContextMenu(items); err != nil {
 		return "", err
 	}
 	return "{}", nil
 }
 
 func (app *application) handleTrayDestroy(string) (string, error) {
-	app.pendingTray = nil
-	app.pendingTrayMenu = nil
-	if app.nativeTray == nil {
+	owner := app.shellApp()
+	owner.pendingTray = nil
+	owner.pendingTrayMenu = nil
+	if owner.nativeTray == nil {
 		return "{}", nil
 	}
-	if err := app.nativeTray.destroy(); err != nil {
+	if err := owner.nativeTray.destroy(); err != nil {
 		return "", err
 	}
 	return "{}", nil
@@ -190,16 +196,17 @@ func (app *application) dispatchTrayMenuClick(id string) {
 }
 
 func (app *application) flushPendingTray() {
-	if app.nativeTray == nil {
+	owner := app.shellApp()
+	if owner.nativeTray == nil {
 		return
 	}
-	if app.pendingTray != nil {
-		if err := app.nativeTray.create(*app.pendingTray); err != nil {
+	if owner.pendingTray != nil {
+		if err := owner.nativeTray.create(*owner.pendingTray); err != nil {
 			log.Printf("apply pending tray: %v", err)
 		}
 	}
-	if app.pendingTrayMenu != nil {
-		if err := app.nativeTray.setContextMenu(app.pendingTrayMenu); err != nil {
+	if owner.pendingTrayMenu != nil {
+		if err := owner.nativeTray.setContextMenu(owner.pendingTrayMenu); err != nil {
 			log.Printf("apply pending tray menu: %v", err)
 		}
 	}

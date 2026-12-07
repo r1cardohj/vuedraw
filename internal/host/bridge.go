@@ -40,6 +40,11 @@ type application struct {
 	native                *nativeBridgeState
 	commands              *vuedrawnative.Registry
 	config                Config
+	process               *windowProcess
+	windowID              string
+	bundleName            string
+	bundleSource          string
+	nativeSurface         any // *nativeWindow on desktop platforms
 	animationFrames       map[int]goja.Callable
 	animationNextID       int
 	scheduleFrame         func(int)
@@ -128,6 +133,8 @@ func newApplicationConfigured(bundleName, bundle string, config Config) (*applic
 		app.invalidate()
 	})
 	app.nativeUI.SetReduceMotion(platformReduceMotion())
+	app.bundleName = bundleName
+	app.bundleSource = bundle
 	app.registerNativeCommands()
 	if err := app.initializeJavaScript(bundleName, bundle); err != nil {
 		return nil, err
