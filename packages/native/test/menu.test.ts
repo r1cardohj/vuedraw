@@ -14,7 +14,7 @@ describe('menu helpers', () => {
     let method = ''
     let payload = ''
     globalThis.__vuedrawNative = {
-      async invoke(nextMethod, nextPayload) {
+      async invoke(nextMethod: string, nextPayload: string) {
         method = nextMethod
         payload = nextPayload
         return '{}'
