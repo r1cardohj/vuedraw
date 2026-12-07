@@ -8,21 +8,35 @@ import (
 	"sync"
 	"syscall"
 	"unicode"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 )
 
 const (
-	mfString        = 0x00000000
-	mfPopup         = 0x00000010
-	mfSeparator     = 0x00000800
-	mfGrayed        = 0x00000001
-	wmCommand = 0x0111
-	fvirtkey  = 0x01
-	fshift          = 0x04
-	fcontrol        = 0x08
-	falt            = 0x10
+	mfString    = 0x00000000
+	mfPopup     = 0x00000010
+	mfSeparator = 0x00000800
+	mfGrayed    = 0x00000001
+	wmCommand   = 0x0111
+	fvirtkey    = 0x01
+	fshift      = 0x04
+	fcontrol    = 0x08
+	falt        = 0x10
+	mimStyle    = 0x00000010
+	mnsNoCheck  = 0x80000000
 )
+
+// menuInfoW matches Win32 MENUINFO for SetMenuInfo.
+type menuInfoW struct {
+	Size          uint32
+	Mask          uint32
+	Style         uint32
+	MaxHeight     uint32
+	Background    uintptr
+	ContextHelpID uint32
+	MenuData      uintptr
+}
 
 type accelEntry struct {
 	FVirt uint8
@@ -43,6 +57,7 @@ var (
 	createAcceleratorTableW func(*accelEntry, int32) uintptr
 	destroyAcceleratorTable func(uintptr) int32
 	translateAcceleratorW   func(uintptr, uintptr, *nativeMessage) int32
+	setMenuInfoW            func(uintptr, *menuInfoW) int32
 )
 
 func ensureMenuAPIs() error {
@@ -61,8 +76,23 @@ func ensureMenuAPIs() error {
 		purego.RegisterLibFunc(&createAcceleratorTableW, uintptr(user32), "CreateAcceleratorTableW")
 		purego.RegisterLibFunc(&destroyAcceleratorTable, uintptr(user32), "DestroyAcceleratorTable")
 		purego.RegisterLibFunc(&translateAcceleratorW, uintptr(user32), "TranslateAcceleratorW")
+		purego.RegisterLibFunc(&setMenuInfoW, uintptr(user32), "SetMenuInfo")
 	})
 	return menuAPIsErr
+}
+
+// disableWindowsMenuCheckColumn drops the unused check/icon gutter on popup
+// menus (File/Edit dropdowns). Menu-bar CreateMenu handles are left alone.
+func disableWindowsMenuCheckColumn(menu uintptr) {
+	if menu == 0 || setMenuInfoW == nil {
+		return
+	}
+	info := menuInfoW{
+		Size:  uint32(unsafe.Sizeof(menuInfoW{})),
+		Mask:  mimStyle,
+		Style: mnsNoCheck,
+	}
+	setMenuInfoW(menu, &info)
 }
 
 type windowsMenuState struct {
@@ -160,6 +190,11 @@ func buildWindowsMenu(items []menuItem, topLevel bool, nextID *uint16, ids map[u
 	}
 	if menu == 0 {
 		return 0, fmt.Errorf("CreateMenu failed: %w", syscall.GetLastError())
+	}
+	if !topLevel {
+		// Popup dropdowns reserve a check/bitmap column by default; we never
+		// use checks/icons, so drop that gutter (MNS_NOCHECK).
+		disableWindowsMenuCheckColumn(menu)
 	}
 	for _, item := range items {
 		switch menuItemType(item) {
