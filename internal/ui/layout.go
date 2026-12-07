@@ -942,6 +942,13 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 	bg := parentBg
 	if opaqueBackground(style.BackgroundColor) {
 		bg = style.BackgroundColor
+		if len(bg) == 9 {
+			bg = bg[:7]
+		}
+	} else {
+		// Subpixel glyphs blend against the surface color: compose translucent
+		// layers over the nearest opaque ancestor instead of skipping them.
+		bg = overlayBackground(bg, style.BackgroundColor)
 	}
 	widths := borderWidths(style)
 	bordered := style.BorderColor != "" && (widths[0] > 0 || widths[1] > 0 || widths[2] > 0 || widths[3] > 0)
