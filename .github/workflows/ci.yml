@@ -170,10 +170,11 @@ jobs:
         run: choco install nsis --yes --no-progress
 
       - name: Build Counter installer
+        working-directory: apps/counter
         shell: pwsh
         run: |
-          npm exec --workspace @vuedraw/counter -- vuedraw release
+          node ../../packages/cli/dist/cli.js release
           if ($LASTEXITCODE -ne 0) { throw "vuedraw release exited with code $LASTEXITCODE" }
-          $installer = Get-ChildItem 'apps/counter/dist/release/*-setup.exe'
+          $installer = Get-ChildItem 'dist/release/*-setup.exe'
           if (-not $installer) { throw 'No Windows installer was produced' }
           Write-Output "Installer: $($installer.FullName) ($($installer.Length) bytes)"
