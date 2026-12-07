@@ -461,6 +461,13 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	if err := runtime.Set("__vuedrawNative", native); err != nil {
 		return err
 	}
+	windowID := "primary"
+	if app.config.Secondary {
+		windowID = "secondary"
+	}
+	if err := runtime.Set("__vuedrawWindowId", windowID); err != nil {
+		return err
+	}
 	if _, err := runtime.RunScript(bundleName, bundle); err != nil {
 		return fmt.Errorf("evaluate application bundle: %w", err)
 	}

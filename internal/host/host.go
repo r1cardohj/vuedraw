@@ -12,6 +12,9 @@ type Config struct {
 	Commands       *vuedrawnative.Registry
 	NativeFeatures []string
 	WatchPath      string
+	// Secondary marks a non-primary window session. Tray/app menu installs are
+	// ignored for secondary runtimes so they cannot thrash process-wide chrome.
+	Secondary bool
 }
 
 type App struct {

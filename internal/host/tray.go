@@ -62,6 +62,9 @@ func (app *application) handleTrayCreate(payload string) (string, error) {
 		return "", err
 	}
 	// Tray is process-wide and owned by the primary window.
+	if app.config.Secondary || (app.process != nil && app != app.process.primaryApp) {
+		return "{}", nil
+	}
 	owner := app.shellApp()
 	owner.pendingTray = &opts
 	if owner.nativeTray == nil {
@@ -79,6 +82,9 @@ func (app *application) handleTraySetTooltip(payload string) (string, error) {
 		if err := json.Unmarshal([]byte(payload), &body); err != nil {
 			return "", err
 		}
+	}
+	if app.config.Secondary || (app.process != nil && app != app.process.primaryApp) {
+		return "{}", nil
 	}
 	owner := app.shellApp()
 	if owner.nativeTray == nil {
@@ -99,6 +105,9 @@ func (app *application) handleTraySetImage(payload string) (string, error) {
 		if err := json.Unmarshal([]byte(payload), &body); err != nil {
 			return "", err
 		}
+	}
+	if app.config.Secondary || (app.process != nil && app != app.process.primaryApp) {
+		return "{}", nil
 	}
 	owner := app.shellApp()
 	if owner.nativeTray == nil {
@@ -121,6 +130,9 @@ func (app *application) handleTraySetContextMenu(payload string) (string, error)
 	if err := validateContextMenuItems(items); err != nil {
 		return "", err
 	}
+	if app.config.Secondary || (app.process != nil && app != app.process.primaryApp) {
+		return "{}", nil
+	}
 	owner := app.shellApp()
 	owner.pendingTrayMenu = items
 	if owner.nativeTray == nil {
@@ -133,6 +145,9 @@ func (app *application) handleTraySetContextMenu(payload string) (string, error)
 }
 
 func (app *application) handleTrayDestroy(string) (string, error) {
+	if app.config.Secondary || (app.process != nil && app != app.process.primaryApp) {
+		return "{}", nil
+	}
 	owner := app.shellApp()
 	owner.pendingTray = nil
 	owner.pendingTrayMenu = nil

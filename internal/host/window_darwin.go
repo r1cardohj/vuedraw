@@ -78,6 +78,7 @@ func registerCocoaClasses() error {
 			[]objc.MethodDef{
 				{Cmd: selector("drawRect:"), Fn: cocoaDrawRect},
 				{Cmd: selector("acceptsFirstResponder"), Fn: cocoaAcceptsFirstResponder},
+				{Cmd: selector("acceptsFirstMouse:"), Fn: cocoaAcceptsFirstMouse},
 				{Cmd: selector("mouseDown:"), Fn: cocoaMouseDown},
 				{Cmd: selector("mouseUp:"), Fn: cocoaMouseUp},
 				{Cmd: selector("rightMouseDown:"), Fn: cocoaRightMouseDown},
@@ -795,6 +796,11 @@ func cocoaDrawRect(self objc.ID, _ objc.SEL, _ nsRect) {
 }
 
 func cocoaAcceptsFirstResponder(_ objc.ID, _ objc.SEL) bool { return true }
+
+// acceptsFirstMouse lets a background VueDraw window receive the activating
+// click instead of swallowing it, so the primary stays interactive after a
+// secondary window takes key status.
+func cocoaAcceptsFirstMouse(_ objc.ID, _ objc.SEL, _ objc.ID) bool { return true }
 
 func cocoaMouseDown(self objc.ID, _ objc.SEL, event objc.ID) {
 	if host := cocoaHost(self); host != nil {

@@ -238,7 +238,7 @@ await setTrayContextMenu([
 
 ### Multi-window (model A)
 
-Each window has its own goja runtime and Vue root. Application menu and system tray stay process-wide on the **primary** window; `showWindow()` focuses primary (or a specific id), and `quitApp()` tears down every window plus the tray.
+Each window has its own goja runtime and Vue root. Application menu and system tray stay process-wide on the **primary** window (secondary runtimes ignore `setApplicationMenu` / `createTray`); `showWindow()` focuses primary (or a specific id), and `quitApp()` tears down every window plus the tray. Host injects `__vuedrawWindowId` (`"primary"` | `"secondary"`) before the bundle runs.
 
 ```ts
 import { closeWindow, onWindowClose, openWindow, showWindow } from '@vuedraw/native'

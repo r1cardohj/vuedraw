@@ -52,6 +52,11 @@ func (app *application) handleMenuSet(payload string) (string, error) {
 		return "", err
 	}
 	// Application menu is process-wide and owned by the primary window.
+	// Ignore installs from secondary runtimes so they cannot rebuild/tear down
+	// the primary menu while the user is interacting with it.
+	if app.config.Secondary || (app.process != nil && app != app.process.primaryApp) {
+		return "{}", nil
+	}
 	owner := app.shellApp()
 	owner.pendingMenu = items
 	if owner.applyNativeMenu == nil {

@@ -79,7 +79,9 @@ func (proc *windowProcess) openWindow(opts openWindowOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	child, err := newApplicationConfigured(sourceName, source, proc.baseConfig)
+	childConfig := proc.baseConfig
+	childConfig.Secondary = true
+	child, err := newApplicationConfigured(sourceName, source, childConfig)
 	if err != nil {
 		return "", err
 	}
@@ -93,6 +95,7 @@ func (proc *windowProcess) openWindow(opts openWindowOptions) (string, error) {
 	if opts.Height > 0 {
 		child.config.Height = opts.Height
 	}
+	child.config.Secondary = true
 	proc.mu.Lock()
 	proc.nextSeq++
 	id := "window-" + strconv.Itoa(proc.nextSeq)

@@ -3,8 +3,9 @@
     <View class="toolbar">
       <Button class="tool" @click="openMarkdown">Open</Button>
       <Button class="tool" @click="saveMarkdown">Save</Button>
-      <Button class="tool secondary" @click="openSecondWindow">New Window</Button>
-      <Button v-if="childWindowId" class="tool secondary" @click="closeSecondWindow">Close Window</Button>
+      <Button v-if="isPrimaryWindow" class="tool secondary" @click="openSecondWindow">New Window</Button>
+      <Button v-if="isPrimaryWindow && childWindowId" class="tool secondary" @click="closeSecondWindow">Close Window</Button>
+      <Button v-if="!isPrimaryWindow" class="tool secondary" @click="closeSelf">Close</Button>
       <Text class="path">{{ pathLabel }}</Text>
     </View>
     <View class="panes">
@@ -38,9 +39,12 @@ import {
   writeFile,
 } from '@vuedraw/native'
 
+const isPrimaryWindow =
+  (globalThis as { __vuedrawWindowId?: string }).__vuedrawWindowId !== 'secondary'
+
 const draft = ref('# Hello Markdown\n\nType on the left, see the preview on the right.\n\nSome **bold**, *italic*, and `inline code` in one paragraph.\n\n- [x] Go parser\n- [ ] TextArea\n\n```go\nfmt.Println("hi")\n```\n\n| Strategy | Per token |\n|:--|--:|\n| Re-parse all | O(n) |\n| **MyGo** | O(open block) |\n\n[Read the guide](https://example.com/guide), or [mail us](mailto:hi@example.com).\n\n![Go gopher](https://go.dev/doc/gopher/frontpage.png)\n')
 const filePath = ref('')
-const status = ref('')
+const status = ref(isPrimaryWindow ? '' : 'Secondary window')
 const childWindowId = ref('')
 
 const pathLabel = computed(() => {
@@ -182,85 +186,95 @@ async function closeSecondWindow(): Promise<void> {
   }
 }
 
-onMenuClick(handleMenuClick)
-onWindowClose((id) => {
-  if (id && id === childWindowId.value) {
-    childWindowId.value = ''
-    status.value = `Window ${id} closed`
-  }
-})
-void setApplicationMenu([
-  {
-    label: 'File',
-    submenu: [
-      { id: 'file.open', label: 'Open…', accelerator: 'CmdOrCtrl+O' },
-      {
-        label: 'Open Recent',
-        submenu: [
-          { id: 'file.recent.readme', label: 'README.md' },
-          { id: 'file.recent.notes', label: 'notes.md' },
-          { id: 'file.recent.draft', label: 'draft.md' },
-        ],
-      },
-      { type: 'separator' },
-      { id: 'file.save', label: 'Save', accelerator: 'CmdOrCtrl+S' },
-      { id: 'file.saveAs', label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S' },
-    ],
-  },
-  {
-    label: 'Edit',
-    submenu: [{ id: 'edit.copyPath', label: 'Show Path' }],
-  },
-  {
-    label: 'Window',
-    submenu: [
-      { id: 'window.new', label: 'New Window' },
-      { id: 'window.closeChild', label: 'Close Secondary Window' },
-    ],
-  },
-  {
-    label: 'Help',
-    submenu: [{ id: 'help.about', label: 'About' }],
-  },
-]).catch((error) => {
-  status.value = `Menu failed: ${error instanceof Error ? error.message : String(error)}`
-})
-
-function handleTrayMenuClick(id: string): void {
-  switch (id) {
-    case 'tray.show':
-      status.value = 'Tray → Show'
-      void showWindow().catch((error) => {
-        status.value = `Show failed: ${error instanceof Error ? error.message : String(error)}`
-      })
-      break
-    case 'tray.quit':
-      status.value = 'Tray → Quit'
-      void quitApp().catch((error) => {
-        status.value = `Quit failed: ${error instanceof Error ? error.message : String(error)}`
-      })
-      break
+async function closeSelf(): Promise<void> {
+  try {
+    await closeWindow()
+  } catch (error) {
+    status.value = `Close failed: ${error instanceof Error ? error.message : String(error)}`
   }
 }
 
-onTrayClick(() => {
-  status.value = 'Tray icon clicked'
-  void showWindow().catch(() => {})
-})
-onTrayMenuClick(handleTrayMenuClick)
-
-void createTray({ tooltip: 'VueDraw Markdown' })
-  .then(() =>
-    setTrayContextMenu([
-      { id: 'tray.show', label: 'Show' },
-      { type: 'separator' },
-      { id: 'tray.quit', label: 'Quit' },
-    ]),
-  )
-  .catch((error) => {
-    // Linux / headless hosts may stub tray — keep the markdown demo usable.
-    status.value = `Tray unavailable: ${error instanceof Error ? error.message : String(error)}`
+if (isPrimaryWindow) {
+  onMenuClick(handleMenuClick)
+  onWindowClose((id) => {
+    if (id && id === childWindowId.value) {
+      childWindowId.value = ''
+      status.value = `Window ${id} closed`
+    }
   })
+  void setApplicationMenu([
+    {
+      label: 'File',
+      submenu: [
+        { id: 'file.open', label: 'Open…', accelerator: 'CmdOrCtrl+O' },
+        {
+          label: 'Open Recent',
+          submenu: [
+            { id: 'file.recent.readme', label: 'README.md' },
+            { id: 'file.recent.notes', label: 'notes.md' },
+            { id: 'file.recent.draft', label: 'draft.md' },
+          ],
+        },
+        { type: 'separator' },
+        { id: 'file.save', label: 'Save', accelerator: 'CmdOrCtrl+S' },
+        { id: 'file.saveAs', label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S' },
+      ],
+    },
+    {
+      label: 'Edit',
+      submenu: [{ id: 'edit.copyPath', label: 'Show Path' }],
+    },
+    {
+      label: 'Window',
+      submenu: [
+        { id: 'window.new', label: 'New Window' },
+        { id: 'window.closeChild', label: 'Close Secondary Window' },
+      ],
+    },
+    {
+      label: 'Help',
+      submenu: [{ id: 'help.about', label: 'About' }],
+    },
+  ]).catch((error) => {
+    status.value = `Menu failed: ${error instanceof Error ? error.message : String(error)}`
+  })
+
+  function handleTrayMenuClick(id: string): void {
+    switch (id) {
+      case 'tray.show':
+        status.value = 'Tray → Show'
+        void showWindow().catch((error) => {
+          status.value = `Show failed: ${error instanceof Error ? error.message : String(error)}`
+        })
+        break
+      case 'tray.quit':
+        status.value = 'Tray → Quit'
+        void quitApp().catch((error) => {
+          status.value = `Quit failed: ${error instanceof Error ? error.message : String(error)}`
+        })
+        break
+    }
+  }
+
+  onTrayClick(() => {
+    status.value = 'Tray icon clicked'
+    void showWindow().catch(() => {})
+  })
+  onTrayMenuClick(handleTrayMenuClick)
+
+  void createTray({ tooltip: 'VueDraw Markdown' })
+    .then(() =>
+      setTrayContextMenu([
+        { id: 'tray.show', label: 'Show' },
+        { type: 'separator' },
+        { id: 'tray.quit', label: 'Quit' },
+      ]),
+    )
+    .catch((error) => {
+      // Linux / headless hosts may stub tray — keep the markdown demo usable.
+      status.value = `Tray unavailable: ${error instanceof Error ? error.message : String(error)}`
+    })
+}
 </script>
 
 <style>

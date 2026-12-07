@@ -596,7 +596,9 @@ func (host *nativeWindow) runLoop() error {
 		if result == 0 {
 			return nil
 		}
-		if host.translateMenuAccelerator(&message) {
+		// Accelerators belong to the primary menu; only translate when the
+		// message targets the primary window so secondary input is not stolen.
+		if message.Window == host.hwnd && host.translateMenuAccelerator(&message) {
 			continue
 		}
 		translateMessage(&message)
@@ -1219,8 +1221,13 @@ func (host *nativeWindow) imeResult(hwnd uintptr) {
 }
 
 func (host *nativeWindow) present(_ uintptr) {
-	dc := getDC(host.hwnd)
 	if host.gpu == nil {
+		dc := getDC(host.hwnd)
+		if dc == 0 {
+			log.Printf("GetDC failed: %v", syscall.GetLastError())
+			postQuitMessage(1)
+			return
+		}
 		gpu, err := newGPUContext(dc, host.app.renderer)
 		if err != nil {
 			log.Printf("initialize GPU backend: %v", err)
@@ -1230,6 +1237,12 @@ func (host *nativeWindow) present(_ uintptr) {
 		host.gpu = gpu
 		host.app.renderer.evictImage = gpu.evictImage
 		host.app.renderer.refreshImage = gpu.refreshImage
+	}
+	// Multi-window: each HWND has its own GL context; always make it current
+	// before drawing so the primary is not left rendering into the secondary.
+	if err := host.gpu.makeCurrent(); err != nil {
+		log.Printf("activate GPU context: %v", err)
+		return
 	}
 	if host.composition != "" && host.app.renderer.frame.Caret != nil {
 		if err := host.gpu.render(withComposition(host.app.renderer, host.composition, host.app.renderer.frame)); err != nil {
