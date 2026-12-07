@@ -41,7 +41,7 @@ npm run dev:todo
 npm run dev:windows    # multi-window Model A
 ```
 
-Window size/title and optional `native.features` (`fs`, `http`, `markdown`) go in `vuedraw.config.json`. Build with `npm run build` (embedded `app.js` by default; `vuedraw build --split` for an adjacent bundle).
+Window size/title and optional `native.features` (`fs`, `http`, `markdown`) go in `vuedraw.config.json`. Build with `npm run build` (embedded `app.js` by default; `vuedraw build --split` for an adjacent bundle). Run `vuedraw release` to create a macOS DMG or Windows NSIS installer in `dist/release`.
 
 ## Where to read next
 

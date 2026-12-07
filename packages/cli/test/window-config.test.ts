@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { build } from 'vite'
 import { afterEach, expect, it } from 'vitest'
-import { vuedrawWindowConfig } from '../src/window-config'
+import { loadVuedrawConfig, vuedrawWindowConfig } from '../src/window-config'
 
 const directories: string[] = []
 
@@ -48,6 +48,19 @@ it('injects enabled native features', async () => {
   expect(bundle).toContain('markdown')
 })
 
+it('loads release metadata without injecting it into the application bundle', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'vuedraw-release-config-'))
+  directories.push(directory)
+  const configPath = path.join(directory, 'vuedraw.config.json')
+  await writeFile(configPath, JSON.stringify({
+    release: { name: 'Sample App', identifier: 'dev.example.sample', publisher: 'Example' },
+  }))
+  expect(await loadVuedrawConfig(configPath)).toEqual({
+    release: { name: 'Sample App', identifier: 'dev.example.sample', publisher: 'Example' },
+  })
+  expect(await buildBundle(JSON.stringify({ release: { name: 'Sample App' } }))).not.toContain('Sample App')
+})
+
 it('leaves bundles unchanged when no configuration file exists', async () => {
   expect(await buildBundle()).not.toContain('configureWindow(')
 })
@@ -61,6 +74,13 @@ it('rejects invalid window dimensions', async () => {
     .rejects.toThrow('window.minWidth must be a positive integer')
   await expect(buildBundle('{"window":{"resizable":"no"}}'))
     .rejects.toThrow('window.resizable must be a boolean')
+})
+
+it('rejects invalid release metadata', async () => {
+  await expect(buildBundle('{"release":{"name":""}}'))
+    .rejects.toThrow('release.name must be a non-empty string')
+  await expect(buildBundle('{"release":{"identifier":42}}'))
+    .rejects.toThrow('release.identifier must be a non-empty string')
 })
 
 it('rejects invalid native feature configuration', async () => {

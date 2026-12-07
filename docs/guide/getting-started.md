@@ -73,6 +73,33 @@ Or initialize into an existing directory without clobbering files:
 npx @vuedraw/cli init [dir]
 ```
 
+## Release installers
+
+Build a standalone application and package it for the current desktop platform:
+
+```bash
+npm run release
+```
+
+This runs the production build, embeds the application bundle, and writes release artifacts to `dist/release`:
+
+- macOS: a `.app` bundle and a compressed `.dmg` with an Applications shortcut.
+- Windows: an NSIS `-setup.exe` installer with Start Menu and desktop shortcuts, an uninstaller, and per-user installation under `LOCALAPPDATA`. Install [NSIS](https://nsis.sourceforge.io/) and make sure `makensis` is on `PATH`.
+
+The product name defaults to `window.title`. Override installer metadata in `vuedraw.config.json`:
+
+```json
+{
+  "release": {
+    "name": "My App",
+    "identifier": "com.example.my-app",
+    "publisher": "Example"
+  }
+}
+```
+
+`identifier` is used as the macOS bundle identifier and Windows uninstall registry key. `publisher` is shown in Windows installed-program metadata.
+
 ## Window config
 
 Declare the initial native window in `vuedraw.config.json`:

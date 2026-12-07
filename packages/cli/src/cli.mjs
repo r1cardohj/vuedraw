@@ -11,6 +11,7 @@ import { acquireDevelopmentLock } from './development-lock.ts'
 import { createNewApplication, initApplication } from './scaffold.ts'
 import { appendApplicationBundle } from './single.ts'
 import { buildGoHost } from './go-host.ts'
+import { packageApplication } from './release.ts'
 
 function stopProcess(child) {
   return new Promise((resolve) => {
@@ -103,12 +104,13 @@ async function main() {
     else console.log('\nNext steps:\n  npm install\n  npm run dev')
     return
   }
-  if (command !== 'dev' && command !== 'build') {
-    throw new Error('Usage: vuedraw <new|init|dev|build> [options]')
+  if (command !== 'dev' && command !== 'build' && command !== 'release') {
+    throw new Error('Usage: vuedraw <new|init|dev|build|release> [options]')
   }
   const hostFlag = args.indexOf('--host')
   const split = args.includes('--split')
   if (split && args.includes('--single')) throw new Error('--split and --single cannot be used together')
+  if (command === 'release' && split) throw new Error('vuedraw release always embeds the application bundle; use vuedraw build --split for a split build')
   const options = {
     hostPath: hostFlag >= 0 ? args[hostFlag + 1] : null,
     split,
@@ -148,6 +150,15 @@ async function main() {
     await rm(bundlePath)
   }
   console.log(`Desktop application: ${executablePath}`)
+  if (command === 'release') {
+    const installerPath = await packageApplication({
+      appDirectory,
+      appName,
+      version: packageJson.version,
+      executablePath,
+    })
+    console.log(`Installer: ${installerPath}`)
+  }
 }
 
 main().catch((error) => {
