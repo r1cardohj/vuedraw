@@ -63,6 +63,7 @@ it('packages a macOS app and creates a DMG with an Applications shortcut', { ski
     executablePath: executable,
     platform: 'darwin',
     architecture: 'arm64',
+    hostPlatform: 'darwin',
     async runCommand(command, args) {
       commands.push([command, ...args])
       await writeFile(args.at(-1)!, 'dmg')
