@@ -198,3 +198,34 @@ globalThis.nativePromise = globalThis.__vuedrawNative.invoke("dialog.openFile", 
 		t.Fatal("expected UI-thread invoke to resolve or reject after processNativeResults")
 	}
 }
+
+func TestUIThreadInlineDrainResolvesWithoutPostedNotify(t *testing.T) {
+	app, err := newApplicationConfigured("app.js", `
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
+};
+`, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.uiInlineDrain = true
+	app.js.Set("nativeError", "")
+	app.js.Set("nativeResult", "")
+	if _, err := app.js.RunString(`
+globalThis.nativePromise = globalThis.__vuedrawNative.invoke("window.show", "null").then(
+  value => { globalThis.nativeResult = value; },
+  error => { globalThis.nativeError = String(error); }
+);
+`); err != nil {
+		t.Fatal(err)
+	}
+	app.native.uiMu.Lock()
+	pending := len(app.native.uiPending)
+	app.native.uiMu.Unlock()
+	if pending != 0 {
+		t.Fatalf("uiPending = %d, want 0 after inline drain", pending)
+	}
+	if got := app.js.Get("nativeError").String(); !strings.Contains(got, "unavailable") && !strings.Contains(got, "unknown") {
+		t.Fatalf("inline drain error = %q", got)
+	}
+}

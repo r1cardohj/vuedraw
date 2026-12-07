@@ -352,6 +352,7 @@ func (host *nativeWindow) teardownSurface() {
 func (host *nativeWindow) installWindowOps() {
 	host.app.showNativeWindow = host.showAndFocus
 	host.app.quitNativeApp = host.requestQuit
+	host.app.uiInlineDrain = true
 }
 
 func (host *nativeWindow) showAndFocus() error {

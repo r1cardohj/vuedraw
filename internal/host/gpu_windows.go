@@ -201,6 +201,11 @@ func newGPUContext(dc uintptr, renderer *renderer) (*gpuContext, error) {
 	if err := ensureOpenGLBase(); err != nil {
 		return nil, err
 	}
+	// Clear any previous window's current context before binding pixel format /
+	// creating a new context (avoids flaky multi-window WGL init).
+	if wglMakeCurrent != nil {
+		wglMakeCurrent(0, 0)
+	}
 
 	format := pixelFormatDescriptor{
 		Version:     1,

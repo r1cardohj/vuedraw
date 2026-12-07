@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/url"
 	"os/exec"
 	"runtime"
@@ -82,6 +83,20 @@ func (app *application) invokeNative(method, payload string) goja.Value {
 		state.uiMu.Lock()
 		state.uiPending = append(state.uiPending, pendingUIInvoke{id: id, method: method, payload: payload})
 		state.uiMu.Unlock()
+		if app.uiDrainDepth > 0 {
+			// Already draining; the outer processNativeResults loop will
+			// continue until uiPending is empty.
+			return app.js.ToValue(promise)
+		}
+		if app.uiInlineDrain {
+			// Run on this stack so click → openWindow does not depend on a
+			// posted notify message that can be delayed or ordered behind
+			// presents.
+			if err := app.processNativeResults(); err != nil {
+				log.Printf("ui invoke: %v", err)
+			}
+			return app.js.ToValue(promise)
+		}
 		state.notify()
 		return app.js.ToValue(promise)
 	}
@@ -118,16 +133,36 @@ func (app *application) drainUIThreadInvokes() {
 	}
 }
 
+func (app *application) hasUIThreadWork() bool {
+	app.native.uiMu.Lock()
+	pending := len(app.native.uiPending) > 0
+	app.native.uiMu.Unlock()
+	return pending
+}
+
 func (app *application) processNativeResults() error {
-	app.drainUIThreadInvokes()
+	if app.uiDrainDepth > 0 {
+		// Nested call (e.g. posted notify while already draining). The outer
+		// loop keeps going until queues are idle.
+		return nil
+	}
+	app.uiDrainDepth++
+	defer func() { app.uiDrainDepth-- }()
 	for {
+		app.drainUIThreadInvokes()
 		select {
 		case result := <-app.native.results:
 			app.completeNativeResult(result)
+			continue
 		default:
-			_, err := app.js.RunString("")
-			return err
 		}
+		// Promise callbacks may have queued more UI-thread work without a
+		// reliable posted wakeup — keep draining until idle.
+		if app.hasUIThreadWork() {
+			continue
+		}
+		_, err := app.js.RunString("")
+		return err
 	}
 }
 

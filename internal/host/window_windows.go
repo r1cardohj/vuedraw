@@ -260,6 +260,7 @@ var _ platformWindow = (*nativeWindow)(nil)
 func (host *nativeWindow) installWindowOps() {
 	host.app.showNativeWindow = host.showAndFocus
 	host.app.quitNativeApp = host.requestQuit
+	host.app.uiInlineDrain = true
 }
 
 func sharedWindowsProc(hwnd uintptr, message uintptr, wParam uintptr, lParam uintptr) uintptr {
