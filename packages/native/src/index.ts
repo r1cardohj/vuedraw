@@ -1,5 +1,6 @@
 export * from './fs'
 export * from './fetch'
+export * from './dialog'
 export { invoke } from './invoke'
 import { invoke } from './invoke'
 

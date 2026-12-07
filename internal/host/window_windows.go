@@ -408,6 +408,7 @@ func (host *nativeWindow) run() error {
 		return fmt.Errorf("CreateWindowExW: %w", syscall.GetLastError())
 	}
 	host.hwnd = hwnd
+	host.app.dialogOwner = hwnd
 	host.frameInterval = host.displayFrameInterval()
 	// Drain frames/timers queued during JS init now that PostMessage has a target.
 	host.app.flushPendingTimers()
