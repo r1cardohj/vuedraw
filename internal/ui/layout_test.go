@@ -326,6 +326,44 @@ func TestInputSelectionHighlight(t *testing.T) {
 	}
 }
 
+func TestTranslucentBackgroundComposesTextBase(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	root := &Node{ID: 1, Type: "view", Style: Style{Width: 200.0, Height: 100.0, BackgroundColor: "#ffffff"}}
+	button := &Node{ID: 2, Type: "view", Style: Style{Width: 200.0, Height: 40.0, BackgroundColor: "#78788024"}}
+	label := &Node{ID: 3, Type: "text", Style: Style{Width: 100.0, Height: 20.0}, Text: "apple"}
+	root.Children = []*Node{button}
+	button.Children = []*Node{label}
+	frame := engine.Render([]*Node{root}, 0)
+	var found *Command
+	for i := range frame.Commands {
+		if frame.Commands[i].Kind == "text" {
+			found = &frame.Commands[i]
+		}
+	}
+	if found == nil {
+		t.Fatal("no text command emitted")
+	}
+	if found.Background != "#ececed" {
+		t.Fatalf("text background = %q, want translucent button composed over white (#ececed)", found.Background)
+	}
+	if !found.Opaque {
+		t.Fatal("composed opaque surface should keep subpixel rendering")
+	}
+}
+
+func TestTranslucentBackgroundWithoutOpaqueAncestor(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	button := &Node{ID: 1, Type: "view", Style: Style{Width: 200.0, Height: 40.0, BackgroundColor: "#78788024"}}
+	label := &Node{ID: 2, Type: "text", Style: Style{Width: 100.0, Height: 20.0}, Text: "apple"}
+	button.Children = []*Node{label}
+	frame := engine.Render([]*Node{button}, 0)
+	for _, command := range frame.Commands {
+		if command.Kind == "text" && (command.Background != "" || command.Opaque) {
+			t.Fatalf("text over unknown surface = background %q opaque %v, want grayscale", command.Background, command.Opaque)
+		}
+	}
+}
+
 func TestBackgroundWithoutClip(t *testing.T) {
 	engine := NewEngine(testMeasurer{})
 	root := &Node{ID: 1, Type: "button", Style: Style{Width: 100.0, Height: 40.0, BackgroundColor: "#2563eb"}}
