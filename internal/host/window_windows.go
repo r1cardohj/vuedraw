@@ -273,6 +273,11 @@ func applyMinimumWindowSize(info *nativeMinMaxInfo, config Config) {
 }
 
 func runNativeWindow(app *application) error {
+	// Bind Win32 entry points before any AfterFunc can PostMessage; Markdown
+	// and Canvas schedule frames during JS init, before the HWND exists.
+	if err := registerNativeFunctions(); err != nil {
+		return err
+	}
 	host := &nativeWindow{app: app, started: time.Now(), frameInterval: windowsFrameInterval}
 	app.writeClipboard = func(text string) error { return writeWindowsClipboard(host.hwnd, text) }
 	app.invalidate = host.invalidate
@@ -280,8 +285,6 @@ func runNativeWindow(app *application) error {
 	app.cancelFrame = host.cancelFrame
 	app.scheduleTimer = host.scheduleTimer
 	app.cancelTimer = host.cancelTimer
-	app.flushPendingTimers()
-	app.flushPendingFrames()
 	app.frameTimestamp = host.frameTimestamp
 	app.native.notify = func() {
 		if host.hwnd != 0 {
@@ -366,9 +369,6 @@ func registerNativeFunctions() error {
 }
 
 func (host *nativeWindow) run() error {
-	if err := registerNativeFunctions(); err != nil {
-		return err
-	}
 	className, _ := syscall.UTF16PtrFromString("VueDrawWindow")
 	windowTitle := host.app.config.Title
 	if windowTitle == "" {
@@ -409,6 +409,9 @@ func (host *nativeWindow) run() error {
 	}
 	host.hwnd = hwnd
 	host.frameInterval = host.displayFrameInterval()
+	// Drain frames/timers queued during JS init now that PostMessage has a target.
+	host.app.flushPendingTimers()
+	host.app.flushPendingFrames()
 	host.app.native.notify()
 	showWindow(hwnd, swShow)
 	updateWindow(hwnd)
@@ -621,6 +624,10 @@ func (host *nativeWindow) displayFrameInterval() time.Duration {
 }
 
 func (host *nativeWindow) scheduleFrame(id int) {
+	if host.hwnd == 0 {
+		host.app.pendingFrames[id] = struct{}{}
+		return
+	}
 	elapsed := host.frameInterval
 	if !host.lastFrameStart.IsZero() {
 		elapsed = time.Since(host.lastFrameStart)
@@ -653,6 +660,13 @@ func (host *nativeWindow) cancelFrame(id int) {
 }
 
 func (host *nativeWindow) scheduleTimer(id int, ms float64) {
+	if host.hwnd == 0 {
+		if ms < 0 {
+			ms = 0
+		}
+		host.app.pendingTimers[id] = ms
+		return
+	}
 	if ms < 0 {
 		ms = 0
 	}
@@ -660,6 +674,9 @@ func (host *nativeWindow) scheduleTimer(id int, ms float64) {
 		host.jsTimers = make(map[int]*time.Timer)
 	}
 	host.jsTimers[id] = time.AfterFunc(time.Duration(ms*float64(time.Millisecond)), func() {
+		if host.hwnd == 0 || postMessageW == nil {
+			return
+		}
 		postMessageW(host.hwnd, wmAppTimer, uintptr(id), 0)
 	})
 }
@@ -1098,7 +1115,9 @@ func (host *nativeWindow) requestReload(source string) {
 	case host.reloadPending <- source:
 	default:
 	}
-	postMessageW(host.hwnd, wmAppReload, 0, 0)
+	if host.hwnd != 0 && postMessageW != nil {
+		postMessageW(host.hwnd, wmAppReload, 0, 0)
+	}
 }
 
 func platformReduceMotion() bool {
