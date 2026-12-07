@@ -236,6 +236,24 @@ await setTrayContextMenu([
 ])
 ```
 
+### Multi-window (model A)
+
+Each window has its own goja runtime and Vue root. Application menu and system tray stay process-wide on the **primary** window (secondary runtimes ignore `setApplicationMenu` / `createTray`); `showWindow()` focuses primary (or a specific id), and `quitApp()` tears down every window plus the tray. Host injects `__vuedrawWindowId` (`"primary"` | `"secondary"`) before the bundle runs.
+
+```ts
+import { closeWindow, onWindowClose, openWindow, showWindow } from '@vuedraw/native'
+
+onWindowClose((id) => {
+  console.log('closed', id)
+})
+
+const { id } = await openWindow({ title: 'Preview', width: 720, height: 560 })
+await showWindow(id)
+await closeWindow(id)
+```
+
+`openWindow({ entry: 'main' })` (default) reuses the primary JS bundle in a fresh runtime. A custom `entry` path may point at another `.js` bundle; `url` is reserved and not supported yet. Linux has no window backend (same as today).
+
 Applications are Go modules: `main.go` calls `vuedraw.NewApp`/`App.Run` from `github.com/r1cardohj/vuedraw`, and `commands.go` registers an `app.echo` example through `native.Register`. `npm run dev` and `npm run build` compile this module, so your commands are always part of the executable. Custom commands use the same Promise-based `invoke` API. Restart `npm run dev` after changing Go code.
 
 ## Repository layout

@@ -198,3 +198,94 @@ globalThis.nativePromise = globalThis.__vuedrawNative.invoke("dialog.openFile", 
 		t.Fatal("expected UI-thread invoke to resolve or reject after processNativeResults")
 	}
 }
+
+func TestLifecycleMethodsDeferOntoProcessQueue(t *testing.T) {
+	app, err := newApplicationConfigured("app.js", `
+globalThis.nativeResult = "";
+globalThis.nativeError = "";
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
+};
+`, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proc := newWindowProcess(app, "app.js", "/* empty */")
+	signaled := 0
+	proc.signalLifecycle = func() { signaled++ }
+	if _, err := app.js.RunString(`
+globalThis.__vuedrawNative.invoke("window.open", JSON.stringify({title:"Preview"})).then(
+  value => { globalThis.nativeResult = value; },
+  error => { globalThis.nativeError = String(error); }
+);
+`); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.processNativeResults(); err != nil {
+		t.Fatal(err)
+	}
+	if signaled != 1 {
+		t.Fatalf("lifecycle signal=%d, want 1 (open deferred off drain)", signaled)
+	}
+	if got := app.js.Get("nativeResult").String(); got != "" {
+		t.Fatalf("window.open resolved during drain: %q", got)
+	}
+	app.native.uiMu.Lock()
+	pending := len(app.native.uiPending)
+	app.native.uiMu.Unlock()
+	if pending != 0 {
+		t.Fatalf("uiPending=%d after deferral, want 0", pending)
+	}
+	if !proc.hasLifecycleWork() {
+		t.Fatal("expected window.open on lifecycle queue")
+	}
+	proc.drainLifecycle()
+	if got := app.js.Get("nativeError").String(); !strings.Contains(got, "unavailable") && !strings.Contains(got, "factory") && !strings.Contains(got, "process") {
+		// createNative is nil in this test — open should fail after deferred run.
+		if app.js.Get("nativeResult").String() == "" && got == "" {
+			t.Fatal("expected deferred window.open to settle")
+		}
+	}
+	// settleShow may still be queued after a failed/partial open; drain it.
+	for proc.hasLifecycleWork() {
+		proc.drainLifecycle()
+	}
+}
+
+func TestProcessNativeResultsDrainsWorkQueuedFromPromise(t *testing.T) {
+	app, err := newApplicationConfigured("app.js", `
+globalThis.first = "";
+globalThis.second = "";
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {}
+};
+globalThis.__vuedrawNative.invoke("window.show", "null").then(
+  () => { globalThis.first = "ok"; },
+  error => {
+    globalThis.first = String(error);
+    return globalThis.__vuedrawNative.invoke("app.quit", "null").then(
+      () => { globalThis.second = "ok"; },
+      quitError => { globalThis.second = String(quitError); }
+    );
+  }
+);
+`, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.processNativeResults(); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.js.Get("first").String(); !strings.Contains(got, "unavailable") && !strings.Contains(got, "unknown") {
+		t.Fatalf("first error = %q", got)
+	}
+	if got := app.js.Get("second").String(); !strings.Contains(got, "unavailable") && !strings.Contains(got, "unknown") && got != "ok" {
+		t.Fatalf("second invoke stranded after promise flush: %q", got)
+	}
+	app.native.uiMu.Lock()
+	pending := len(app.native.uiPending)
+	app.native.uiMu.Unlock()
+	if pending != 0 {
+		t.Fatalf("uiPending = %d, want 0 after nested promise queue drain", pending)
+	}
+}

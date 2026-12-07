@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"image"
 	"log"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -40,6 +42,7 @@ const (
 	wmAppFrame                 = 0x8002
 	wmAppTimer                 = 0x8003
 	wmAppPresent               = 0x8004
+	wmAppLifecycle             = 0x8006 // keep clear of wmAppTray (0x8005)
 	gcsResultStr               = 0x0800
 	gcsCompStr                 = 0x0008
 	iscShowUICompositionWindow = 0x80000000
@@ -55,6 +58,9 @@ const (
 	wmMouseWheel               = 0x020a
 	wmDisplayChange            = 0x007e
 	wmExitSizeMove             = 0x0232
+	wmActivate                 = 0x0006
+	wmMouseActivate            = 0x0021
+	wmCaptureChanged           = 0x0215
 	monitorDefaultToNearest    = 2
 	enumCurrentSettings        = 0xffffffff
 	pmRemove                   = 0x0001
@@ -68,6 +74,9 @@ const (
 	csOwnDC                    = 0x0020
 	swShow                     = 5
 	swRestore                  = 9
+	waInactive                 = 0
+	maActivate                 = 1
+	cwUseDefault               = -2147483648
 )
 
 var (
@@ -87,6 +96,9 @@ var (
 	postMessageW             func(uintptr, uintptr, uintptr, uintptr) int32
 	setCapture               func(uintptr) uintptr
 	releaseCapture           func() int32
+	getCapture               func() uintptr
+	setFocus                 func(uintptr) uintptr
+	getWindowRect            func(uintptr, *nativeRect) int32
 	screenToClient           func(uintptr, *nativePoint) int32
 	invalidateRect           func(uintptr, uintptr, int32) int32
 	beginPaint               func(uintptr, *nativePaint) uintptr
@@ -229,6 +241,7 @@ type nativeWindowClass struct {
 type nativeWindow struct {
 	app            *application
 	hwnd           uintptr
+	primary        bool
 	gpu            *gpuContext
 	composition    string
 	high           uint16
@@ -245,6 +258,23 @@ type nativeWindow struct {
 	menuState      *windowsMenuState
 }
 
+var (
+	windowsHosts     sync.Map // hwnd -> *nativeWindow
+	windowsClassOnce sync.Once
+	windowsClassErr  error
+	windowsCreating  *nativeWindow
+	windowsClassName *uint16
+
+	// Process-owned hidden HWND (mygo appHwnd): lifecycle create/show/close
+	// drains here, never inside a visible window's WndProc.
+	windowsAppOnce     sync.Once
+	windowsAppErr      error
+	windowsAppHwnd     uintptr
+	windowsAppClass    *uint16
+	windowsAppProcess  *windowProcess
+	windowsLifeSignal  atomic.Bool
+)
+
 var _ platformWindow = (*nativeWindow)(nil)
 
 func (host *nativeWindow) installWindowOps() {
@@ -252,28 +282,216 @@ func (host *nativeWindow) installWindowOps() {
 	host.app.quitNativeApp = host.requestQuit
 }
 
+func sharedWindowsProc(hwnd uintptr, message uintptr, wParam uintptr, lParam uintptr) uintptr {
+	if value, ok := windowsHosts.Load(hwnd); ok {
+		return value.(*nativeWindow).windowProc(hwnd, message, wParam, lParam)
+	}
+	if windowsCreating != nil {
+		return windowsCreating.windowProc(hwnd, message, wParam, lParam)
+	}
+	if defWindowProcW != nil {
+		return defWindowProcW(hwnd, message, wParam, lParam)
+	}
+	return 0
+}
+
+func ensureWindowsWindowClass() error {
+	windowsClassOnce.Do(func() {
+		className, err := syscall.UTF16PtrFromString("VueDrawWindow")
+		if err != nil {
+			windowsClassErr = err
+			return
+		}
+		windowsClassName = className
+		instance := getModuleHandleW(nil)
+		cursor := loadCursorW(0, 32512)
+		class := nativeWindowClass{
+			Style:     csDoubleClicks | csOwnDC,
+			WndProc:   purego.NewCallback(sharedWindowsProc),
+			Instance:  instance,
+			Cursor:    cursor,
+			ClassName: className,
+		}
+		class.Size = uint32(unsafe.Sizeof(class))
+		if registerClassExW(&class) == 0 {
+			windowsClassErr = fmt.Errorf("RegisterClassExW: %w", syscall.GetLastError())
+		}
+	})
+	return windowsClassErr
+}
+
+// ensureWindowsAppHwnd creates the process-owned hidden window mygo uses as
+// appHwnd: PostMessage(wmAppLifecycle) wakes it, and CreateWindowEx for
+// secondaries runs from that WndProc — never from the primary's input/notify
+// handler, which nested create was corrupting.
+func ensureWindowsAppHwnd(proc *windowProcess) error {
+	windowsAppOnce.Do(func() {
+		if err := registerNativeFunctions(); err != nil {
+			windowsAppErr = err
+			return
+		}
+		className, err := syscall.UTF16PtrFromString("VueDrawApp")
+		if err != nil {
+			windowsAppErr = err
+			return
+		}
+		windowsAppClass = className
+		instance := getModuleHandleW(nil)
+		class := nativeWindowClass{
+			WndProc:   purego.NewCallback(windowsAppWndProc),
+			Instance:  instance,
+			ClassName: className,
+		}
+		class.Size = uint32(unsafe.Sizeof(class))
+		if registerClassExW(&class) == 0 {
+			windowsAppErr = fmt.Errorf("RegisterClassExW(VueDrawApp): %w", syscall.GetLastError())
+			return
+		}
+		// Hidden 0×0 process window (mygo appHwnd); never shown.
+		hwnd := createWindowExW(0, className, className, 0, 0, 0, 0, 0, 0, 0, instance, 0)
+		if hwnd == 0 {
+			windowsAppErr = fmt.Errorf("CreateWindowExW(VueDrawApp): %w", syscall.GetLastError())
+			return
+		}
+		windowsAppHwnd = hwnd
+	})
+	if windowsAppErr != nil {
+		return windowsAppErr
+	}
+	windowsAppProcess = proc
+	return nil
+}
+
+func windowsAppWndProc(hwnd uintptr, message uintptr, wParam uintptr, lParam uintptr) uintptr {
+	switch message {
+	case wmAppLifecycle:
+		// mygo wmAppDispatch: clear coalesce flag, then drain postMain.
+		windowsLifeSignal.Store(false)
+		if windowsAppProcess != nil {
+			windowsAppProcess.drainLifecycle()
+		}
+		return 0
+	case wmDestroy:
+		if hwnd == windowsAppHwnd {
+			windowsAppHwnd = 0
+		}
+		return 0
+	default:
+		if defWindowProcW != nil {
+			return defWindowProcW(hwnd, message, wParam, lParam)
+		}
+		return 0
+	}
+}
+
+func signalWindowsLifecycle() {
+	if windowsAppHwnd == 0 || postMessageW == nil {
+		return
+	}
+	// mygo Backend.Signal: coalesce while a dispatch is already pending.
+	if !windowsLifeSignal.CompareAndSwap(false, true) {
+		return
+	}
+	postMessageW(windowsAppHwnd, wmAppLifecycle, 0, 0)
+}
+
 func (host *nativeWindow) showAndFocus() error {
 	if host.hwnd == 0 {
 		return fmt.Errorf("window handle unavailable")
+	}
+	// Drop any capture held by another VueDraw window before activating this
+	// one — a lingering SetCapture after open/close steals clicks with no
+	// button press feedback on the window the user is looking at.
+	if releaseCapture != nil {
+		releaseCapture()
 	}
 	if isIconic != nil && isIconic(host.hwnd) != 0 {
 		showWindow(host.hwnd, swRestore)
 	} else {
 		showWindow(host.hwnd, swShow)
 	}
+	// mygo Show: ShowWindow + SetForegroundWindow. Also SetFocus so the next
+	// click on this HWND is not spent only on activation.
 	if setForegroundWindow != nil {
 		setForegroundWindow(host.hwnd)
 	}
+	if setFocus != nil {
+		setFocus(host.hwnd)
+	}
+	host.invalidate()
 	return nil
 }
 
+// refreshForInput restores click hit-testing after another window's GL/lifecycle
+// work: release capture, clear native button press, and present immediately so
+// the painted frame matches HitTest boxes again.
+func (host *nativeWindow) refreshForInput() {
+	if host == nil || host.hwnd == 0 {
+		return
+	}
+	if releaseCapture != nil {
+		releaseCapture()
+	}
+	if host.app != nil && host.app.nativeEnabled && host.app.nativeUI != nil {
+		host.app.nativeUI.Pointer(nil, "pointerup", -1, -1)
+	}
+	host.invalidate()
+	host.presentNow()
+}
+
+// SetMenu changes the client origin of an existing HWND DC.
+func (host *nativeWindow) resetGPUContext() {
+	if host == nil || host.gpu == nil {
+		return
+	}
+	host.gpu.close()
+	if releaseDC != nil {
+		releaseDC(host.hwnd, host.gpu.dc)
+	}
+	host.gpu = nil
+	host.app.renderer.evictImage = nil
+	host.app.renderer.refreshImage = nil
+	host.invalidate()
+}
+
+func (host *nativeWindow) secondaryCreateOrigin() (x, y int32, ok bool) {
+	if host == nil || host.primary || host.app == nil || host.app.process == nil || getWindowRect == nil {
+		return 0, 0, false
+	}
+	primary, castOK := host.app.process.primaryApp.nativeSurface.(*nativeWindow)
+	if !castOK || primary == nil || primary.hwnd == 0 {
+		return 0, 0, false
+	}
+	var rect nativeRect
+	if getWindowRect(primary.hwnd, &rect) == 0 {
+		return 0, 0, false
+	}
+	return rect.Left + 48, rect.Top + 48, true
+}
+
 func (host *nativeWindow) requestQuit() error {
+	if host.app != nil && host.app.process != nil {
+		return host.app.process.quitAllWindows()
+	}
 	if host.hwnd == 0 {
 		return fmt.Errorf("window handle unavailable")
 	}
 	// WM_CLOSE → DestroyWindow → WM_DESTROY (tray teardown) → PostQuitMessage.
 	if postMessageW(host.hwnd, wmClose, 0, 0) == 0 {
 		return fmt.Errorf("PostMessageW(WM_CLOSE): %w", syscall.GetLastError())
+	}
+	return nil
+}
+
+func (host *nativeWindow) destroySurface() error {
+	if host.hwnd == 0 {
+		return nil
+	}
+	if releaseCapture != nil && getCapture != nil && getCapture() == host.hwnd {
+		releaseCapture()
+	}
+	if destroyWindow(host.hwnd) == 0 {
+		return fmt.Errorf("DestroyWindow: %w", syscall.GetLastError())
 	}
 	return nil
 }
@@ -290,8 +508,11 @@ func initialWindowSize(config Config) (int32, int32) {
 	return int32(max(width, config.MinWidth)), int32(max(height, config.MinHeight))
 }
 
-func nativeWindowStyle(config Config) uint32 {
-	style := uint32(wsCaption | wsSysMenu | wsMinimizeBox | wsVisible)
+func nativeWindowStyle(config Config, visible bool) uint32 {
+	style := uint32(wsCaption | wsSysMenu | wsMinimizeBox)
+	if visible {
+		style |= wsVisible
+	}
 	if config.Resizable == nil || *config.Resizable {
 		style |= wsThickFrame | wsMaximizeBox
 	}
@@ -313,7 +534,31 @@ func runNativeWindow(app *application) error {
 	if err := registerNativeFunctions(); err != nil {
 		return err
 	}
-	host := &nativeWindow{app: app, started: time.Now(), frameInterval: windowsFrameInterval}
+	proc := newWindowProcess(app, app.bundleName, app.bundleSource)
+	proc.createNative = createWindowsNativeWindow
+	proc.closeNative = closeWindowsNativeWindow
+	proc.showNative = showWindowsNativeWindow
+	proc.quitNative = func() error {
+		proc.shutdownLifecycle()
+		return proc.quitAllWindows()
+	}
+
+	host := &nativeWindow{app: app, primary: true, started: time.Now(), frameInterval: windowsFrameInterval}
+	bindWindowsApplication(app, host)
+	if err := ensureWindowsAppHwnd(proc); err != nil {
+		return err
+	}
+	// mygo appHwnd: lifecycle create/show/close drain on the hidden process
+	// window, independent of primary/secondary HWNDs.
+	proc.signalLifecycle = signalWindowsLifecycle
+	if app.config.WatchPath != "" {
+		go watchBundle(app.config.WatchPath, host)
+	}
+	return host.runLoop()
+}
+
+func bindWindowsApplication(app *application, host *nativeWindow) {
+	app.nativeSurface = host
 	app.writeClipboard = func(text string) error { return writeWindowsClipboard(host.hwnd, text) }
 	app.invalidate = host.invalidate
 	app.scheduleFrame = host.scheduleFrame
@@ -326,10 +571,60 @@ func runNativeWindow(app *application) error {
 			postMessageW(host.hwnd, wmAppNativeResult, 0, 0)
 		}
 	}
-	if app.config.WatchPath != "" {
-		go watchBundle(app.config.WatchPath, host)
+	app.showNativeWindow = host.showAndFocus
+	app.quitNativeApp = host.requestQuit
+}
+
+func createWindowsNativeWindow(app *application, primary bool) error {
+	host := &nativeWindow{
+		app:           app,
+		primary:       primary,
+		started:       time.Now(),
+		frameInterval: windowsFrameInterval,
+		frameTimers:   make(map[int]*time.Timer),
+		jsTimers:      make(map[int]*time.Timer),
 	}
-	return host.run()
+	bindWindowsApplication(app, host)
+	// Secondary windows stay hidden until settleShow (mygo NewWindow + postMain).
+	return host.createSurface(!primary)
+}
+
+func closeWindowsNativeWindow(app *application) error {
+	host, ok := app.nativeSurface.(*nativeWindow)
+	if !ok || host == nil {
+		return fmt.Errorf("window surface unavailable")
+	}
+	return host.destroySurface()
+}
+
+func showWindowsNativeWindow(app *application) error {
+	host, ok := app.nativeSurface.(*nativeWindow)
+	if !ok || host == nil {
+		return fmt.Errorf("window surface unavailable")
+	}
+	return host.showAndFocus()
+}
+
+func (proc *windowProcess) quitAllWindows() error {
+	var hosts []*nativeWindow
+	proc.forEachSession(func(session *windowSession) {
+		if host, ok := session.app.nativeSurface.(*nativeWindow); ok && host != nil && host.hwnd != 0 {
+			hosts = append(hosts, host)
+		}
+	})
+	for _, host := range hosts {
+		if host.app != nil && host.app.nativeTray != nil {
+			_ = host.app.nativeTray.destroy()
+		}
+		_ = host.destroySurface()
+	}
+	if windowsAppHwnd != 0 && destroyWindow != nil {
+		_ = destroyWindow(windowsAppHwnd)
+		windowsAppHwnd = 0
+	}
+	windowsAppProcess = nil
+	postQuitMessage(0)
+	return nil
 }
 
 func registerNativeFunctions() error {
@@ -368,6 +663,9 @@ func registerNativeFunctions() error {
 		{"user32", &postMessageW, "PostMessageW"},
 		{"user32", &setCapture, "SetCapture"},
 		{"user32", &releaseCapture, "ReleaseCapture"},
+		{"user32", &getCapture, "GetCapture"},
+		{"user32", &setFocus, "SetFocus"},
+		{"user32", &getWindowRect, "GetWindowRect"},
 		{"user32", &screenToClient, "ScreenToClient"},
 		{"user32", &invalidateRect, "InvalidateRect"},
 		{"user32", &beginPaint, "BeginPaint"},
@@ -405,8 +703,10 @@ func registerNativeFunctions() error {
 	return nil
 }
 
-func (host *nativeWindow) run() error {
-	className, _ := syscall.UTF16PtrFromString("VueDrawWindow")
+func (host *nativeWindow) createSurface(deferShow bool) error {
+	if err := ensureWindowsWindowClass(); err != nil {
+		return err
+	}
 	windowTitle := host.app.config.Title
 	if windowTitle == "" {
 		windowTitle = "VueDraw"
@@ -414,26 +714,21 @@ func (host *nativeWindow) run() error {
 	title, _ := syscall.UTF16PtrFromString(windowTitle)
 	width, height := initialWindowSize(host.app.config)
 	instance := getModuleHandleW(nil)
-	cursor := loadCursorW(0, 32512)
-	class := nativeWindowClass{
-		Style:     csDoubleClicks | csOwnDC,
-		WndProc:   purego.NewCallback(host.windowProc),
-		Instance:  instance,
-		Cursor:    cursor,
-		ClassName: className,
-	}
-	class.Size = uint32(unsafe.Sizeof(class))
-	if registerClassExW(&class) == 0 {
-		return fmt.Errorf("RegisterClassExW: %w", syscall.GetLastError())
-	}
 
+	x, y := int32(cwUseDefault), int32(0)
+	if originX, originY, ok := host.secondaryCreateOrigin(); ok {
+		// Place secondary beside the primary so it does not sit on top of the
+		// toolbar and silently eat clicks (no press darkening on the primary).
+		x, y = originX, originY
+	}
+	windowsCreating = host
 	hwnd := createWindowExW(
 		0,
-		className,
+		windowsClassName,
 		title,
-		nativeWindowStyle(host.app.config),
-		-2147483648,
-		0,
+		nativeWindowStyle(host.app.config, !deferShow),
+		x,
+		y,
 		width,
 		height,
 		0,
@@ -441,22 +736,34 @@ func (host *nativeWindow) run() error {
 		instance,
 		0,
 	)
+	windowsCreating = nil
 	if hwnd == 0 {
 		return fmt.Errorf("CreateWindowExW: %w", syscall.GetLastError())
 	}
 	host.hwnd = hwnd
+	windowsHosts.Store(hwnd, host)
 	host.app.dialogOwner = hwnd
-	host.installMenuSupport()
-	host.installTraySupport()
+	if host.primary {
+		host.installMenuSupport()
+		host.installTraySupport()
+	}
 	host.installWindowOps()
 	host.frameInterval = host.displayFrameInterval()
 	// Drain frames/timers queued during JS init now that PostMessage has a target.
 	host.app.flushPendingTimers()
 	host.app.flushPendingFrames()
 	host.app.native.notify()
-	showWindow(hwnd, swShow)
-	updateWindow(hwnd)
+	if !deferShow {
+		showWindow(hwnd, swShow)
+		updateWindow(hwnd)
+	}
+	return nil
+}
 
+func (host *nativeWindow) runLoop() error {
+	if err := host.createSurface(false); err != nil {
+		return err
+	}
 	var message nativeMessage
 	for {
 		if host.app.reloadChannel != nil {
@@ -468,6 +775,11 @@ func (host *nativeWindow) run() error {
 			default:
 			}
 		}
+		// Drain UI-thread promise/notify work between messages. Lifecycle
+		// create/show runs on the hidden appHwnd (mygo), not here.
+		if err := host.app.processNativeResults(); err != nil {
+			log.Printf("process native result: %v", err)
+		}
 		result := getMessageW(&message, 0, 0, 0)
 		if result == -1 {
 			return fmt.Errorf("GetMessageW: %w", syscall.GetLastError())
@@ -475,12 +787,18 @@ func (host *nativeWindow) run() error {
 		if result == 0 {
 			return nil
 		}
-		if host.translateMenuAccelerator(&message) {
+		// Accelerators belong to the primary menu; only translate when the
+		// message targets the primary window so secondary input is not stolen.
+		if message.Window == host.hwnd && host.translateMenuAccelerator(&message) {
 			continue
 		}
 		translateMessage(&message)
 		dispatchMessageW(&message)
 	}
+}
+
+func (host *nativeWindow) run() error {
+	return host.runLoop()
 }
 
 func virtualKeyName(key uintptr) string {
@@ -805,6 +1123,30 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 			}
 		}
 		return 0
+	case wmMouseActivate:
+		// Activate and deliver the click (do not MA_ACTIVATEANDEAT). Without
+		// this, an inactive primary after openWindow can look dead: no press
+		// darkening and no toolbar action on the first click.
+		return maActivate
+	case wmActivate:
+		if int(wParam&0xffff) == waInactive {
+			if releaseCapture != nil && getCapture != nil && getCapture() == hwnd {
+				releaseCapture()
+			}
+			if host.app != nil && host.app.nativeEnabled && host.app.nativeUI != nil {
+				host.app.nativeUI.Pointer(nil, "pointerup", -1, -1)
+			}
+		} else {
+			// Resync paint with HitTest after focus returns from a secondary.
+			host.invalidate()
+			host.presentNow()
+		}
+		return defWindowProcW(hwnd, message, wParam, lParam)
+	case wmCaptureChanged:
+		if lParam != hwnd && host.app != nil && host.app.nativeEnabled && host.app.nativeUI != nil {
+			host.app.nativeUI.Pointer(nil, "pointerup", -1, -1)
+		}
+		return 0
 	case wmMouseMove:
 		// Collapse queued moves so drag ReposeDrag keeps the latest cursor
 		// instead of replaying a backlog that starves presents.
@@ -820,22 +1162,29 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 	case wmLButtonDown:
 		setCapture(hwnd)
 		host.pointer("pointerdown", lParam)
-		host.flushPresent()
+		// Press darkening must show in this turn — frame-interval deferral
+		// lets pointerup clear the press before the user ever sees it.
+		host.presentNow()
 		return 0
 	case wmLButtonDblClk:
 		setCapture(hwnd)
 		host.pointerClickCount("pointerdown", lParam, 2)
-		host.flushPresent()
+		host.presentNow()
 		return 0
 	case wmLButtonUp:
 		host.pointer("pointerup", lParam)
 		host.pointer("click", lParam)
 		releaseCapture()
-		host.flushPresent()
+		host.presentNow()
+		// Wake the run loop to drain UI invokes (window.open) between
+		// messages — do not create windows re-entrantly inside WM_LBUTTONUP.
+		if host.app != nil && host.app.native != nil {
+			host.app.native.notify()
+		}
 		return 0
 	case wmRButtonUp:
 		host.pointer("contextmenu", lParam)
-		host.flushPresent()
+		host.presentNow()
 		return 0
 	case wmMouseWheel:
 		host.wheel(hwnd, wParam, lParam)
@@ -927,13 +1276,17 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 	case wmPaint:
 		var paint nativePaint
 		dc := beginPaint(hwnd, &paint)
-		host.frameDirty = false
 		host.frameScheduled = false
 		if host.presentTimer != nil {
 			host.presentTimer.Stop()
 			host.presentTimer = nil
 		}
-		host.present(dc)
+		if err := host.present(dc); err != nil {
+			endPaint(hwnd, &paint)
+			host.schedulePresent()
+			return 0
+		}
+		host.frameDirty = false
 		host.lastPresent = time.Now()
 		endPaint(hwnd, &paint)
 		return 0
@@ -958,14 +1311,23 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		}
 		return defWindowProcW(hwnd, message, wParam, lParam)
 	case wmClose:
+		if host.primary && host.app.process != nil && host.app.process.sessionCount() > 1 {
+			_ = host.app.process.quit()
+			return 0
+		}
+		if host.app.process != nil {
+			host.app.process.dispatchWindowClose(host.app.windowID)
+		}
 		destroyWindow(hwnd)
 		return 0
 	case wmAppTray:
-		if controller, ok := host.app.nativeTray.(*windowsTrayController); ok && controller != nil {
+		if controller, ok := host.app.shellApp().nativeTray.(*windowsTrayController); ok && controller != nil {
 			controller.handleCallback(lParam)
 		}
 		return 0
 	case wmAppNativeResult:
+		// Queue UI invokes / wake lifecycle onto appHwnd — never create windows
+		// inside this visible-window WndProc (mygo drains on appHwnd only).
 		if err := host.app.processNativeResults(); err != nil {
 			log.Printf("process native result: %v", err)
 		}
@@ -982,10 +1344,14 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		}
 		return 0
 	case wmDestroy:
-		if host.app.nativeTray != nil {
-			_ = host.app.nativeTray.destroy()
+		windowsHosts.Delete(hwnd)
+		host.hwnd = 0
+		if host.primary {
+			if host.app.nativeTray != nil {
+				_ = host.app.nativeTray.destroy()
+			}
+			host.clearWindowsMenu()
 		}
-		host.clearWindowsMenu()
 		host.app.cancelAnimationFrames()
 		host.app.cancelTimers()
 		if host.presentTimer != nil {
@@ -997,8 +1363,16 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		host.app.nativeUI.Close()
 		if host.gpu != nil {
 			host.gpu.close()
+			host.gpu = nil
 		}
-		postQuitMessage(0)
+		quitProcess := true
+		if host.app.process != nil {
+			host.app.process.removeSession(host.app.windowID)
+			quitProcess = host.primary || host.app.process.sessionCount() == 0
+		}
+		if quitProcess {
+			postQuitMessage(0)
+		}
 		return 0
 	default:
 		return defWindowProcW(hwnd, message, wParam, lParam)
@@ -1076,30 +1450,45 @@ func (host *nativeWindow) imeResult(hwnd uintptr) {
 	}
 }
 
-func (host *nativeWindow) present(_ uintptr) {
-	dc := getDC(host.hwnd)
+func (host *nativeWindow) present(_ uintptr) error {
 	if host.gpu == nil {
+		dc := getDC(host.hwnd)
+		if dc == 0 {
+			err := fmt.Errorf("GetDC failed: %w", syscall.GetLastError())
+			log.Printf("%v", err)
+			postQuitMessage(1)
+			return err
+		}
 		gpu, err := newGPUContext(dc, host.app.renderer)
 		if err != nil {
 			log.Printf("initialize GPU backend: %v", err)
 			postQuitMessage(1)
-			return
+			return err
 		}
 		host.gpu = gpu
 		host.app.renderer.evictImage = gpu.evictImage
 		host.app.renderer.refreshImage = gpu.refreshImage
 	}
+	// Multi-window: each HWND has its own GL context; always make it current
+	// before drawing so the primary is not left rendering into the secondary.
+	if err := host.gpu.makeCurrent(); err != nil {
+		log.Printf("activate GPU context: %v", err)
+		return err
+	}
 	if host.composition != "" && host.app.renderer.frame.Caret != nil {
 		if err := host.gpu.render(withComposition(host.app.renderer, host.composition, host.app.renderer.frame)); err != nil {
 			log.Printf("render GPU frame: %v", err)
 			postQuitMessage(1)
+			return err
 		}
-		return
+		return nil
 	}
 	if err := host.gpu.render(host.app.renderer.frame); err != nil {
 		log.Printf("render GPU frame: %v", err)
 		postQuitMessage(1)
+		return err
 	}
+	return nil
 }
 
 func (host *nativeWindow) invalidate() {
@@ -1161,8 +1550,14 @@ func (host *nativeWindow) presentNow() {
 	if host.hwnd == 0 || !host.frameDirty {
 		return
 	}
+	// Keep frameDirty until present succeeds. Clearing first left HitTest boxes
+	// ahead of the painted frame after multi-window WGL makeCurrent failures —
+	// clicks looked dead (no press darkening, no toolbar action).
+	if err := host.present(0); err != nil {
+		host.schedulePresent()
+		return
+	}
 	host.frameDirty = false
-	host.present(0)
 	host.lastPresent = time.Now()
 	if host.frameDirty {
 		host.schedulePresent()

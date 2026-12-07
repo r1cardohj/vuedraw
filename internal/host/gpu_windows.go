@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -54,7 +55,11 @@ const (
 	glColorAttachment  = 0x8ce0
 )
 
-var openGLLibrary uintptr
+var (
+	openGLLibrary uintptr
+	openGLOnce    sync.Once
+	openGLErr     error
+)
 
 var (
 	wglCreateContext           func(uintptr) uintptr
@@ -63,6 +68,7 @@ var (
 	wglGetProcAddress          func(*byte) uintptr
 	wglCreateContextAttribsARB func(uintptr, uintptr, *int32) uintptr
 	wglSwapIntervalEXT         func(int32) bool
+	glProcsLoaded              bool
 	glScissor                  func(int32, int32, int32, int32)
 	glTexSubImage2D            func(uint32, int32, int32, int32, int32, int32, uint32, uint32, uintptr)
 	glDeleteTextures           func(int32, *uint32)
@@ -155,25 +161,50 @@ type gpuContext struct {
 	canvas          canvasGLState
 }
 
+func ensureOpenGLBase() error {
+	openGLOnce.Do(func() {
+		opengl, err := syscall.LoadLibrary("opengl32.dll")
+		if err != nil {
+			openGLErr = err
+			return
+		}
+		openGLLibrary = uintptr(opengl)
+		for _, binding := range []struct {
+			target any
+			name   string
+		}{
+			{&wglCreateContext, "wglCreateContext"},
+			{&wglDeleteContext, "wglDeleteContext"},
+			{&wglMakeCurrent, "wglMakeCurrent"},
+			{&wglGetProcAddress, "wglGetProcAddress"},
+			{&glScissor, "glScissor"},
+			{&glTexSubImage2D, "glTexSubImage2D"},
+			{&glDeleteTextures, "glDeleteTextures"},
+		} {
+			purego.RegisterLibFunc(binding.target, uintptr(opengl), binding.name)
+		}
+	})
+	return openGLErr
+}
+
+func (gpu *gpuContext) makeCurrent() error {
+	if gpu == nil || gpu.dc == 0 || gpu.context == 0 || wglMakeCurrent == nil {
+		return fmt.Errorf("OpenGL context unavailable")
+	}
+	if !wglMakeCurrent(gpu.dc, gpu.context) {
+		return fmt.Errorf("wglMakeCurrent failed: %w", syscall.GetLastError())
+	}
+	return nil
+}
+
 func newGPUContext(dc uintptr, renderer *renderer) (*gpuContext, error) {
-	opengl, err := syscall.LoadLibrary("opengl32.dll")
-	if err != nil {
+	if err := ensureOpenGLBase(); err != nil {
 		return nil, err
 	}
-	openGLLibrary = uintptr(opengl)
-	for _, binding := range []struct {
-		target any
-		name   string
-	}{
-		{&wglCreateContext, "wglCreateContext"},
-		{&wglDeleteContext, "wglDeleteContext"},
-		{&wglMakeCurrent, "wglMakeCurrent"},
-		{&wglGetProcAddress, "wglGetProcAddress"},
-		{&glScissor, "glScissor"},
-		{&glTexSubImage2D, "glTexSubImage2D"},
-		{&glDeleteTextures, "glDeleteTextures"},
-	} {
-		purego.RegisterLibFunc(binding.target, uintptr(opengl), binding.name)
+	// Clear any previous window's current context before binding pixel format /
+	// creating a new context (avoids flaky multi-window WGL init).
+	if wglMakeCurrent != nil {
+		wglMakeCurrent(0, 0)
 	}
 
 	format := pixelFormatDescriptor{
@@ -216,60 +247,66 @@ func newGPUContext(dc uintptr, renderer *renderer) (*gpuContext, error) {
 		}
 	}
 
-	for _, binding := range []struct {
-		target any
-		name   string
-	}{
-		{&glCreateShader, "glCreateShader"},
-		{&glShaderSource, "glShaderSource"},
-		{&glCompileShader, "glCompileShader"},
-		{&glGetShaderiv, "glGetShaderiv"},
-		{&glGetShaderInfoLog, "glGetShaderInfoLog"},
-		{&glCreateProgram, "glCreateProgram"},
-		{&glAttachShader, "glAttachShader"},
-		{&glLinkProgram, "glLinkProgram"},
-		{&glGetProgramiv, "glGetProgramiv"},
-		{&glGenFramebuffers, "glGenFramebuffers"},
-		{&glBindFramebuffer, "glBindFramebuffer"},
-		{&glFramebufferTexture2D, "glFramebufferTexture2D"},
-		{&glReadPixels, "glReadPixels"},
-		{&glGetProgramInfoLog, "glGetProgramInfoLog"},
-		{&glDeleteShader, "glDeleteShader"},
-		{&glUseProgram, "glUseProgram"},
-		{&glGetUniformLocation, "glGetUniformLocation"},
-		{&glUniform2f, "glUniform2f"},
-		{&glUniform1f, "glUniform1f"},
-		{&glUniform4f, "glUniform4f"},
-		{&glUniform1i, "glUniform1i"},
-		{&glTexBuffer, "glTexBuffer"},
-		{&glGenVertexArrays, "glGenVertexArrays"},
-		{&glBindVertexArray, "glBindVertexArray"},
-		{&glGenBuffers, "glGenBuffers"},
-		{&glBindBuffer, "glBindBuffer"},
-		{&glBufferData, "glBufferData"},
-		{&glEnableVertexAttribArray, "glEnableVertexAttribArray"},
-		{&glVertexAttribPointer, "glVertexAttribPointer"},
-		{&glViewport, "glViewport"},
-		{&glClearColor, "glClearColor"},
-		{&glClear, "glClear"},
-		{&glEnable, "glEnable"},
-		{&glDisable, "glDisable"},
-		{&glBlendFunc, "glBlendFunc"},
-		{&glDrawArrays, "glDrawArrays"},
-		{&glGenTextures, "glGenTextures"},
-		{&glBindTexture, "glBindTexture"},
-		{&glTexParameteri, "glTexParameteri"},
-		{&glPixelStorei, "glPixelStorei"},
-		{&glTexImage2D, "glTexImage2D"},
-		{&glActiveTexture, "glActiveTexture"},
-	} {
-		if err := registerGLFunction(binding.target, binding.name); err != nil {
-			return nil, err
+	// GL entry points from wglGetProcAddress are resolved against the first
+	// current context and reused for later windows (do not rebind per window).
+	if !glProcsLoaded {
+		for _, binding := range []struct {
+			target any
+			name   string
+		}{
+			{&glCreateShader, "glCreateShader"},
+			{&glShaderSource, "glShaderSource"},
+			{&glCompileShader, "glCompileShader"},
+			{&glGetShaderiv, "glGetShaderiv"},
+			{&glGetShaderInfoLog, "glGetShaderInfoLog"},
+			{&glCreateProgram, "glCreateProgram"},
+			{&glAttachShader, "glAttachShader"},
+			{&glLinkProgram, "glLinkProgram"},
+			{&glGetProgramiv, "glGetProgramiv"},
+			{&glGenFramebuffers, "glGenFramebuffers"},
+			{&glBindFramebuffer, "glBindFramebuffer"},
+			{&glFramebufferTexture2D, "glFramebufferTexture2D"},
+			{&glReadPixels, "glReadPixels"},
+			{&glGetProgramInfoLog, "glGetProgramInfoLog"},
+			{&glDeleteShader, "glDeleteShader"},
+			{&glUseProgram, "glUseProgram"},
+			{&glGetUniformLocation, "glGetUniformLocation"},
+			{&glUniform2f, "glUniform2f"},
+			{&glUniform1f, "glUniform1f"},
+			{&glUniform4f, "glUniform4f"},
+			{&glUniform1i, "glUniform1i"},
+			{&glTexBuffer, "glTexBuffer"},
+			{&glGenVertexArrays, "glGenVertexArrays"},
+			{&glBindVertexArray, "glBindVertexArray"},
+			{&glGenBuffers, "glGenBuffers"},
+			{&glBindBuffer, "glBindBuffer"},
+			{&glBufferData, "glBufferData"},
+			{&glEnableVertexAttribArray, "glEnableVertexAttribArray"},
+			{&glVertexAttribPointer, "glVertexAttribPointer"},
+			{&glViewport, "glViewport"},
+			{&glClearColor, "glClearColor"},
+			{&glClear, "glClear"},
+			{&glEnable, "glEnable"},
+			{&glDisable, "glDisable"},
+			{&glBlendFunc, "glBlendFunc"},
+			{&glDrawArrays, "glDrawArrays"},
+			{&glGenTextures, "glGenTextures"},
+			{&glBindTexture, "glBindTexture"},
+			{&glTexParameteri, "glTexParameteri"},
+			{&glPixelStorei, "glPixelStorei"},
+			{&glTexImage2D, "glTexImage2D"},
+			{&glActiveTexture, "glActiveTexture"},
+		} {
+			if err := registerGLFunction(binding.target, binding.name); err != nil {
+				return nil, err
+			}
 		}
+		if address := wglGetProcAddress(cString("wglSwapIntervalEXT")); address != 0 {
+			purego.RegisterFunc(&wglSwapIntervalEXT, address)
+		}
+		glProcsLoaded = true
 	}
-
-	if address := wglGetProcAddress(cString("wglSwapIntervalEXT")); address != 0 {
-		purego.RegisterFunc(&wglSwapIntervalEXT, address)
+	if wglSwapIntervalEXT != nil {
 		wglSwapIntervalEXT(0)
 	}
 
@@ -401,6 +438,9 @@ func programLog(program uint32) string {
 }
 
 func (gpu *gpuContext) render(frame renderFrame) error {
+	if err := gpu.makeCurrent(); err != nil {
+		return err
+	}
 	width := max(1, int(math.Ceil(frame.Viewport.Width)))
 	height := max(1, int(math.Ceil(frame.Viewport.Height)))
 	gpu.renderCanvases(frame.Commands)
@@ -605,9 +645,14 @@ func (gpu *gpuContext) ensureGlyph(command renderCommand, char rune) bool {
 }
 
 func (gpu *gpuContext) close() {
-	wglMakeCurrent(0, 0)
-	if gpu.context != 0 {
+	// Bind the owner context before deleting GL names (mygo EGL/GTK), then
+	// unbind. Do not assume another window should be restored here — the next
+	// present rebinds its own context.
+	if gpu.context != 0 && wglMakeCurrent != nil {
+		_ = wglMakeCurrent(gpu.dc, gpu.context)
+		wglMakeCurrent(0, 0)
 		wglDeleteContext(gpu.context)
+		gpu.context = 0
 	}
 }
 
@@ -844,6 +889,10 @@ func (gpu *gpuContext) imageTexture(src string) uint32 {
 }
 
 func (gpu *gpuContext) evictImage(src string) {
+	// mygo GTK pattern: bind this window's context before any GL call.
+	if err := gpu.makeCurrent(); err != nil {
+		return
+	}
 	if tex, ok := gpu.imageTextures[src]; ok {
 		glDeleteTextures(1, &tex)
 		delete(gpu.imageTextures, src)
@@ -853,6 +902,9 @@ func (gpu *gpuContext) evictImage(src string) {
 }
 
 func (gpu *gpuContext) refreshImage(src string, region image.Rectangle) {
+	if err := gpu.makeCurrent(); err != nil {
+		return
+	}
 	tex, ok := gpu.imageTextures[src]
 	if !ok {
 		return

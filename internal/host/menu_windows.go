@@ -229,6 +229,7 @@ func (host *nativeWindow) applyWindowsMenu(items []menuItem) error {
 	if len(items) == 0 {
 		setMenu(host.hwnd, 0)
 		drawMenuBar(host.hwnd)
+		host.resetGPUContext()
 		host.app.menuCommandIDs = nil
 		return nil
 	}
@@ -249,6 +250,7 @@ func (host *nativeWindow) applyWindowsMenu(items []menuItem) error {
 		return fmt.Errorf("SetMenu failed: %w", syscall.GetLastError())
 	}
 	drawMenuBar(host.hwnd)
+	host.resetGPUContext()
 	state.menu = menu
 	if len(accels) > 0 {
 		table := createAcceleratorTableW(&accels[0], int32(len(accels)))

@@ -44,6 +44,9 @@ var uiThreadMethods = map[string]struct{}{
 	"tray.setContextMenu":   {},
 	"tray.destroy":          {},
 	"window.show":           {},
+	"window.open":           {},
+	"window.close":          {},
+	"window.focus":          {},
 	"app.quit":              {},
 }
 
@@ -79,6 +82,9 @@ func (app *application) invokeNative(method, payload string) goja.Value {
 		state.uiMu.Lock()
 		state.uiPending = append(state.uiPending, pendingUIInvoke{id: id, method: method, payload: payload})
 		state.uiMu.Unlock()
+		// Always wake the UI loop. Even when already draining, promise
+		// callbacks may queue more work after the outer loop's idle check;
+		// a posted notify is the reliable fallback if the recheck misses.
 		state.notify()
 		return app.js.ToValue(promise)
 	}
@@ -110,20 +116,71 @@ func (app *application) drainUIThreadInvokes() {
 	state.uiPending = nil
 	state.uiMu.Unlock()
 	for _, inv := range pending {
+		// mygo postMain: never create/destroy windows inside the drain that
+		// ran from a click/notify — defer onto the process lifecycle queue.
+		if isLifecycleMethod(inv.method) && app.process != nil && app.process.signalLifecycle != nil {
+			app.queueLifecycleInvoke(inv)
+			continue
+		}
 		result, err := app.executeNativeMethod(inv.method, inv.payload)
 		app.completeNativeResult(nativeInvokeResult{id: inv.id, result: result, err: err})
 	}
 }
 
+func (app *application) hasUIThreadWork() bool {
+	app.native.uiMu.Lock()
+	pending := len(app.native.uiPending) > 0
+	app.native.uiMu.Unlock()
+	return pending
+}
+
 func (app *application) processNativeResults() error {
-	app.drainUIThreadInvokes()
+	if app.uiDrainDepth > 0 {
+		// Nested call (e.g. posted notify while already draining). The outer
+		// loop keeps going until queues are idle.
+		return nil
+	}
+	app.uiDrainDepth++
+	defer func() { app.uiDrainDepth-- }()
+	drained := false
 	for {
+		hadUI := app.hasUIThreadWork()
+		app.drainUIThreadInvokes()
+		if hadUI {
+			drained = true
+		}
 		select {
 		case result := <-app.native.results:
 			app.completeNativeResult(result)
+			drained = true
+			continue
 		default:
-			_, err := app.js.RunString("")
+		}
+		if app.hasUIThreadWork() {
+			continue
+		}
+		if !drained {
+			// Hot path: runLoop polls this every message. Avoid empty RunString
+			// when there was nothing to do.
+			return nil
+		}
+		// Flush promise jobs. Continuations may queue more UI-thread work
+		// (depth > 0 skips nested processNativeResults), so recheck after.
+		if _, err := app.js.RunString(""); err != nil {
 			return err
+		}
+		drained = false
+		if app.hasUIThreadWork() {
+			drained = true
+			continue
+		}
+		select {
+		case result := <-app.native.results:
+			app.completeNativeResult(result)
+			drained = true
+			continue
+		default:
+			return nil
 		}
 	}
 }

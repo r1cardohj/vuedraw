@@ -21,11 +21,14 @@ func TestInitialWindowSize(t *testing.T) {
 }
 
 func TestNativeWindowStyle(t *testing.T) {
-	if style := nativeWindowStyle(Config{}); style&wsThickFrame == 0 || style&wsMaximizeBox == 0 {
-		t.Fatalf("default window is not resizable: %#x", style)
+	if style := nativeWindowStyle(Config{}, true); style&wsThickFrame == 0 || style&wsMaximizeBox == 0 || style&wsVisible == 0 {
+		t.Fatalf("default visible window missing styles: %#x", style)
+	}
+	if style := nativeWindowStyle(Config{}, false); style&wsVisible != 0 {
+		t.Fatalf("deferred-show window should omit WS_VISIBLE: %#x", style)
 	}
 	resizable := false
-	style := nativeWindowStyle(Config{Resizable: &resizable})
+	style := nativeWindowStyle(Config{Resizable: &resizable}, true)
 	if style&wsThickFrame != 0 || style&wsMaximizeBox != 0 {
 		t.Fatalf("fixed window has resizing styles: %#x", style)
 	}
@@ -173,5 +176,61 @@ func TestFlushPresentDefersWithinFrameInterval(t *testing.T) {
 	host.presentTimer = nil
 	if posts != 0 {
 		t.Fatalf("deferred present posted immediately: %d", posts)
+	}
+}
+
+func TestResetGPUContextReleasesDC(t *testing.T) {
+	previousReleaseDC := releaseDC
+	previousPostMessage := postMessageW
+	var releasedHWND, releasedDC uintptr
+	releaseDC = func(hwnd, dc uintptr) int32 {
+		releasedHWND, releasedDC = hwnd, dc
+		return 1
+	}
+	postMessageW = func(hwnd, msg, wParam, lParam uintptr) int32 { return 1 }
+	t.Cleanup(func() {
+		releaseDC = previousReleaseDC
+		postMessageW = previousPostMessage
+	})
+
+	host := &nativeWindow{
+		hwnd: 10,
+		app:  &application{renderer: &renderer{}},
+		gpu:  &gpuContext{dc: 20},
+	}
+	host.resetGPUContext()
+	if releasedHWND != 10 || releasedDC != 20 {
+		t.Fatalf("ReleaseDC(%d, %d), want ReleaseDC(10, 20)", releasedHWND, releasedDC)
+	}
+	if host.gpu != nil {
+		t.Fatal("GPU context retained after reset")
+	}
+	if !host.frameDirty || !host.frameScheduled {
+		t.Fatal("reset did not schedule a frame with a new DC")
+	}
+}
+
+func TestPresentNowKeepsDirtyWhenPresentFails(t *testing.T) {
+	var posts []uintptr
+	previous := postMessageW
+	postMessageW = func(hwnd, msg, wParam, lParam uintptr) int32 {
+		posts = append(posts, msg)
+		return 1
+	}
+	t.Cleanup(func() { postMessageW = previous })
+
+	host := &nativeWindow{
+		hwnd:          1,
+		frameInterval: windowsFrameInterval,
+		frameDirty:    true,
+		app:           &application{renderer: &renderer{}},
+		gpu:           &gpuContext{}, // dc/context zero → makeCurrent fails
+	}
+	host.presentNow()
+	if !host.frameDirty {
+		t.Fatal("failed present cleared frameDirty; paint would desync from HitTest")
+	}
+	if len(posts) != 1 || posts[0] != wmAppPresent {
+		t.Fatalf("posts = %v, want retry wmAppPresent", posts)
 	}
 }

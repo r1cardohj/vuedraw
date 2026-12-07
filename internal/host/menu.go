@@ -51,12 +51,19 @@ func (app *application) handleMenuSet(payload string) (string, error) {
 	if err := validateMenuItems(items); err != nil {
 		return "", err
 	}
-	app.pendingMenu = items
-	if app.applyNativeMenu == nil {
+	// Application menu is process-wide and owned by the primary window.
+	// Ignore installs from secondary runtimes so they cannot rebuild/tear down
+	// the primary menu while the user is interacting with it.
+	if app.config.Secondary || (app.process != nil && app != app.process.primaryApp) {
+		return "{}", nil
+	}
+	owner := app.shellApp()
+	owner.pendingMenu = items
+	if owner.applyNativeMenu == nil {
 		// Window not up yet; apply when the native window starts.
 		return "{}", nil
 	}
-	if err := app.applyNativeMenu(items); err != nil {
+	if err := owner.applyNativeMenu(items); err != nil {
 		return "", err
 	}
 	return "{}", nil
@@ -205,10 +212,11 @@ func (app *application) dispatchMenuClick(id string) {
 }
 
 func (app *application) flushPendingMenu() {
-	if app.applyNativeMenu == nil || app.pendingMenu == nil {
+	owner := app.shellApp()
+	if owner.applyNativeMenu == nil || owner.pendingMenu == nil {
 		return
 	}
-	if err := app.applyNativeMenu(app.pendingMenu); err != nil {
+	if err := owner.applyNativeMenu(owner.pendingMenu); err != nil {
 		log.Printf("apply pending menu: %v", err)
 	}
 }

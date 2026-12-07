@@ -40,6 +40,11 @@ type application struct {
 	native                *nativeBridgeState
 	commands              *vuedrawnative.Registry
 	config                Config
+	process               *windowProcess
+	windowID              string
+	bundleName            string
+	bundleSource          string
+	nativeSurface         any // *nativeWindow on desktop platforms
 	animationFrames       map[int]goja.Callable
 	animationNextID       int
 	scheduleFrame         func(int)
@@ -78,6 +83,10 @@ type application struct {
 	layoutDirty bool
 	paintOnly   bool
 	dirtyIDs    []int
+	// uiDrainDepth tracks nested processNativeResults. Invokes queued while
+	// draining must not assume the outer loop already saw them — the drain
+	// loop rechecks after promise flushes, and notify() is still posted.
+	uiDrainDepth int
 }
 
 func newApplication(bundlePath string) (*application, error) {
@@ -128,6 +137,8 @@ func newApplicationConfigured(bundleName, bundle string, config Config) (*applic
 		app.invalidate()
 	})
 	app.nativeUI.SetReduceMotion(platformReduceMotion())
+	app.bundleName = bundleName
+	app.bundleSource = bundle
 	app.registerNativeCommands()
 	if err := app.initializeJavaScript(bundleName, bundle); err != nil {
 		return nil, err
@@ -452,6 +463,13 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 		return err
 	}
 	if err := runtime.Set("__vuedrawNative", native); err != nil {
+		return err
+	}
+	windowID := "primary"
+	if app.config.Secondary {
+		windowID = "secondary"
+	}
+	if err := runtime.Set("__vuedrawWindowId", windowID); err != nil {
 		return err
 	}
 	if _, err := runtime.RunScript(bundleName, bundle); err != nil {

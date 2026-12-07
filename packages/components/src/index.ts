@@ -75,7 +75,10 @@ export const Button = defineComponent({
   setup(_, { attrs, emit, slots }) {
     return () => h('button', {
       ...attrs,
-      onClick: (event: unknown) => emit('click', event),
+      onClick: (event: unknown) => {
+        if (attrs.disabled === true || attrs.disabled === '') return
+        emit('click', event)
+      },
     }, slots.default?.())
   },
 })
