@@ -208,6 +208,32 @@ await setApplicationMenu([
 ])
 ```
 
+System tray (`createTray`, `setTrayTooltip`, `setTrayImage`, `setTrayContextMenu`, `destroyTray`, `onTrayClick`, `onTrayMenuClick`) is supported on Windows and macOS on the same UI-thread path. Context menus reuse the menu item model but allow flat top-level leaves (Show / Quit). Left-clicks go to `onTrayClick`; menu selections go to `onTrayMenuClick`. Linux currently returns an unavailable error (no tray backend yet):
+
+```ts
+import {
+  createTray,
+  destroyTray,
+  onTrayClick,
+  onTrayMenuClick,
+  setTrayContextMenu,
+} from '@vuedraw/native'
+
+onTrayClick(() => {
+  /* bring window forward, etc. */
+})
+onTrayMenuClick((id) => {
+  if (id === 'tray.quit') void destroyTray()
+})
+
+await createTray({ tooltip: 'VueDraw' })
+await setTrayContextMenu([
+  { id: 'tray.show', label: 'Show' },
+  { type: 'separator' },
+  { id: 'tray.quit', label: 'Quit' },
+])
+```
+
 Applications are Go modules: `main.go` calls `vuedraw.NewApp`/`App.Run` from `github.com/r1cardohj/vuedraw`, and `commands.go` registers an `app.echo` example through `native.Register`. `npm run dev` and `npm run build` compile this module, so your commands are always part of the executable. Custom commands use the same Promise-based `invoke` API. Restart `npm run dev` after changing Go code.
 
 ## Repository layout

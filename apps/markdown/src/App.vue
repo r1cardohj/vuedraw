@@ -18,7 +18,19 @@
 
 <script setup lang="ts">
 import { computed, ref } from '@vuedraw/core'
-import { onMenuClick, openFile, readFile, saveFile, setApplicationMenu, writeFile } from '@vuedraw/native'
+import {
+  createTray,
+  destroyTray,
+  onMenuClick,
+  onTrayClick,
+  onTrayMenuClick,
+  openFile,
+  readFile,
+  saveFile,
+  setApplicationMenu,
+  setTrayContextMenu,
+  writeFile,
+} from '@vuedraw/native'
 
 const draft = ref('# Hello Markdown\n\nType on the left, see the preview on the right.\n\nSome **bold**, *italic*, and `inline code` in one paragraph.\n\n- [x] Go parser\n- [ ] TextArea\n\n```go\nfmt.Println("hi")\n```\n\n| Strategy | Per token |\n|:--|--:|\n| Re-parse all | O(n) |\n| **MyGo** | O(open block) |\n\n[Read the guide](https://example.com/guide), or [mail us](mailto:hi@example.com).\n\n![Go gopher](https://go.dev/doc/gopher/frontpage.png)\n')
 const filePath = ref('')
@@ -162,6 +174,36 @@ void setApplicationMenu([
 ]).catch((error) => {
   status.value = `Menu failed: ${error instanceof Error ? error.message : String(error)}`
 })
+
+function handleTrayMenuClick(id: string): void {
+  switch (id) {
+    case 'tray.show':
+      status.value = 'Tray → Show (window focus placeholder)'
+      break
+    case 'tray.quit':
+      status.value = 'Tray → Quit (placeholder — close the window to exit)'
+      void destroyTray().catch(() => {})
+      break
+  }
+}
+
+onTrayClick(() => {
+  status.value = 'Tray icon clicked'
+})
+onTrayMenuClick(handleTrayMenuClick)
+
+void createTray({ tooltip: 'VueDraw Markdown' })
+  .then(() =>
+    setTrayContextMenu([
+      { id: 'tray.show', label: 'Show' },
+      { type: 'separator' },
+      { id: 'tray.quit', label: 'Quit' },
+    ]),
+  )
+  .catch((error) => {
+    // Linux / headless hosts may stub tray — keep the markdown demo usable.
+    status.value = `Tray unavailable: ${error instanceof Error ? error.message : String(error)}`
+  })
 </script>
 
 <style>

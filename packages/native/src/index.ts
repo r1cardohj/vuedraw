@@ -2,6 +2,7 @@ export * from './fs'
 export * from './fetch'
 export * from './dialog'
 export * from './menu'
+export * from './tray'
 export { invoke } from './invoke'
 import { invoke } from './invoke'
 

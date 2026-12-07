@@ -90,6 +90,10 @@ func (host *nativeWindow) clearCocoaMenu() {
 }
 
 func buildCocoaMenu(host *nativeWindow, items []menuItem, title string, nextTag *uintptr, ids map[uintptr]string) (objc.ID, error) {
+	return buildCocoaMenuWithAction(host, items, title, nextTag, ids, selector("vuedrawMenuAction:"))
+}
+
+func buildCocoaMenuWithAction(host *nativeWindow, items []menuItem, title string, nextTag *uintptr, ids map[uintptr]string, action objc.SEL) (objc.ID, error) {
 	menu := objc.ID(objc.GetClass("NSMenu")).Send(selector("alloc")).Send(selector("initWithTitle:"), nsString(title))
 	if menu == 0 {
 		return 0, fmt.Errorf("create NSMenu %q", title)
@@ -99,7 +103,7 @@ func buildCocoaMenu(host *nativeWindow, items []menuItem, title string, nextTag 
 		case "separator":
 			menu.Send(selector("addItem:"), objc.ID(objc.GetClass("NSMenuItem")).Send(selector("separatorItem")))
 		case "submenu":
-			submenu, err := buildCocoaMenu(host, item.Submenu, item.Label, nextTag, ids)
+			submenu, err := buildCocoaMenuWithAction(host, item.Submenu, item.Label, nextTag, ids, action)
 			if err != nil {
 				menu.Send(selector("release"))
 				return 0, err
@@ -117,7 +121,7 @@ func buildCocoaMenu(host *nativeWindow, items []menuItem, title string, nextTag 
 			key, mask := cocoaKeyEquivalent(item.Accelerator)
 			menuItem := objc.ID(objc.GetClass("NSMenuItem")).Send(selector("alloc")).Send(
 				selector("initWithTitle:action:keyEquivalent:"),
-				nsString(item.Label), selector("vuedrawMenuAction:"), nsString(key),
+				nsString(item.Label), action, nsString(key),
 			)
 			if mask != 0 {
 				menuItem.Send(selector("setKeyEquivalentModifierMask:"), mask)

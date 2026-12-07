@@ -34,10 +34,15 @@ type pendingUIInvoke struct {
 // uiThreadMethods must run on the platform UI thread (Win32 message pump /
 // Cocoa main queue). Expand this set as more modal/native-UI APIs land.
 var uiThreadMethods = map[string]struct{}{
-	"dialog.openFile":      {},
-	"dialog.saveFile":      {},
-	"dialog.openDirectory": {},
-	"menu.set":             {},
+	"dialog.openFile":       {},
+	"dialog.saveFile":       {},
+	"dialog.openDirectory":  {},
+	"menu.set":              {},
+	"tray.create":           {},
+	"tray.setTooltip":       {},
+	"tray.setImage":         {},
+	"tray.setContextMenu":   {},
+	"tray.destroy":          {},
 }
 
 func runsOnUIThread(method string) bool {
@@ -185,6 +190,7 @@ func (app *application) registerNativeCommands() {
 	}))
 	app.registerDialogCommands()
 	app.registerMenuCommands()
+	app.registerTrayCommands()
 	commands := app.config.Commands
 	if commands == nil {
 		commands = vuedrawnative.Default

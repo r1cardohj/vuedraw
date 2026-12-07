@@ -411,6 +411,7 @@ func (host *nativeWindow) run() error {
 	host.hwnd = hwnd
 	host.app.dialogOwner = hwnd
 	host.installMenuSupport()
+	host.installTraySupport()
 	host.frameInterval = host.displayFrameInterval()
 	// Drain frames/timers queued during JS init now that PostMessage has a target.
 	host.app.flushPendingTimers()
@@ -912,12 +913,20 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		}
 		return defWindowProcW(hwnd, message, wParam, lParam)
 	case wmCommand:
+		if host.handleTrayCommand(wParam) {
+			return 0
+		}
 		if host.handleMenuCommand(wParam) {
 			return 0
 		}
 		return defWindowProcW(hwnd, message, wParam, lParam)
 	case wmClose:
 		destroyWindow(hwnd)
+		return 0
+	case wmAppTray:
+		if controller, ok := host.app.nativeTray.(*windowsTrayController); ok && controller != nil {
+			controller.handleCallback(lParam)
+		}
 		return 0
 	case wmAppNativeResult:
 		if err := host.app.processNativeResults(); err != nil {
@@ -936,6 +945,9 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		}
 		return 0
 	case wmDestroy:
+		if host.app.nativeTray != nil {
+			_ = host.app.nativeTray.destroy()
+		}
 		host.clearWindowsMenu()
 		host.app.cancelAnimationFrames()
 		host.app.cancelTimers()

@@ -50,6 +50,10 @@ type application struct {
 	applyNativeMenu       func([]menuItem) error
 	pendingMenu           []menuItem
 	menuCommandIDs        map[uint16]string
+	nativeTray            nativeTrayController
+	pendingTray           *trayOptions
+	pendingTrayMenu       []menuItem
+	trayCommandIDs        map[uint16]string
 	nativeUI              *ui.Engine
 	nativeRoots           []*ui.Node
 	nativeNodes           map[int]*ui.Node

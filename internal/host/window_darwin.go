@@ -54,6 +54,7 @@ type nativeWindow struct {
 	scale          float64
 	closed         bool
 	menuState      *darwinMenuState
+	trayController *darwinTrayController
 }
 
 func cocoaHost(self objc.ID) *nativeWindow {
@@ -117,6 +118,8 @@ func registerCocoaClasses() error {
 				{Cmd: selector("vuedrawNativeResults"), Fn: cocoaNativeResults},
 				{Cmd: selector("vuedrawReload"), Fn: cocoaReload},
 				{Cmd: selector("vuedrawMenuAction:"), Fn: cocoaMenuAction},
+				{Cmd: selector("vuedrawTrayButtonAction:"), Fn: cocoaTrayButtonAction},
+				{Cmd: selector("vuedrawTrayMenuAction:"), Fn: cocoaTrayMenuAction},
 			},
 		)
 	})
@@ -180,6 +183,7 @@ func runNativeWindow(app *application) error {
 		)
 	}
 	host.installMenuSupport()
+	host.installTraySupport()
 	app.native.notify()
 
 	title := app.config.Title
@@ -257,6 +261,9 @@ func (host *nativeWindow) close() {
 		return
 	}
 	host.closed = true
+	if host.app.nativeTray != nil {
+		_ = host.app.nativeTray.destroy()
+	}
 	host.clearCocoaMenu()
 	if host.displayLink != 0 {
 		host.displayLink.Send(selector("invalidate"))
@@ -662,9 +669,6 @@ func cocoaDrawRect(self objc.ID, _ objc.SEL, _ nsRect) {
 }
 
 func cocoaAcceptsFirstResponder(_ objc.ID, _ objc.SEL) bool { return true }
-
-// nsEventModifierFlagControl is NSEventModifierFlagControl from NSEvent.h.
-const nsEventModifierFlagControl = 1 << 18
 
 func cocoaMouseDown(self objc.ID, _ objc.SEL, event objc.ID) {
 	if host := cocoaHost(self); host != nil {
