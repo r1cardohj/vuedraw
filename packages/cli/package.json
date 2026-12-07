@@ -1,6 +1,11 @@
 {
   "name": "@vuedraw/cli",
   "version": "0.1.2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/r1cardohj/vuedraw.git",
+    "directory": "packages/cli"
+  },
   "publishConfig": {
     "access": "public"
   },

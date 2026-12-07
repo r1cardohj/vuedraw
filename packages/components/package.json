@@ -1,6 +1,11 @@
 {
   "name": "@vuedraw/components",
   "version": "0.1.2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/r1cardohj/vuedraw.git",
+    "directory": "packages/components"
+  },
   "publishConfig": {
     "access": "public"
   },
