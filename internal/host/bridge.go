@@ -33,6 +33,7 @@ type application struct {
 	layout                goja.Callable
 	transitionEnd         goja.Callable
 	dragEvent             goja.Callable
+	menuClick             goja.Callable
 	renderer              *renderer
 	invalidate            func()
 	reloadChannel         <-chan string
@@ -46,6 +47,9 @@ type application struct {
 	frameTimestamp        func() float64
 	writeClipboard        func(string) error
 	dialogOwner           uintptr // HWND on Windows; unused elsewhere
+	applyNativeMenu       func([]menuItem) error
+	pendingMenu           []menuItem
+	menuCommandIDs        map[uint16]string
 	nativeUI              *ui.Engine
 	nativeRoots           []*ui.Node
 	nativeNodes           map[int]*ui.Node
@@ -481,6 +485,7 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	app.layout, _ = goja.AssertFunction(desktop.Get("layout"))
 	app.transitionEnd, _ = goja.AssertFunction(desktop.Get("transitionEnd"))
 	app.dragEvent, _ = goja.AssertFunction(desktop.Get("dragEvent"))
+	app.menuClick, _ = goja.AssertFunction(desktop.Get("menuClick"))
 	if app.nativeEnabled {
 		return app.renderNative()
 	}

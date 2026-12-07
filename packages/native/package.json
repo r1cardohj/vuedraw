@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./fs": "./src/fs.ts",
     "./http": "./src/fetch.ts",
-    "./dialog": "./src/dialog.ts"
+    "./dialog": "./src/dialog.ts",
+    "./menu": "./src/menu.ts"
   }
 }
