@@ -1,0 +1,17 @@
+{
+  "name": "vuedraw-docs",
+  "private": true,
+  "type": "module",
+  "description": "VuePress documentation site for VueDraw (publish / standalone build entry).",
+  "scripts": {
+    "dev": "vuepress dev .",
+    "build": "vuepress build ."
+  },
+  "devDependencies": {
+    "@vuepress/bundler-vite": "2.0.0-rc.33",
+    "@vuepress/theme-default": "2.0.0-rc.33",
+    "sass": "^1.77.0",
+    "vue": "^3.5.46",
+    "vuepress": "2.0.0-rc.33"
+  }
+}
