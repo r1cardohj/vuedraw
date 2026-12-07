@@ -22,11 +22,14 @@ const components = [
   ['TransitionGroup', '/components/transition-group.html'],
 ] as const
 
+// GitHub Pages project site lives at /vuedraw/; local preview keeps '/'.
+const docsBase = process.env.VUEDRAW_DOCS_BASE || '/'
+
 export default defineUserConfig({
   lang: 'en-US',
   title: 'VueDraw',
   description: 'Experimental desktop UI framework — Vue SFC, goja, and a native Go host.',
-  base: '/',
+  base: docsBase,
   // Keep the how-to as a file but out of the site nav/pages.
   pagePatterns: ['**/*.md', '!.vuepress', '!README-DOCS.md'],
   // theme-default emits nested `var(var(--…))` tokens that lightningcss minify rejects
@@ -40,7 +43,7 @@ export default defineUserConfig({
   theme: defaultTheme({
     repo: 'https://github.com/r1cardohj/vuedraw',
     docsDir: 'docs',
-    docsBranch: 'cursor/vuepress-docs-701f',
+    docsBranch: 'master',
     editLink: false,
     contributors: false,
     lastUpdated: false,
