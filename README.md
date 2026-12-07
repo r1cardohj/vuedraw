@@ -118,13 +118,22 @@ Vue updates are serialized into a declaration tree with stable node IDs. `intern
 
 ## Checks
 
+GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `master`/`main`:
+
+- **Go** on Ubuntu: `go test ./...`, root `go vet`, and the same app-module vets/`go test` steps as `npm run test:go` (plus `apps/styles` vet). Pango/Cairo are installed so Linux text tests can run headlessly.
+- **JavaScript** on Ubuntu: `npm ci`, `npm run build:cli`, `npm run test:unit` (Vitest), and `npm run typecheck`.
+
+CI does **not** open Win32/Cocoa windows, exercise GPU backends, or run the PowerShell desktop smokes. Those need a real Windows or macOS machine.
+
+Locally:
+
 ```bash
 npm test
 npm run typecheck
 go vet ./...
 ```
 
-`npm test` runs all Vitest suites, followed by the Go test suite.
+`npm test` runs all Vitest suites, followed by the Go test suite. Build the CLI first (`npm run build:cli`) if Vitest scaffold coverage is needed on a clean checkout.
 
 On Windows, `npm run test:release` builds the CLI and Counter, launches the standalone embedded executable, then verifies that a split build loads its external `app.js`. The test checks window titles, dimensions, minimum sizes, and resizable styles, and closes every process it starts.
 
