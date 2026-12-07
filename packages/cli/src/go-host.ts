@@ -4,15 +4,48 @@ import { rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { loadVuedrawConfig, type NativeFeature } from './window-config.ts'
 
-function runGo(cwd: string, args: string[]): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn('go', args, { cwd, stdio: 'inherit' })
+const goRetryLimit = 3
+const transientGoFailure =
+  /sum\.golang\.org|proxy\.golang\.org|INTERNAL_ERROR|verifying module|i\/o timeout|connection reset|TLS handshake timeout|temporary failure|server misbehaving|EOF/i
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function runGo(cwd: string, args: string[], attempt = 1): Promise<void> {
+  const { code, signal, text } = await new Promise<{
+    code: number | null
+    signal: NodeJS.Signals | null
+    text: string
+  }>((resolve, reject) => {
+    const child = spawn('go', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
+    let text = ''
+    child.stdout?.on('data', (chunk: Buffer | string) => {
+      process.stdout.write(chunk)
+      text += chunk.toString()
+    })
+    child.stderr?.on('data', (chunk: Buffer | string) => {
+      process.stderr.write(chunk)
+      text += chunk.toString()
+    })
     child.once('error', reject)
-    child.once('exit', (code, signal) => {
-      if (code === 0) resolve()
-      else reject(new Error(`go exited with ${signal ?? `code ${code}`}`))
+    child.once('exit', (exitCode, exitSignal) => {
+      resolve({ code: exitCode, signal: exitSignal, text })
     })
   })
+
+  if (code === 0) return
+
+  if (attempt < goRetryLimit && transientGoFailure.test(text)) {
+    const delayMs = 1000 * 2 ** (attempt - 1)
+    console.error(
+      `go ${args.join(' ')} failed with a transient module/network error; retrying in ${delayMs}ms (attempt ${attempt + 1}/${goRetryLimit})`,
+    )
+    await sleep(delayMs)
+    return runGo(cwd, args, attempt + 1)
+  }
+
+  throw new Error(`go exited with ${signal ?? `code ${code}`}`)
 }
 
 const embeddedBundleSource = `package main
