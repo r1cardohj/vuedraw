@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VueDraw demo</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        background: #f3f4f6;
+        overflow: hidden;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+      }
+      #status {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        color: #6b7280;
+        font: 13px/1.4 system-ui, sans-serif;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="status">loading…</div>
+    <canvas id="demo"></canvas>
+    <script src="./wasm_exec.js"></script>
+    <script type="module">
+      import { mount } from './presenter.js'
+
+      const params = new URLSearchParams(location.search)
+      const demo = params.get('demo') || 'button'
+      const height = Number(params.get('height') || '220')
+      const canvas = document.getElementById('demo')
+      const status = document.getElementById('status')
+      canvas.style.height = `${height}px`
+
+      mount('demo', './bundles/demos.js', { __vuedrawDemo: demo })
+        .then(() => {
+          status.remove()
+        })
+        .catch((error) => {
+          status.textContent = `boot failed: ${error?.message || error}`
+        })
+    </script>
+  </body>
+</html>

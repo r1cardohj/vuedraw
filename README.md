@@ -269,6 +269,18 @@ The `apps/windows` example exercises the full multi-window lifecycle: open, focu
 
 Applications are Go modules: `main.go` calls `vuedraw.NewApp`/`App.Run` from `github.com/r1cardohj/vuedraw`, and `commands.go` registers an `app.echo` example through `native.Register`. `npm run dev` and `npm run build` compile this module, so your commands are always part of the executable. Custom commands use the same Promise-based `invoke` API. Restart `npm run dev` after changing Go code.
 
+## Documentation site
+
+VuePress 2 docs live under `docs/` (one component per page; shell APIs under `docs/shell/`). Preview:
+
+```bash
+npm install
+npm run build:wasm    # js/wasm host + per-component demo bundles
+npm run docs:dev      # http://localhost:8080
+```
+
+Static build: `npm run docs:build` → `docs/.vuepress/dist`. See `docs/README-DOCS.md`.
+
 ## Repository layout
 
 ```text
@@ -284,12 +296,14 @@ apps/todo/                   Todo input and list example
 apps/canvas/                 Canvas drawing and context menu example
 apps/paint/                  Pointer painting with layered canvases
 apps/windows/                Multi-window lifecycle example
+docs/                        VuePress documentation site
+web/wasm/                    js/wasm host, gallery, and embed page
 vuedraw.go, bundle.go        Public Go library: NewApp/Run and bundle loading
 internal/ui/                 Platform-independent Go layout, scrolling, and display lists
 internal/host/               goja and the custom Windows/macOS backends
 cmd/vuedraw-host/            Generic host entry point
 native/                      Public Go command registry
-scripts/                     Desktop smoke checks
+scripts/                     Desktop smoke checks and wasm/docs helpers
 ```
 
 See `internal/host/README.md` for the current native architecture. All documentation is descriptive of the current experiment and does not constitute a compatibility promise.

@@ -12,3 +12,7 @@ desktop/generated/
 web/wasm/vuedraw.wasm
 web/wasm/wasm_exec.js
 web/wasm/bundles/
+docs/.vuepress/.cache/
+docs/.vuepress/.temp/
+docs/.vuepress/dist/
+docs/.vuepress/public/wasm/

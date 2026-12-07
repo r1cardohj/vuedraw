@@ -39,8 +39,10 @@ component means a `web/demos/components/<Name>Demo.vue`, an entry in
 - `internal/text/engine_js.go` measures text through the page:
   `vuedrawMeasureRuns` walks rune prefixes with canvas `measureText`, so
   advances keep kerning. Line breaking is a greedy word/CJK break.
-- `web/wasm/main.js` presents the display list with Canvas2D: rounded rects,
-  borders, clips, shadows, and `fillText` for whole strings.
+- `web/wasm/presenter.js` presents the display list with Canvas2D: rounded
+  rects, borders, clips, shadows, and `fillText` for whole strings. The
+  backing store is sized to `CSS box × devicePixelRatio`; drawing uses a DPR
+  transform so layout stays in CSS pixels while Retina screens stay sharp.
 
 ## Spike limitations
 
@@ -50,6 +52,5 @@ component means a `web/demos/components/<Name>Demo.vue`, an entry in
   dialogs/menus/tray/multi-window are not wired up; window operations report
   unavailable. Input/TextArea/ContextMenu demos wait for those bridges;
   Canvas/Image/Markdown wait for canvas drawing and native commands.
-- No devicePixelRatio scaling yet.
 - Headless Chrome's `Page.captureScreenshot` can lag the canvas; use
   `canvas.toDataURL()` when verifying pixels.
