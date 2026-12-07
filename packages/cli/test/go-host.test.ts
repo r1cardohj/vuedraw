@@ -35,6 +35,22 @@ it('builds a generated application Go module', async () => {
   }
 }, 120_000)
 
+it('cross-compiles a Windows host from another platform', async () => {
+  const name = `go-host-windows-${Date.now()}`
+  const result = await createNewApplication(path.join(repositoryRoot, 'apps'), name, '0.0.0')
+  try {
+    await appendFile(
+      path.join(result.directory, 'go.mod'),
+      `\nreplace github.com/r1cardohj/vuedraw => ${repositoryRoot.replace(/\\/g, '/')}\n`,
+    )
+    const executable = path.join(result.directory, 'node_modules', '.vuedraw', 'windows-host.exe')
+    await buildGoHost(result.directory, executable, true, false, { goos: 'windows', goarch: 'amd64' })
+    expect((await readFile(executable)).subarray(0, 2).toString()).toBe('MZ')
+  } finally {
+    await rm(result.directory, { recursive: true, force: true })
+  }
+}, 120_000)
+
 it('embeds the application bundle for a standalone build', async () => {
   const name = `go-host-embed-${Date.now()}`
   const result = await createNewApplication(path.join(repositoryRoot, 'apps'), name, '0.0.0')

@@ -11,15 +11,58 @@ export interface ReleaseOptions {
   executablePath: string
   platform?: NodeJS.Platform
   architecture?: string
+  hostPlatform?: NodeJS.Platform
+  outputDirectory?: string
   runCommand?: (command: string, args: string[]) => Promise<void>
 }
+
+export interface ReleaseTarget {
+  platform: 'darwin' | 'win32'
+  architecture: 'arm64' | 'x64'
+  goos: 'darwin' | 'windows'
+  goarch: 'arm64' | 'amd64'
+  directory: string
+}
+
+export function parseReleaseTargets(value?: string, platform = process.platform, architecture = process.arch): ReleaseTarget[] {
+  if (!value) {
+    if (platform !== 'darwin' && platform !== 'win32') throw new Error(`vuedraw release does not support ${platform} yet`)
+    return parseReleaseTargets(`${platform === 'darwin' ? 'darwin' : 'windows'}/${architecture === 'arm64' ? 'arm64' : 'amd64'}`, platform, architecture)
+  }
+  const targets: ReleaseTarget[] = []
+  const seen = new Set<string>()
+  for (const item of value.split(',')) {
+    const [rawPlatform, rawArchitecture, extra] = item.trim().split('/')
+    const targetPlatform = rawPlatform === 'darwin' || rawPlatform === 'macos' ? 'darwin' : rawPlatform === 'windows' ? 'win32' : undefined
+    const targetArchitecture = rawArchitecture === 'arm64' || rawArchitecture === 'amd64' || rawArchitecture === 'x64' ? rawArchitecture : undefined
+    if (!targetPlatform || !targetArchitecture || extra !== undefined) {
+      throw new Error(`Invalid release target "${item}"; use darwin/arm64, darwin/amd64, windows/amd64 or windows/arm64`)
+    }
+    const goarch = targetArchitecture === 'x64' ? 'amd64' : targetArchitecture
+    const outputArchitecture = goarch === 'amd64' ? 'x64' : 'arm64'
+    const key = `${targetPlatform}/${goarch}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    targets.push({
+      platform: targetPlatform,
+      architecture: outputArchitecture,
+      goos: targetPlatform === 'darwin' ? 'darwin' : 'windows',
+      goarch,
+      directory: `${targetPlatform === 'darwin' ? 'darwin' : 'windows'}-${goarch}`,
+    })
+  }
+  if (targets.length === 0) throw new Error('--platform requires at least one release target')
+  return targets
+}
+
+export class MissingCommandError extends Error {}
 
 function run(command: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: 'inherit' })
     child.once('error', (error) => {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT' && command === 'makensis') {
-        reject(new Error('NSIS is required to create Windows installers; makensis was not found on PATH'))
+        reject(new MissingCommandError('makensis was not found on PATH'))
         return
       }
       reject(error)
@@ -106,12 +149,18 @@ SectionEnd
 `
 }
 
-async function packageMac(options: Required<Omit<ReleaseOptions, 'runCommand'>> & {
+interface PackagingOptions extends ReleaseOptions {
+  platform: NodeJS.Platform
+  architecture: string
+  hostPlatform: NodeJS.Platform
+  outputDirectory: string
   productName: string
   identifier: string
-  outputDirectory: string
+  publisher: string
   runCommand: (command: string, args: string[]) => Promise<void>
-}): Promise<string> {
+}
+
+async function packageMac(options: PackagingOptions): Promise<string | null> {
   const appBundle = path.join(options.outputDirectory, `${options.productName}.app`)
   const contents = path.join(appBundle, 'Contents')
   const executableName = path.basename(options.executablePath)
@@ -138,6 +187,10 @@ async function packageMac(options: Required<Omit<ReleaseOptions, 'runCommand'>> 
 `)
   await cp(options.executablePath, path.join(contents, 'MacOS', executableName))
   await chmod(path.join(contents, 'MacOS', executableName), 0o755)
+  if (options.hostPlatform !== 'darwin') {
+    console.warn(`Skipping ${options.appName} DMG: disk images and macOS signing require a macOS host`)
+    return null
+  }
 
   const outputPath = path.join(options.outputDirectory, `${options.appName}-${options.version}-macos-${options.architecture}.dmg`)
   const staging = path.join(options.appDirectory, 'node_modules', '.vuedraw', 'release-dmg')
@@ -157,13 +210,7 @@ async function packageMac(options: Required<Omit<ReleaseOptions, 'runCommand'>> 
   return outputPath
 }
 
-async function packageWindows(options: Required<Omit<ReleaseOptions, 'runCommand'>> & {
-  productName: string
-  identifier: string
-  publisher: string
-  outputDirectory: string
-  runCommand: (command: string, args: string[]) => Promise<void>
-}): Promise<string> {
+async function packageWindows(options: PackagingOptions): Promise<string> {
   const outputPath = path.join(options.outputDirectory, `${options.appName}-${options.version}-windows-${options.architecture}-setup.exe`)
   const scriptPath = path.join(options.appDirectory, 'node_modules', '.vuedraw', 'release.nsi')
   await mkdir(path.dirname(scriptPath), { recursive: true })
@@ -180,20 +227,29 @@ async function packageWindows(options: Required<Omit<ReleaseOptions, 'runCommand
   return outputPath
 }
 
-export async function packageApplication(options: ReleaseOptions): Promise<string> {
+export async function packageApplication(options: ReleaseOptions): Promise<string | null> {
   if (!existsSync(options.executablePath)) throw new Error(`Release executable does not exist: ${options.executablePath}`)
   const platform = options.platform ?? process.platform
   const architecture = options.architecture ?? process.arch
+  const hostPlatform = options.hostPlatform ?? process.platform
   const runCommand = options.runCommand ?? run
   const config = await loadVuedrawConfig(path.join(options.appDirectory, 'vuedraw.config.json'))
   const productName = config?.release?.name || config?.window?.title || options.appName
   const identifier = bundleIdentifier(options.appName, config?.release?.identifier)
   const publisher = config?.release?.publisher || productName
-  const outputDirectory = path.join(options.appDirectory, 'dist', 'release')
+  const outputDirectory = options.outputDirectory ?? path.join(options.appDirectory, 'dist', 'release')
   await mkdir(outputDirectory, { recursive: true })
 
-  const common = { ...options, platform, architecture, productName, identifier, publisher, outputDirectory, runCommand }
+  const common = { ...options, platform, architecture, hostPlatform, productName, identifier, publisher, outputDirectory, runCommand }
   if (platform === 'darwin') return packageMac(common)
-  if (platform === 'win32') return packageWindows(common)
+  if (platform === 'win32') {
+    try {
+      return await packageWindows(common)
+    } catch (error) {
+      if (!(error instanceof MissingCommandError)) throw error
+      console.warn(`Skipping ${options.appName} Windows installer: install NSIS and make makensis available on PATH`)
+      return null
+    }
+  }
   throw new Error(`vuedraw release does not support ${platform} yet`)
 }

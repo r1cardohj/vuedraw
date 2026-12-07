@@ -11,7 +11,7 @@ import { acquireDevelopmentLock } from './development-lock.ts'
 import { createNewApplication, initApplication } from './scaffold.ts'
 import { appendApplicationBundle } from './single.ts'
 import { buildGoHost } from './go-host.ts'
-import { packageApplication } from './release.ts'
+import { packageApplication, parseReleaseTargets } from './release.ts'
 
 function stopProcess(child) {
   return new Promise((resolve) => {
@@ -108,9 +108,14 @@ async function main() {
     throw new Error('Usage: vuedraw <new|init|dev|build|release> [options]')
   }
   const hostFlag = args.indexOf('--host')
+  const platformFlag = args.indexOf('--platform')
   const split = args.includes('--split')
   if (split && args.includes('--single')) throw new Error('--split and --single cannot be used together')
   if (command === 'release' && split) throw new Error('vuedraw release always embeds the application bundle; use vuedraw build --split for a split build')
+  if (command === 'release' && hostFlag >= 0) throw new Error('vuedraw release builds each target from source and does not support --host')
+  if (command !== 'release' && platformFlag >= 0) throw new Error('--platform is only available with vuedraw release')
+  if (platformFlag >= 0 && !args[platformFlag + 1]) throw new Error('--platform requires a comma-separated target list')
+  const releaseTargets = command === 'release' ? parseReleaseTargets(platformFlag >= 0 ? args[platformFlag + 1] : undefined) : []
   const options = {
     hostPath: hostFlag >= 0 ? args[hostFlag + 1] : null,
     split,
@@ -131,6 +136,33 @@ async function main() {
   }
 
   await viteBuild({ configFile })
+  if (command === 'release') {
+    if (typeof packageJson.version !== 'string' || !packageJson.version) throw new Error('The application package must have a version')
+    for (const target of releaseTargets) {
+      const releaseDirectory = path.join(appDirectory, 'dist', 'release', target.directory)
+      const executableName = target.platform === 'win32' ? `${appName}.exe` : appName
+      const executablePath = path.join(releaseDirectory, executableName)
+      const hostName = `${appName}-host-${target.directory}${target.platform === 'win32' ? '.exe' : ''}`
+      const hostPath = path.join(appDirectory, 'node_modules', '.vuedraw', hostName)
+      await mkdir(releaseDirectory, { recursive: true })
+      await buildGoHost(appDirectory, hostPath, true, true, target)
+      await copyFile(hostPath, executablePath)
+      console.log(`Desktop application (${target.directory}): ${executablePath}`)
+      const installerPath = await packageApplication({
+        appDirectory,
+        appName,
+        version: packageJson.version,
+        executablePath,
+        platform: target.platform,
+        architecture: target.architecture,
+        outputDirectory: releaseDirectory,
+      })
+      if (installerPath) console.log(`Installer (${target.directory}): ${installerPath}`)
+    }
+    await rm(bundlePath)
+    return
+  }
+
   const executableName = process.platform === 'win32' ? `${appName}.exe` : appName
   const executablePath = path.join(outputDirectory, executableName)
   let hostPath = options.hostPath ? path.resolve(options.hostPath) : null
@@ -150,15 +182,6 @@ async function main() {
     await rm(bundlePath)
   }
   console.log(`Desktop application: ${executablePath}`)
-  if (command === 'release') {
-    const installerPath = await packageApplication({
-      appDirectory,
-      appName,
-      version: packageJson.version,
-      executablePath,
-    })
-    console.log(`Installer: ${installerPath}`)
-  }
 }
 
 main().catch((error) => {

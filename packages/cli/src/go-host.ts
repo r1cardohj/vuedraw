@@ -4,9 +4,18 @@ import { rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { loadVuedrawConfig, type NativeFeature } from './window-config.ts'
 
-function runGo(cwd: string, args: string[]): Promise<void> {
+export interface GoBuildTarget {
+  goos: 'darwin' | 'windows'
+  goarch: 'arm64' | 'amd64'
+}
+
+function runGo(cwd: string, args: string[], target?: GoBuildTarget): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn('go', args, { cwd, stdio: 'inherit' })
+    const child = spawn('go', args, {
+      cwd,
+      stdio: 'inherit',
+      env: target ? { ...process.env, GOOS: target.goos, GOARCH: target.goarch, CGO_ENABLED: '0' } : process.env,
+    })
     child.once('error', reject)
     child.once('exit', (code, signal) => {
       if (code === 0) resolve()
@@ -55,6 +64,7 @@ export async function buildGoHost(
   executablePath: string,
   release: boolean,
   embedBundle = false,
+  target?: GoBuildTarget,
 ): Promise<void> {
   if (!existsSync(path.join(appDirectory, 'go.mod'))) {
     throw new Error('Building requires a go.mod in the application root (see the scaffolded main.go and commands.go)')
@@ -70,14 +80,14 @@ export async function buildGoHost(
   }
   await writeFile(nativeGeneratedFile, nativeFeatureSource(config?.native?.features ?? []), 'utf-8')
   try {
-    await runGo(appDirectory, ['mod', 'tidy'])
+    await runGo(appDirectory, ['mod', 'tidy'], target)
     const args = ['build']
     if (release) {
       const linkerFlags = process.platform === 'win32' ? '-s -w -H=windowsgui' : '-s -w'
       args.push('-trimpath', `-ldflags=${linkerFlags}`)
     }
     args.push('-o', executablePath, '.')
-    await runGo(appDirectory, args)
+    await runGo(appDirectory, args, target)
   } finally {
     await rm(nativeGeneratedFile, { force: true })
     if (embedBundle) await rm(generatedFile, { force: true })
