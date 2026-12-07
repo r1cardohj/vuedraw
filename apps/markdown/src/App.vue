@@ -3,8 +3,8 @@
     <View class="toolbar">
       <Button class="tool" @click="openMarkdown">Open</Button>
       <Button class="tool" @click="saveMarkdown">Save</Button>
-      <Button v-if="isPrimaryWindow" class="tool secondary" :disabled="openingWindow" @click="openSecondWindow">New Window</Button>
-      <Button v-if="isPrimaryWindow && childWindowId" class="tool secondary" :disabled="openingWindow" @click="closeSecondWindow">Close Window</Button>
+      <Button v-if="isPrimaryWindow" class="tool secondary" :disabled="windowBusy" @click="openSecondWindow">New Window</Button>
+      <Button v-if="isPrimaryWindow && childWindowId" class="tool secondary" :disabled="windowBusy" @click="closeSecondWindow">Close Window</Button>
       <Button v-if="!isPrimaryWindow" class="tool secondary" @click="closeSelf">Close</Button>
       <Text class="path">{{ pathLabel }}</Text>
     </View>
@@ -47,6 +47,8 @@ const filePath = ref('')
 const status = ref(isPrimaryWindow ? '' : 'Secondary window')
 const childWindowId = ref('')
 const openingWindow = ref(false)
+const closingWindow = ref(false)
+const windowBusy = computed(() => openingWindow.value || closingWindow.value)
 
 const pathLabel = computed(() => {
   if (status.value) return status.value
@@ -163,8 +165,12 @@ function handleMenuClick(id: string): void {
 }
 
 async function openSecondWindow(): Promise<void> {
-  if (openingWindow.value) {
-    status.value = 'Window open already in progress'
+  if (windowBusy.value) {
+    status.value = closingWindow.value ? 'Close already in progress' : 'Window open already in progress'
+    return
+  }
+  if (childWindowId.value) {
+    status.value = `Secondary already open (${childWindowId.value}) — close it first`
     return
   }
   openingWindow.value = true
@@ -181,17 +187,32 @@ async function openSecondWindow(): Promise<void> {
 }
 
 async function closeSecondWindow(): Promise<void> {
+  if (windowBusy.value) {
+    status.value = openingWindow.value ? 'Open already in progress' : 'Close already in progress'
+    return
+  }
   const id = childWindowId.value
   if (!id) {
     status.value = 'No secondary window'
     return
   }
+  closingWindow.value = true
+  status.value = `Closing window ${id}…`
   try {
     await closeWindow(id)
-    childWindowId.value = ''
+    if (childWindowId.value === id) {
+      childWindowId.value = ''
+    }
     status.value = `Closed window ${id}`
   } catch (error) {
-    status.value = `Close window failed: ${error instanceof Error ? error.message : String(error)}`
+    const message = error instanceof Error ? error.message : String(error)
+    // Host close is idempotent for unknown ids; still clear a stale tracked id.
+    if (childWindowId.value === id) {
+      childWindowId.value = ''
+    }
+    status.value = `Close window failed: ${message}`
+  } finally {
+    closingWindow.value = false
   }
 }
 
@@ -206,9 +227,12 @@ async function closeSelf(): Promise<void> {
 if (isPrimaryWindow) {
   onMenuClick(handleMenuClick)
   onWindowClose((id) => {
-    if (id && id === childWindowId.value) {
+    if (!id) return
+    if (id === childWindowId.value) {
       childWindowId.value = ''
-      status.value = `Window ${id} closed`
+      if (!closingWindow.value) {
+        status.value = `Window ${id} closed`
+      }
     }
   })
   void setApplicationMenu([

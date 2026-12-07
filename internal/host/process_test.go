@@ -78,3 +78,37 @@ globalThis.__vuedrawDesktop = {
 		t.Fatalf("closedId = %q", got)
 	}
 }
+
+func TestCloseWindowIdempotentAndClearsSession(t *testing.T) {
+	primary := &application{windowID: "primary"}
+	proc := newWindowProcess(primary, "app.js", "/* empty */")
+	closed := 0
+	proc.closeNative = func(app *application) error {
+		closed++
+		return nil
+	}
+	restored := 0
+	proc.restorePrimaryGraphics = func() { restored++ }
+
+	child := &application{windowID: "window-2", process: proc}
+	proc.mu.Lock()
+	proc.sessions["window-2"] = &windowSession{id: "window-2", app: child, primary: false}
+	proc.mu.Unlock()
+
+	if err := proc.closeWindow("window-2"); err != nil {
+		t.Fatal(err)
+	}
+	if closed != 1 || restored != 1 {
+		t.Fatalf("closeNative=%d restore=%d, want 1/1", closed, restored)
+	}
+	if proc.lookup("window-2") != nil {
+		t.Fatal("session should be removed after close")
+	}
+	// Second close (stale demo id / title-bar already closed) must succeed.
+	if err := proc.closeWindow("window-2"); err != nil {
+		t.Fatalf("idempotent close: %v", err)
+	}
+	if closed != 1 {
+		t.Fatalf("closeNative called again on missing session: %d", closed)
+	}
+}

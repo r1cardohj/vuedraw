@@ -1002,12 +1002,17 @@ func cocoaWindowWillClose(self objc.ID, _ objc.SEL, _ objc.ID) {
 		_ = host.app.process.quit()
 		return
 	}
-	if host.app.process != nil {
+	// closeWindow may have already removed the session and notified JS; only
+	// dispatch when this close still came from the title-bar / AppKit path.
+	if host.app.process != nil && host.app.process.lookup(host.app.windowID) != nil {
 		host.app.process.dispatchWindowClose(host.app.windowID)
 	}
 	host.close()
 	if !host.primary {
 		host.teardownSurface()
+		if host.app.process != nil && host.app.process.restorePrimaryGraphics != nil {
+			host.app.process.restorePrimaryGraphics()
+		}
 	}
 }
 

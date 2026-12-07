@@ -142,22 +142,35 @@ func (proc *windowProcess) closeWindow(id string) error {
 	if id == "" {
 		return fmt.Errorf("window id required")
 	}
+	// Same lock as openWindow: tearing down a secondary's GL/Metal surface
+	// must not race another open/close on the UI thread.
+	proc.openMu.Lock()
+	defer proc.openMu.Unlock()
+
 	proc.mu.Lock()
 	session, ok := proc.sessions[id]
-	proc.mu.Unlock()
 	if !ok {
-		return fmt.Errorf("unknown window %q", id)
+		proc.mu.Unlock()
+		// Idempotent: title-bar close or a prior Close Window may have already
+		// removed the session; treat as success so the demo can clear its id.
+		return nil
 	}
 	if session.primary {
+		proc.mu.Unlock()
 		return proc.quit()
 	}
+	delete(proc.sessions, id)
+	proc.mu.Unlock()
+
 	proc.dispatchWindowClose(id)
 	if proc.closeNative != nil {
 		if err := proc.closeNative(session.app); err != nil {
 			return err
 		}
 	}
-	proc.removeSession(id)
+	if proc.restorePrimaryGraphics != nil {
+		proc.restorePrimaryGraphics()
+	}
 	return nil
 }
 

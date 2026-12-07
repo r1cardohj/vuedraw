@@ -1137,6 +1137,7 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		return 0
 	case wmDestroy:
 		windowsHosts.Delete(hwnd)
+		host.hwnd = 0
 		if host.primary {
 			if host.app.nativeTray != nil {
 				_ = host.app.nativeTray.destroy()
@@ -1154,11 +1155,15 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		host.app.nativeUI.Close()
 		if host.gpu != nil {
 			host.gpu.close()
+			host.gpu = nil
 		}
 		quitProcess := true
 		if host.app.process != nil {
 			host.app.process.removeSession(host.app.windowID)
 			quitProcess = host.primary || host.app.process.sessionCount() == 0
+		}
+		if !host.primary && host.app.process != nil && host.app.process.restorePrimaryGraphics != nil {
+			host.app.process.restorePrimaryGraphics()
 		}
 		if quitProcess {
 			postQuitMessage(0)
