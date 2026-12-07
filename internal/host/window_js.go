@@ -170,16 +170,27 @@ func (s *browserSurface) bindPointerEvents() {
 }
 
 func (s *browserSurface) bindWheelEvents() {
+	opts := js.Global().Get("Object").New()
+	opts.Set("passive", false)
 	s.canvas.Call("addEventListener", "wheel", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		event := args[0]
 		event.Call("preventDefault")
 		x, y := s.eventPosition(event)
-		delta := event.Get("deltaY").Float()
-		if s.app.nativeEnabled && delta != 0 {
-			s.app.nativeUI.Wheel(s.app.nativeUI.HitTest(x, y), delta)
+		raw := event.Get("deltaY").Float()
+		mode := event.Get("deltaMode").Int()
+		pageHeight := s.canvas.Get("clientHeight").Float()
+		delta, immediate := browserWheel(raw, mode, pageHeight)
+		if !s.app.nativeEnabled || delta == 0 {
+			return nil
+		}
+		box := s.app.nativeUI.HitTest(x, y)
+		if immediate {
+			s.app.nativeUI.WheelImmediate(box, delta)
+		} else {
+			s.app.nativeUI.Wheel(box, delta)
 		}
 		return nil
-	}))
+	}), opts)
 }
 
 func (app *application) dispatchBrowserPointer(eventType string, x, y float64) {
