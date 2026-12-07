@@ -9,3 +9,6 @@ desktop/desktop.exe
 desktop/bundle_embed.go
 desktop/generated/
 .DS_Store
+web/wasm/vuedraw.wasm
+web/wasm/wasm_exec.js
+web/wasm/app.js
