@@ -185,6 +185,7 @@ func TestDragBoundsRubberband(t *testing.T) {
 	node := dragFixture()
 	node.Drag.Bounds = &DragBounds{MinX: 0, MaxX: 40}
 	node.Drag.Snap = nil
+	node.Drag.Bounce = 0.35
 	engine.Render([]*Node{node}, 0)
 	engine.Pointer(engine.HitTest(10, 10), "pointerdown", 10, 10)
 	engine.Pointer(nil, "pointermove", 200, 10)
@@ -192,5 +193,41 @@ func TestDragBoundsRubberband(t *testing.T) {
 	got := engine.FindBox(1).X
 	if got <= 40 || got >= 200 {
 		t.Fatalf("rubberband X = %v, want between 40 and 200", got)
+	}
+}
+
+func TestDragBounceZeroHardClampsWithoutFling(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	node := dragFixture()
+	node.Drag = &DragConfig{
+		Axis: "x",
+		Bounds: &DragBounds{MinX: 0, MaxX: 80},
+		Duration: 300,
+		Bounce: 0,
+	}
+	engine.Render([]*Node{node}, 0)
+	engine.Pointer(engine.HitTest(10, 10), "pointerdown", 10, 10)
+	scheduler.current = 16
+	engine.Pointer(nil, "pointermove", 500, 10)
+	if got := engine.FindBox(1).X; got != 80 {
+		t.Fatalf("bounce 0 drag X = %v, want hard clamp 80", got)
+	}
+	scheduler.current = 16.05
+	engine.Pointer(nil, "pointermove", 900, 10)
+	engine.Pointer(nil, "pointerup", 900, 10)
+	if len(scheduler.callbacks) != 0 {
+		t.Fatal("bounce 0 settle at rest should not start a spring frame")
+	}
+	sawSettle := false
+	for _, event := range engine.TakeDragEvents() {
+		if event.Type == "settle" {
+			sawSettle = true
+			if event.X != 80 {
+				t.Fatalf("settle X = %v, want 80", event.X)
+			}
+		}
+	}
+	if !sawSettle {
+		t.Fatal("expected an immediate settle at the clamped offset")
 	}
 }

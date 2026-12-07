@@ -1,15 +1,39 @@
 import { defineComponent, h, nextTick } from '@vue/runtime-core'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, ref } from '@vuedraw/core'
 import { TestHost } from '../../core/test/helpers'
 import { Switch } from '../src/switch'
 import { Progress } from '../src/progress'
 import { Slider } from '../src/slider'
 
+let queue: Map<number, (timestamp: number) => void>
+let nextFrameID: number
+
+function frame(timestamp = 0): void {
+  const callbacks = [...queue.values()]
+  queue.clear()
+  callbacks.forEach((callback) => callback(timestamp))
+}
+
 async function flushRender(): Promise<void> {
   await nextTick()
   await new Promise<void>((resolve) => { setTimeout(resolve, 0) })
 }
+
+beforeEach(() => {
+  queue = new Map()
+  nextFrameID = 1
+  vi.stubGlobal('requestAnimationFrame', (callback: (timestamp: number) => void) => {
+    const id = nextFrameID++
+    queue.set(id, callback)
+    return id
+  })
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => { queue.delete(id) })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 describe('Switch', () => {
   it('toggles and slides the knob with a glass track', async () => {
@@ -70,6 +94,8 @@ describe('Slider', () => {
     const knob = host.frames.at(-1)!.roots[0]!.children[1]!
     host.dragEvent(knob.id, { type: 'start', x: 0, y: 0, vx: 0, vy: 0 })
     host.dragEvent(knob.id, { type: 'move', x: 88, y: 0, vx: 0, vy: 0 })
+    expect(value.value).toBe(0)
+    frame()
     await flushRender()
     expect(value.value).toBeCloseTo(50, 0)
     host.dragEvent(knob.id, { type: 'settle', x: 88, y: 0, vx: 0, vy: 0 })
@@ -87,6 +113,7 @@ describe('Slider', () => {
     host.pointer('click', 100, 10, track.id)
     await flushRender()
     host.dragEvent(knob.id, { type: 'move', x: 88, y: 0, vx: 0, vy: 0 })
+    frame()
     await flushRender()
     expect(value.value).toBeCloseTo(50, 0)
     host.dragEvent(knob.id, { type: 'settle', x: 88, y: 0, vx: 0, vy: 0 })

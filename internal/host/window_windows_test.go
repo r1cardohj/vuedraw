@@ -122,3 +122,56 @@ func TestScheduleFrameBeforeHWNDQueuesPending(t *testing.T) {
 		t.Fatalf("unexpected js timers before HWND: %d", len(host.jsTimers))
 	}
 }
+
+func TestSchedulePresentCoalescesPostedFrames(t *testing.T) {
+	var posts []uintptr
+	previous := postMessageW
+	postMessageW = func(hwnd, msg, wParam, lParam uintptr) int32 {
+		posts = append(posts, msg)
+		return 1
+	}
+	t.Cleanup(func() { postMessageW = previous })
+
+	host := &nativeWindow{hwnd: 1, frameInterval: windowsFrameInterval}
+	host.invalidate()
+	host.invalidate()
+	host.invalidate()
+	if !host.frameDirty {
+		t.Fatal("invalidate did not mark the frame dirty")
+	}
+	if !host.frameScheduled {
+		t.Fatal("invalidate did not schedule a present")
+	}
+	if len(posts) != 1 || posts[0] != wmAppPresent {
+		t.Fatalf("posts = %v, want one wmAppPresent", posts)
+	}
+}
+
+func TestFlushPresentDefersWithinFrameInterval(t *testing.T) {
+	var posts int
+	previous := postMessageW
+	postMessageW = func(hwnd, msg, wParam, lParam uintptr) int32 {
+		posts++
+		return 1
+	}
+	t.Cleanup(func() { postMessageW = previous })
+
+	host := &nativeWindow{
+		hwnd:          1,
+		frameInterval: windowsFrameInterval,
+		lastPresent:   time.Now(),
+		frameDirty:    true,
+	}
+	host.flushPresent()
+	if !host.frameDirty {
+		t.Fatal("flushPresent should keep the frame dirty while deferring")
+	}
+	if host.presentTimer == nil {
+		t.Fatal("expected a follow-up present timer within the frame interval")
+	}
+	host.presentTimer.Stop()
+	host.presentTimer = nil
+	if posts != 0 {
+		t.Fatalf("deferred present posted immediately: %d", posts)
+	}
+}
