@@ -59,33 +59,45 @@ func runNativeWindow(app *application) error {
 		return fmt.Errorf("page has no canvas#vuedraw element")
 	}
 	surface.canvas = canvas
-	width, height := app.config.Width, app.config.Height
-	if width <= 0 {
-		width = 800
-	}
-	if height <= 0 {
-		height = 600
-	}
-	canvas.Set("width", width)
-	canvas.Set("height", height)
-	canvas.Get("style").Set("width", fmt.Sprintf("%dpx", width))
-	canvas.Get("style").Set("height", fmt.Sprintf("%dpx", height))
-	app.renderer.viewport = size{Width: float64(width), Height: float64(height)}
-
+	surface.resizeCanvas()
 	surface.bindPointerEvents()
 	surface.bindWheelEvents()
-
-	if app.nativeEnabled {
-		if err := app.renderNative(); err != nil {
-			return err
-		}
-	} else if app.resize != nil {
-		if _, err := app.resize(goja.Undefined()); err != nil {
-			return err
-		}
-	}
+	js.Global().Call("addEventListener", "resize", js.FuncOf(func(js.Value, []js.Value) any {
+		surface.resizeCanvas()
+		return nil
+	}))
 	surface.invalidate()
 	return nil
+}
+
+// resizeCanvas tracks the browser viewport instead of the bundle's desktop
+// window configuration: the canvas is the window here.
+func (s *browserSurface) resizeCanvas() {
+	top := s.canvas.Call("getBoundingClientRect").Get("top").Float()
+	width := js.Global().Get("innerWidth").Float() - 64
+	height := js.Global().Get("innerHeight").Float() - top - 24
+	if width < 320 {
+		width = 320
+	}
+	if height < 240 {
+		height = 240
+	}
+	s.canvas.Set("width", int(width))
+	s.canvas.Set("height", int(height))
+	s.canvas.Get("style").Set("width", fmt.Sprintf("%dpx", int(width)))
+	s.canvas.Get("style").Set("height", fmt.Sprintf("%dpx", int(height)))
+	app := s.app
+	app.renderer.viewport = size{Width: width, Height: height}
+	if app.nativeEnabled {
+		if err := app.renderNative(); err != nil {
+			log.Printf("resize native UI: %v", err)
+		}
+		s.invalidate()
+	} else if app.resize != nil {
+		if _, err := app.resize(goja.Undefined()); err != nil {
+			log.Printf("resize JavaScript application: %v", err)
+		}
+	}
 }
 
 func (s *browserSurface) invalidate() {

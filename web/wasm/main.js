@@ -7,22 +7,28 @@ function fontSpec(command) {
   return `${weight} ${command.fontSize}px system-ui, "Segoe UI", "Microsoft YaHei", sans-serif`
 }
 
-function roundedRectPath(command) {
+function roundedRectPath(command, spread = 0) {
   const radii = command.radii && command.radii.some((r) => r > 0)
-    ? command.radii
-    : [command.radius, command.radius, command.radius, command.radius]
+    ? command.radii.map((r) => r + spread)
+    : [command.radius + spread, command.radius + spread, command.radius + spread, command.radius + spread]
   ctx.beginPath()
-  ctx.roundRect(command.x, command.y, command.width, command.height, radii)
+  ctx.roundRect(
+    command.x - spread,
+    command.y - spread,
+    command.width + 2 * spread,
+    command.height + 2 * spread,
+    radii,
+  )
 }
 
 function drawCommand(command) {
-  if (command.clip) {
-    ctx.save()
-    ctx.beginPath()
-    ctx.rect(command.clip.x, command.clip.y, command.clip.width, command.clip.height)
-    ctx.clip()
-  }
+  ctx.save()
   try {
+    if (command.clip) {
+      ctx.beginPath()
+      ctx.rect(command.clip.x, command.clip.y, command.clip.width, command.clip.height)
+      ctx.clip()
+    }
     if (command.kind === 'rect') {
       roundedRectPath(command)
       ctx.fillStyle = command.color || '#00000000'
@@ -32,6 +38,15 @@ function drawCommand(command) {
         ctx.lineWidth = command.borderWidth
         ctx.stroke()
       }
+    } else if (command.kind === 'shadow') {
+      const [offsetX, offsetY, blur, spread] = command.shadow
+      ctx.shadowColor = command.color
+      ctx.shadowBlur = blur
+      ctx.shadowOffsetX = offsetX
+      ctx.shadowOffsetY = offsetY
+      roundedRectPath(command, spread)
+      ctx.fillStyle = command.color
+      ctx.fill()
     } else if (command.kind === 'text') {
       ctx.font = fontSpec(command)
       ctx.fillStyle = command.color || '#111827'
@@ -39,8 +54,20 @@ function drawCommand(command) {
       ctx.fillText(command.text, command.x, command.y)
     }
   } finally {
-    if (command.clip) ctx.restore()
+    ctx.restore()
   }
+}
+
+const measureCtx = document.createElement('canvas').getContext('2d')
+window.vuedrawMeasureRuns = (text, size, weight) => {
+  measureCtx.font = `${weight} ${size}px system-ui, "Segoe UI", "Microsoft YaHei", sans-serif`
+  const widths = []
+  let prefix = ''
+  for (const rune of text) {
+    prefix += rune
+    widths.push(measureCtx.measureText(prefix).width)
+  }
+  return JSON.stringify(widths)
 }
 
 window.vuedrawPresent = (json) => {
@@ -61,9 +88,11 @@ async function boot() {
     go.importObject,
   )
   go.run(instance)
-  const source = await (await fetch('app.js')).text()
+  const name = new URLSearchParams(location.search).get('app') || 'counter'
+  document.title = `VueDraw WASM — ${name}`
+  const source = await (await fetch(`bundles/${name}.js`)).text()
   window.vuedrawBoot(source)
-  status.textContent = 'running: goja + internal/ui compiled to WASM, Canvas2D presenter'
+  status.textContent = `running: ${name} — goja + internal/ui on WASM, Canvas2D presenter`
 }
 
 boot().catch((error) => {

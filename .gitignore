@@ -11,4 +11,4 @@ desktop/generated/
 .DS_Store
 web/wasm/vuedraw.wasm
 web/wasm/wasm_exec.js
-web/wasm/app.js
+web/wasm/bundles/

@@ -8,11 +8,15 @@ try {
   Remove-Item Env:GOOS
   Remove-Item Env:GOARCH
   Copy-Item "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/wasm/ -Force
-  if (-not (Test-Path apps/counter/dist/desktop/app.js)) {
-    npm run build --workspace @vuedraw/counter -- --split
+  New-Item -ItemType Directory -Force web/wasm/bundles | Out-Null
+  foreach ($app in 'counter', 'styles') {
+    if (-not (Test-Path "apps/$app/dist/desktop/app.js")) {
+      npm run build --workspace "@vuedraw/$app" -- --split
+    }
+    Copy-Item "apps/$app/dist/desktop/app.js" "web/wasm/bundles/$app.js" -Force
   }
-  Copy-Item apps/counter/dist/desktop/app.js web/wasm/app.js -Force
   Write-Output 'ready; serve with: npx http-server web/wasm -p 8791 -c-1'
+  Write-Output 'then open http://localhost:8791/?app=counter or ?app=styles'
 } finally {
   Pop-Location
 }
