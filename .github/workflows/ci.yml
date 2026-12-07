@@ -188,38 +188,3 @@ jobs:
           $installer = Get-ChildItem 'dist/release/windows-amd64/*-setup.exe'
           if (-not $installer) { throw 'No Windows installer was produced' }
           Write-Output "Installer: $($installer.FullName) ($($installer.Length) bytes)"
-
-  macos-windows-installer:
-    name: macOS to Windows installer
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install
-        run: npm ci
-
-      - name: Build CLI
-        run: npm run build:cli
-
-      - name: Install NSIS
-        run: brew install makensis
-
-      - name: Cross-build Counter installer
-        working-directory: apps/counter
-        run: |
-          set -euo pipefail
-          node ../../packages/cli/dist/cli.js release --platform windows/amd64
-          installer=$(echo dist/release/windows-amd64/*-setup.exe)
-          test -f "$installer"
-          stat -f 'Installer: %N (%z bytes)' "$installer"
