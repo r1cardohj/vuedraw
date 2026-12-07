@@ -46,7 +46,6 @@ const supportedProperties = new Set([
   'color',
   'fontSize',
   'fontWeight',
-  'pointerEvents',
 ])
 
 function toCamelCase(property: string): string {

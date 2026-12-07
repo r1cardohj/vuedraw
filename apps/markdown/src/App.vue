@@ -326,9 +326,6 @@ if (isPrimaryWindow) {
   align-items: center;
   gap: 8;
   flex-shrink: 0;
-  width: 100%;
-  /* Keep toolbar above panes for hit-testing if the row ever overlaps. */
-  z-index: 1;
 }
 .tool {
   padding-top: 8;
@@ -339,7 +336,6 @@ if (isPrimaryWindow) {
   border-radius: 8;
   color: #ffffff;
   font-size: 14;
-  flex-shrink: 0;
 }
 .secondary {
   background-color: #4b5563;
@@ -348,18 +344,16 @@ if (isPrimaryWindow) {
   color: #4b5563;
   font-size: 13;
   flex-grow: 1;
-  /* Status text must not steal clicks from neighboring toolbar buttons. */
-  pointer-events: none;
 }
 .panes {
   flex-direction: row;
-  align-items: stretch;
   gap: 12;
   flex-grow: 1;
   width: 100%;
 }
 .pane {
   width: 50%;
+  height: 100%;
   background-color: #ffffff;
   border-radius: 8;
   padding: 12;
