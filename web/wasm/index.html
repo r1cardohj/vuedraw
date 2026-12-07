@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VueDraw WASM — Counter</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 16px;
+        padding: 32px;
+        box-sizing: border-box;
+        background: #e5e7eb;
+        font-family: system-ui, sans-serif;
+      }
+      canvas {
+        width: calc(100vw - 64px);
+        height: calc(100vh - 200px);
+        border-radius: 12px;
+        box-shadow: 0 12px 40px #00000022;
+        touch-action: none;
+      }
+      #status { color: #6b7280; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <h1>VueDraw WASM — experimental docs demo</h1>
+    <div>Not a general-purpose web backend or production web application host.</div>
+    <div id="status">loading…</div>
+    <canvas id="vuedraw"></canvas>
+    <script src="wasm_exec.js"></script>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

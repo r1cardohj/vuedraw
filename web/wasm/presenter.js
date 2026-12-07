@@ -1,0 +1,108 @@
+const contexts = new Map()
+
+function fontSpec(command) {
+  const weight = typeof command.fontWeight === 'number' ? command.fontWeight : 400
+  return `${weight} ${command.fontSize}px system-ui, "Segoe UI", "Microsoft YaHei", sans-serif`
+}
+
+function roundedRectPath(ctx, command, spread = 0) {
+  const radii = command.radii && command.radii.some((r) => r > 0)
+    ? command.radii.map((r) => r + spread)
+    : [command.radius + spread, command.radius + spread, command.radius + spread, command.radius + spread]
+  ctx.beginPath()
+  ctx.roundRect(
+    command.x - spread,
+    command.y - spread,
+    command.width + 2 * spread,
+    command.height + 2 * spread,
+    radii,
+  )
+}
+
+function drawCommand(ctx, command) {
+  ctx.save()
+  try {
+    if (command.clip) {
+      ctx.beginPath()
+      ctx.rect(command.clip.x, command.clip.y, command.clip.width, command.clip.height)
+      ctx.clip()
+    }
+    if (command.kind === 'rect') {
+      roundedRectPath(ctx, command)
+      ctx.fillStyle = command.color || '#00000000'
+      ctx.fill()
+      if (command.borderWidth > 0 && command.borderColor) {
+        ctx.strokeStyle = command.borderColor
+        ctx.lineWidth = command.borderWidth
+        ctx.stroke()
+      }
+    } else if (command.kind === 'shadow') {
+      const [offsetX, offsetY, blur, spread] = command.shadow
+      ctx.shadowColor = command.color
+      ctx.shadowBlur = blur
+      ctx.shadowOffsetX = offsetX
+      ctx.shadowOffsetY = offsetY
+      roundedRectPath(ctx, command, spread)
+      ctx.fillStyle = command.color
+      ctx.fill()
+    } else if (command.kind === 'text') {
+      ctx.font = fontSpec(command)
+      ctx.fillStyle = command.color || '#111827'
+      ctx.textBaseline = 'alphabetic'
+      ctx.fillText(command.text, command.x, command.y)
+    }
+  } finally {
+    ctx.restore()
+  }
+}
+
+const measureCtx = document.createElement('canvas').getContext('2d')
+window.vuedrawMeasureRuns = (text, size, weight) => {
+  measureCtx.font = `${weight} ${size}px system-ui, "Segoe UI", "Microsoft YaHei", sans-serif`
+  const widths = []
+  let prefix = ''
+  for (const rune of text) {
+    prefix += rune
+    widths.push(measureCtx.measureText(prefix).width)
+  }
+  return JSON.stringify(widths)
+}
+
+window.vuedrawPresent = (canvasID, json) => {
+  const ctx = contexts.get(canvasID)
+  if (!ctx) return
+  const frame = JSON.parse(json)
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+  for (const command of frame.commands) drawCommand(ctx, command)
+  if (frame.caret) {
+    ctx.fillStyle = '#007aff'
+    ctx.fillRect(frame.caret.x, frame.caret.y, 1.5, frame.caret.height)
+  }
+}
+
+let wasmReady
+
+export function ensureWasm() {
+  wasmReady ||= (async () => {
+    const go = new Go()
+    const { instance } = await WebAssembly.instantiateStreaming(
+      fetch('vuedraw.wasm'),
+      go.importObject,
+    )
+    go.run(instance)
+  })()
+  return wasmReady
+}
+
+export async function mount(canvasID, bundle, globals = {}) {
+  const canvas = document.getElementById(canvasID)
+  if (!canvas || contexts.has(canvasID)) return
+  contexts.set(canvasID, canvas.getContext('2d'))
+  await ensureWasm()
+  const source = await (await fetch(bundle)).text()
+  const prelude = Object.entries(globals)
+    .map(([key, value]) => `globalThis.${key} = ${JSON.stringify(value)};`)
+    .join('\n')
+  window.vuedrawBoot(canvasID, `${prelude}\n${source}`)
+}

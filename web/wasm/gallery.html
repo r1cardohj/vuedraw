@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VueDraw 组件</title>
+    <style>
+      body {
+        margin: 0;
+        background: #f9fafb;
+        font-family: system-ui, sans-serif;
+        color: #111827;
+      }
+      header {
+        padding: 24px 32px 8px;
+      }
+      header p {
+        color: #6b7280;
+        font-size: 14px;
+      }
+      nav {
+        padding: 0 32px 16px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      nav a {
+        color: #2563eb;
+        font-size: 13px;
+        text-decoration: none;
+      }
+      main {
+        padding: 0 32px 48px;
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+        max-width: 860px;
+      }
+      section h2 {
+        font-size: 16px;
+        margin: 0 0 8px;
+      }
+      section p {
+        margin: 0 0 10px;
+        color: #6b7280;
+        font-size: 13px;
+      }
+      section canvas {
+        display: block;
+        width: 100%;
+        border-radius: 12px;
+        box-shadow: 0 4px 16px #00000011;
+      }
+      code {
+        background: #eef2ff;
+        border-radius: 4px;
+        padding: 1px 5px;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>VueDraw 组件</h1>
+      <p>
+        每个组件都是独立的 goja + Vue 实例，运行在同一份 WASM 引擎上（布局/滚动/命中测试在 Go 侧）。
+        按组件拆包展示，交互互不影响。仅限实验性文档展示，不是通用 Web 后端。<a href="./">整页 demo（Counter / Style Lab）</a>
+      </p>
+    </header>
+    <nav id="nav"></nav>
+    <main id="main"></main>
+    <script src="wasm_exec.js"></script>
+    <script type="module" src="gallery.js"></script>
+  </body>
+</html>

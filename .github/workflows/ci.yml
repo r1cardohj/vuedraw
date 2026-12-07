@@ -70,3 +70,57 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
+
+  wasm:
+    name: WASM browser smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build CLI
+        run: npm run build:cli
+
+      - name: Build WASM host and Counter
+        run: |
+          set -euo pipefail
+          mkdir -p web/wasm/bundles
+          GOOS=js GOARCH=wasm go build -o web/wasm/vuedraw.wasm ./cmd/vuedraw-wasm
+          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/wasm/wasm_exec.js
+          npx vite build --config apps/counter/vite.desktop.config.ts
+          cp apps/counter/dist/desktop/app.js web/wasm/bundles/counter.js
+
+      - name: Run headless Chrome smoke
+        run: |
+          set -euo pipefail
+          python3 -m http.server 8791 --bind 127.0.0.1 --directory web/wasm >"$RUNNER_TEMP/vuedraw-http.log" 2>&1 &
+          server_pid=$!
+          google-chrome \
+            --headless=new \
+            --no-sandbox \
+            --disable-dev-shm-usage \
+            --remote-debugging-port=9555 \
+            --user-data-dir="$RUNNER_TEMP/vuedraw-chrome" \
+            about:blank >"$RUNNER_TEMP/vuedraw-chrome.log" 2>&1 &
+          browser_pid=$!
+          trap 'kill "$browser_pid" "$server_pid" 2>/dev/null || true' EXIT
+          node scripts/wasm-cdp.mjs smoke
+
+      - name: Show browser smoke logs on failure
+        if: failure()
+        run: |
+          cat "$RUNNER_TEMP/vuedraw-http.log"
+          cat "$RUNNER_TEMP/vuedraw-chrome.log"
