@@ -73,39 +73,6 @@ Or initialize into an existing directory without clobbering files:
 npx @vuedraw/cli init [dir]
 ```
 
-## Release installers
-
-Build a standalone application and package it for the current desktop platform:
-
-```bash
-npm run release
-```
-
-Pass a comma-separated `--platform` list to cross-compile one or more targets with `CGO_ENABLED=0`:
-
-```bash
-npm run release -- --platform darwin/arm64,darwin/amd64,windows/amd64,windows/arm64
-```
-
-Artifacts are grouped by target under `dist/release/<os>-<arch>`. Every target contains a standalone executable with the application bundle embedded:
-
-- macOS targets produce a `.app` on every host. A compressed `.dmg` with an Applications shortcut is produced only on macOS; other hosts print a note and skip the disk image.
-- Windows targets produce an NSIS `-setup.exe` installer on any host with `makensis` on `PATH`. The installer provides Start Menu and desktop shortcuts, an uninstaller, and per-user installation under `LOCALAPPDATA`. If NSIS is unavailable, the executable is kept and the installer is skipped with a note. On macOS, install it with `brew install makensis`; on Windows, install [NSIS](https://nsis.sourceforge.io/).
-
-The product name defaults to `window.title`. Override installer metadata in `vuedraw.config.json`:
-
-```json
-{
-  "release": {
-    "name": "My App",
-    "identifier": "com.example.my-app",
-    "publisher": "Example"
-  }
-}
-```
-
-`identifier` is used as the macOS bundle identifier and Windows uninstall registry key. `publisher` is shown in Windows installed-program metadata.
-
 ## Window config
 
 Declare the initial native window in `vuedraw.config.json`:
