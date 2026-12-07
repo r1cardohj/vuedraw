@@ -71,9 +71,15 @@ window.vuedrawMeasureRuns = (text, size, weight) => {
 window.vuedrawPresent = (canvasID, json) => {
   const ctx = contexts.get(canvasID)
   if (!ctx) return
+  const canvas = ctx.canvas
+  const dpr = window.devicePixelRatio || 1
+  const cssWidth = canvas.clientWidth || canvas.width / dpr
+  const cssHeight = canvas.clientHeight || canvas.height / dpr
+  // Layout coordinates are CSS pixels; scale the backing store for sharp Retina output.
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   const frame = JSON.parse(json)
   ctx.fillStyle = '#ffffff'
-  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+  ctx.fillRect(0, 0, cssWidth, cssHeight)
   for (const command of frame.commands) drawCommand(ctx, command)
   if (frame.caret) {
     ctx.fillStyle = '#007aff'

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"syscall/js"
 	"time"
 
@@ -79,18 +80,22 @@ func runNativeWindow(app *application) error {
 	return nil
 }
 
-// resizeCanvas sizes the backing store to the element's CSS box: the
-// canvas is the window here, and the bundle's desktop size is ignored.
+// resizeCanvas sizes the CSS box and the device-pixel backing store.
+// Layout/hit-testing stay in CSS pixels; the presenter scales by DPR.
 func (s *browserSurface) resizeCanvas() {
 	width := s.canvas.Get("clientWidth").Float()
 	height := s.canvas.Get("clientHeight").Float()
 	if width <= 0 || height <= 0 {
 		return
 	}
-	s.canvas.Set("width", int(width))
-	s.canvas.Set("height", int(height))
-	s.canvas.Get("style").Set("width", fmt.Sprintf("%dpx", int(width)))
-	s.canvas.Get("style").Set("height", fmt.Sprintf("%dpx", int(height)))
+	dpr := js.Global().Get("devicePixelRatio").Float()
+	if dpr <= 0 {
+		dpr = 1
+	}
+	s.canvas.Set("width", int(math.Round(width*dpr)))
+	s.canvas.Set("height", int(math.Round(height*dpr)))
+	s.canvas.Get("style").Set("width", fmt.Sprintf("%.0fpx", width))
+	s.canvas.Get("style").Set("height", fmt.Sprintf("%.0fpx", height))
 	app := s.app
 	app.renderer.viewport = size{Width: width, Height: height}
 	if app.nativeEnabled {
