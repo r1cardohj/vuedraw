@@ -1,6 +1,9 @@
 ---
 home: true
 title: VueDraw
+heroImage: /vuedraw-logo.png
+heroAlt: VueDraw
+heroHeight: 220
 heroText: VueDraw
 tagline: Experimental desktop UI with Vue SFC, goja, and a lightweight native Go host.
 actions:
