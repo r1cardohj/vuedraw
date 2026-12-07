@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # Runtime libs for Linux text (purego/Pango). Tests skip if unavailable.
+      - name: Install Pango/Cairo
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libpango-1.0-0 \
+            libpangocairo-1.0-0 \
+            libcairo2
+
+      - name: Test and vet
+        run: |
+          set -euo pipefail
+          go test ./...
+          go vet ./...
+          go -C apps/counter vet ./...
+          go -C apps/todo vet ./...
+          go -C apps/canvas vet ./...
+          go -C apps/paint vet ./...
+          go -C apps/styles vet ./...
+          go -C apps/markdown test ./...
+          go -C apps/markdown vet ./...
+
+  js:
+    name: JavaScript
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # Scaffold Vitest needs the published CLI export at packages/cli/dist.
+      - name: Build CLI
+        run: npm run build:cli
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Typecheck
+        run: npm run typecheck

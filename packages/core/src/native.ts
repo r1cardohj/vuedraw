@@ -224,8 +224,9 @@ export function applyNativeTreePatch(frame: NativeFrameInput, patch: NativeTreeP
 
   for (const id of patch.removes) nodes.delete(id)
 
-  const rootIds = Object.prototype.hasOwnProperty.call(patch.children, '0')
-    ? patch.children['0']
+  const patchedRoots = patch.children['0']
+  const rootIds = patchedRoots !== undefined
+    ? patchedRoots
     : frame.roots.map((root) => root.id).filter((id) => nodes.has(id))
 
   return {
