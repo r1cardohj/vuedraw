@@ -43,7 +43,7 @@ npm run dev:todo
 npm run dev:windows    # multi-window Model A
 ```
 
-Window size/title and optional `native.features` (`fs`, `http`, `markdown`) go in `vuedraw.config.json`. Build with `npm run build` (embedded `app.js` by default; `vuedraw build --split` for an adjacent bundle).
+Window size/title and optional `native.features` (`fs`, `http`, `markdown`) go in `vuedraw.config.json`. Build with `npm run build` (embedded `app.js` by default; `vuedraw build --split` for an adjacent bundle). Run `vuedraw release` to create installers in `dist/release`; use `--platform darwin/arm64,darwin/amd64,windows/amd64,windows/arm64` for cross-compiled targets. DMGs require macOS, and Windows installers use NSIS.
 
 ## Where to read next
 

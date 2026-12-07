@@ -149,3 +149,42 @@ jobs:
       - name: Build VuePress site (markdown only)
         # Skip WASM prepare: demos are optional; site must still compile.
         run: npx vuepress build docs
+
+  windows-installer:
+    name: Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build CLI
+        run: npm run build:cli
+
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          choco install nsis --yes --no-progress
+          Add-Content $env:GITHUB_PATH 'C:\Program Files (x86)\NSIS'
+
+      - name: Build Counter installer
+        working-directory: apps/counter
+        shell: pwsh
+        run: |
+          node ../../packages/cli/dist/cli.js release
+          if ($LASTEXITCODE -ne 0) { throw "vuedraw release exited with code $LASTEXITCODE" }
+          $installer = Get-ChildItem 'dist/release/windows-amd64/*-setup.exe'
+          if (-not $installer) { throw 'No Windows installer was produced' }
+          Write-Output "Installer: $($installer.FullName) ($($installer.Length) bytes)"

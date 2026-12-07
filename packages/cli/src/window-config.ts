@@ -13,9 +13,16 @@ export interface WindowConfig {
 
 export type NativeFeature = 'fs' | 'http' | 'markdown'
 
+export interface ReleaseConfig {
+  name?: string
+  identifier?: string
+  publisher?: string
+}
+
 export interface ApplicationConfig {
   window?: WindowConfig
   native?: { features: NativeFeature[] }
+  release?: ReleaseConfig
 }
 
 function invalidConfig(message: string): Error {
@@ -65,6 +72,18 @@ function parseNativeConfig(value: unknown): ApplicationConfig['native'] {
   return { features }
 }
 
+function parseReleaseConfig(value: unknown): ReleaseConfig {
+  const release = object(value, 'release')
+  const result: ReleaseConfig = {}
+  for (const key of ['name', 'identifier', 'publisher'] as const) {
+    const setting = release[key]
+    if (setting === undefined) continue
+    if (typeof setting !== 'string' || !setting.trim()) throw invalidConfig(`release.${key} must be a non-empty string`)
+    result[key] = setting
+  }
+  return result
+}
+
 function parseApplicationConfig(source: string): ApplicationConfig | undefined {
   let config: unknown
   try {
@@ -76,7 +95,8 @@ function parseApplicationConfig(source: string): ApplicationConfig | undefined {
   const result: ApplicationConfig = {}
   if (value.window !== undefined) result.window = parseWindowConfig(value.window)
   if (value.native !== undefined) result.native = parseNativeConfig(value.native)
-  return result.window === undefined && result.native === undefined ? undefined : result
+  if (value.release !== undefined) result.release = parseReleaseConfig(value.release)
+  return result.window === undefined && result.native === undefined && result.release === undefined ? undefined : result
 }
 
 export async function loadVuedrawConfig(filename: string): Promise<ApplicationConfig | undefined> {

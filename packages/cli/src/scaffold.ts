@@ -16,7 +16,7 @@ function normalizePackageName(value: string): string {
 function templateFiles(packageName: string, version: string): Record<string, string> {
   return {
     '.gitignore': 'node_modules/\ndist/\nvuedraw_embed_gen.go\nvuedraw_native_gen.go\n',
-    'README.md': `# ${packageName}\n\nRequires Node.js 22+ and Go 1.26+.\n\n\`\`\`bash\nnpm install\nnpm run dev\n\`\`\`\n\n## Build\n\n\`npm run build\` creates one standalone executable with the bundle embedded through Go. Use \`npm run build -- --split\` to keep \`app.js\` next to the executable.\n\n## Window\n\nEdit \`vuedraw.config.json\` to set the initial title and size. Explicit non-zero \`vuedraw.Options\` fields in \`main.go\` take precedence.\n\n## Native commands\n\nEnable the optional \`fs\`, \`http\`, and \`markdown\` APIs through \`native.features\` in \`vuedraw.config.json\`; they are disabled by default. \`markdown\` backs the \`Markdown\` component in \`@vuedraw/components\`. Changing them requires restarting \`npm run dev\` so the Go host can be rebuilt. The application is a Go module: \`main.go\` opens the window and \`commands.go\` registers an \`app.echo\` example command. \`npm run dev\` and \`npm run build\` compile this module with your commands. Restart \`npm run dev\` after changing Go code.\n`,
+    'README.md': `# ${packageName}\n\nRequires Node.js 22+ and Go 1.26+.\n\n\`\`\`bash\nnpm install\nnpm run dev\n\`\`\`\n\n## Build\n\n\`npm run build\` creates one standalone executable with the bundle embedded through Go. Use \`npm run build -- --split\` to keep \`app.js\` next to the executable.\n\n## Release installer\n\n\`npm run release\` builds a standalone application and creates installers under \`dist/release/<os>-<arch>\`. Use \`npm run release -- --platform darwin/arm64,darwin/amd64,windows/amd64,windows/arm64\` to cross-compile. DMGs are created only on macOS. Windows installers are created on any host with NSIS \`makensis\` on PATH; otherwise the executable is kept and the installer is skipped with a note. Set \`release.name\`, \`release.identifier\`, and \`release.publisher\` in \`vuedraw.config.json\` to customize installer metadata.\n\n## Window\n\nEdit \`vuedraw.config.json\` to set the initial title and size. Explicit non-zero \`vuedraw.Options\` fields in \`main.go\` take precedence.\n\n## Native commands\n\nEnable the optional \`fs\`, \`http\`, and \`markdown\` APIs through \`native.features\` in \`vuedraw.config.json\`; they are disabled by default. \`markdown\` backs the \`Markdown\` component in \`@vuedraw/components\`. Changing them requires restarting \`npm run dev\` so the Go host can be rebuilt. The application is a Go module: \`main.go\` opens the window and \`commands.go\` registers an \`app.echo\` example command. \`npm run dev\` and \`npm run build\` compile this module with your commands. Restart \`npm run dev\` after changing Go code.\n`,
     'package.json': `${JSON.stringify({
       name: packageName,
       version: '0.0.0',
@@ -25,6 +25,7 @@ function templateFiles(packageName: string, version: string): Record<string, str
       scripts: {
         dev: 'vuedraw dev',
         build: 'vuedraw build',
+        release: 'vuedraw release',
         typecheck: 'vue-tsc --noEmit',
       },
       dependencies: {

@@ -43,6 +43,7 @@ describe('application scaffolding', () => {
 
     const packageJson = JSON.parse(await readFile(path.join(result.directory, 'package.json'), 'utf-8'))
     expect(packageJson.name).toBe('sample-app')
+    expect(packageJson.scripts.release).toBe('vuedraw release')
     expect(packageJson.dependencies['@vuedraw/core']).toBe('0.0.0')
     const config = await readFile(path.join(result.directory, 'vite.desktop.config.ts'), 'utf-8')
     expect(config).toContain("from '@vuedraw/cli/config'")

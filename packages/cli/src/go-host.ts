@@ -4,6 +4,11 @@ import { rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { loadVuedrawConfig, type NativeFeature } from './window-config.ts'
 
+export interface GoBuildTarget {
+  goos: 'darwin' | 'windows'
+  goarch: 'arm64' | 'amd64'
+}
+
 const goRetryLimit = 3
 const transientGoFailure =
   /sum\.golang\.org|proxy\.golang\.org|INTERNAL_ERROR|verifying module|i\/o timeout|connection reset|TLS handshake timeout|temporary failure|server misbehaving|EOF/i
@@ -12,13 +17,17 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-async function runGo(cwd: string, args: string[], attempt = 1): Promise<void> {
+async function runGo(cwd: string, args: string[], target?: GoBuildTarget, attempt = 1): Promise<void> {
   const { code, signal, text } = await new Promise<{
     code: number | null
     signal: NodeJS.Signals | null
     text: string
   }>((resolve, reject) => {
-    const child = spawn('go', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn('go', args, {
+      cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: target ? { ...process.env, GOOS: target.goos, GOARCH: target.goarch, CGO_ENABLED: '0' } : process.env,
+    })
     let text = ''
     child.stdout?.on('data', (chunk: Buffer | string) => {
       process.stdout.write(chunk)
@@ -42,7 +51,7 @@ async function runGo(cwd: string, args: string[], attempt = 1): Promise<void> {
       `go ${args.join(' ')} failed with a transient module/network error; retrying in ${delayMs}ms (attempt ${attempt + 1}/${goRetryLimit})`,
     )
     await sleep(delayMs)
-    return runGo(cwd, args, attempt + 1)
+    return runGo(cwd, args, target, attempt + 1)
   }
 
   throw new Error(`go exited with ${signal ?? `code ${code}`}`)
@@ -88,6 +97,7 @@ export async function buildGoHost(
   executablePath: string,
   release: boolean,
   embedBundle = false,
+  target?: GoBuildTarget,
 ): Promise<void> {
   if (!existsSync(path.join(appDirectory, 'go.mod'))) {
     throw new Error('Building requires a go.mod in the application root (see the scaffolded main.go and commands.go)')
@@ -103,14 +113,15 @@ export async function buildGoHost(
   }
   await writeFile(nativeGeneratedFile, nativeFeatureSource(config?.native?.features ?? []), 'utf-8')
   try {
-    await runGo(appDirectory, ['mod', 'tidy'])
+    await runGo(appDirectory, ['mod', 'tidy'], target)
     const args = ['build']
     if (release) {
-      const linkerFlags = process.platform === 'win32' ? '-s -w -H=windowsgui' : '-s -w'
+      const windows = target ? target.goos === 'windows' : process.platform === 'win32'
+      const linkerFlags = windows ? '-s -w -H=windowsgui' : '-s -w'
       args.push('-trimpath', `-ldflags=${linkerFlags}`)
     }
     args.push('-o', executablePath, '.')
-    await runGo(appDirectory, args)
+    await runGo(appDirectory, args, target)
   } finally {
     await rm(nativeGeneratedFile, { force: true })
     if (embedBundle) await rm(generatedFile, { force: true })
