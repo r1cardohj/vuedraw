@@ -5,6 +5,8 @@ package host
 import (
 	"testing"
 	"time"
+
+	"github.com/dop251/goja"
 )
 
 func TestInitialWindowSize(t *testing.T) {
@@ -95,5 +97,81 @@ func TestVirtualKeyName(t *testing.T) {
 		if got := virtualKeyName(test.key); got != test.want {
 			t.Errorf("virtualKeyName(%#x) = %q, want %q", test.key, got, test.want)
 		}
+	}
+}
+
+func TestScheduleFrameBeforeHWNDQueuesPending(t *testing.T) {
+	app := &application{
+		animationFrames: map[int]goja.Callable{1: nil},
+		pendingFrames:   make(map[int]struct{}),
+		pendingTimers:   make(map[int]float64),
+	}
+	host := &nativeWindow{app: app, frameInterval: windowsFrameInterval}
+	host.scheduleFrame(1)
+	if _, ok := app.pendingFrames[1]; !ok {
+		t.Fatal("scheduleFrame before HWND did not queue pendingFrames")
+	}
+	if len(host.frameTimers) != 0 {
+		t.Fatalf("unexpected frame timers before HWND: %d", len(host.frameTimers))
+	}
+	host.scheduleTimer(2, 0)
+	if got := app.pendingTimers[2]; got != 0 {
+		t.Fatalf("pending timer delay = %v, want 0", got)
+	}
+	if len(host.jsTimers) != 0 {
+		t.Fatalf("unexpected js timers before HWND: %d", len(host.jsTimers))
+	}
+}
+
+func TestSchedulePresentCoalescesPostedFrames(t *testing.T) {
+	var posts []uintptr
+	previous := postMessageW
+	postMessageW = func(hwnd, msg, wParam, lParam uintptr) int32 {
+		posts = append(posts, msg)
+		return 1
+	}
+	t.Cleanup(func() { postMessageW = previous })
+
+	host := &nativeWindow{hwnd: 1, frameInterval: windowsFrameInterval}
+	host.invalidate()
+	host.invalidate()
+	host.invalidate()
+	if !host.frameDirty {
+		t.Fatal("invalidate did not mark the frame dirty")
+	}
+	if !host.frameScheduled {
+		t.Fatal("invalidate did not schedule a present")
+	}
+	if len(posts) != 1 || posts[0] != wmAppPresent {
+		t.Fatalf("posts = %v, want one wmAppPresent", posts)
+	}
+}
+
+func TestFlushPresentDefersWithinFrameInterval(t *testing.T) {
+	var posts int
+	previous := postMessageW
+	postMessageW = func(hwnd, msg, wParam, lParam uintptr) int32 {
+		posts++
+		return 1
+	}
+	t.Cleanup(func() { postMessageW = previous })
+
+	host := &nativeWindow{
+		hwnd:          1,
+		frameInterval: windowsFrameInterval,
+		lastPresent:   time.Now(),
+		frameDirty:    true,
+	}
+	host.flushPresent()
+	if !host.frameDirty {
+		t.Fatal("flushPresent should keep the frame dirty while deferring")
+	}
+	if host.presentTimer == nil {
+		t.Fatal("expected a follow-up present timer within the frame interval")
+	}
+	host.presentTimer.Stop()
+	host.presentTimer = nil
+	if posts != 0 {
+		t.Fatalf("deferred present posted immediately: %d", posts)
 	}
 }

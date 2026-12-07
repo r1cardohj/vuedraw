@@ -275,7 +275,8 @@ func (app *application) renderNative() error {
 	}
 	app.nativeUI.SetViewport(ui.Size(app.renderer.viewport))
 	var frame ui.Frame
-	if app.nativeUI.TakeDragPaint() {
+	dragPaint := app.nativeUI.TakeDragPaint()
+	if dragPaint {
 		frame = app.nativeUI.ReposeDrag()
 	} else if app.paintOnly && !app.layoutDirty {
 		frame = app.nativeUI.RenderPaint(app.nativeRoots, app.nativeFocusedID)
@@ -308,10 +309,16 @@ func (app *application) renderNative() error {
 		value := caretInfo(*frame.Caret)
 		caret = &value
 	}
-	app.renderer.prepareCanvases(commands)
+	// Drag repose only shifts existing commands; skip canvas raster and layout
+	// fan-out so spring settle stays on the paint path.
+	if !dragPaint {
+		app.renderer.prepareCanvases(commands)
+	}
 	app.renderer.frame = renderFrame{Viewport: size(frame.Viewport), Commands: commands, Caret: caret}
-	if err := app.emitNativeLayout(frame.Boxes); err != nil {
-		return err
+	if !dragPaint {
+		if err := app.emitNativeLayout(frame.Boxes); err != nil {
+			return err
+		}
 	}
 	ends := app.nativeUI.TakeTransitionEnds()
 	if app.transitionEnd != nil {

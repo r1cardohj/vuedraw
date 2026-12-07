@@ -6,6 +6,10 @@ const (
 	dragThreshold = 4.0
 	dragRestDelta = 0.5
 	dragRestSpeed = 10.0
+	// Win32 often coalesces WM_MOUSEMOVE into large jumps; sub-ms samples then
+	// report absurd speeds and fling the settle spring.
+	dragMinSampleMS = 1.0
+	dragMaxSpeed    = 4500.0
 )
 
 type DragEvent struct {
@@ -117,6 +121,16 @@ func rubberband(value, lo, hi, dimension float64) float64 {
 	return value
 }
 
+func clampDragSpeed(v float64) float64 {
+	if v > dragMaxSpeed {
+		return dragMaxSpeed
+	}
+	if v < -dragMaxSpeed {
+		return -dragMaxSpeed
+	}
+	return v
+}
+
 func (e *Engine) dragOffset(st *dragState, ox, oy float64) (float64, float64) {
 	if st.config.Axis == "x" {
 		oy = st.baseY
@@ -124,17 +138,29 @@ func (e *Engine) dragOffset(st *dragState, ox, oy float64) (float64, float64) {
 		ox = st.baseX
 	}
 	if b := st.config.Bounds; b != nil {
-		dx := math.Max(1, b.MaxX-b.MinX)
-		dy := math.Max(1, b.MaxY-b.MinY)
-		ox = rubberband(ox, b.MinX, b.MaxX, dx)
-		oy = rubberband(oy, b.MinY, b.MaxY, dy)
+		if st.config.Bounce <= 0 {
+			// Sliders and other critically-damped controls hard-clamp; rubberband
+			// plus settle reads as a random bounce-back at the ends.
+			ox = math.Min(b.MaxX, math.Max(b.MinX, ox))
+			oy = math.Min(b.MaxY, math.Max(b.MinY, oy))
+		} else {
+			dx := math.Max(1, b.MaxX-b.MinX)
+			dy := math.Max(1, b.MaxY-b.MinY)
+			ox = rubberband(ox, b.MinX, b.MaxX, dx)
+			oy = rubberband(oy, b.MinY, b.MaxY, dy)
+		}
 	}
 	return ox, oy
 }
 
 func (e *Engine) dragRestTarget(st *dragState) (float64, float64) {
-	tx := st.offsetX + st.velX*0.15
-	ty := st.offsetY + st.velY*0.15
+	tx, ty := st.offsetX, st.offsetY
+	// bounce <= 0 means stop under the finger (and hard-clamped bounds). Snap
+	// targets and bouncy drags still coast with residual velocity.
+	if st.config.Bounce > 0 || len(st.config.Snap) > 0 {
+		tx += st.velX * 0.15
+		ty += st.velY * 0.15
+	}
 	if b := st.config.Bounds; b != nil {
 		tx = math.Min(b.MaxX, math.Max(b.MinX, tx))
 		ty = math.Min(b.MaxY, math.Max(b.MinY, ty))
@@ -195,17 +221,21 @@ func (e *Engine) pointerDrag(box *Box, eventType string, x, y float64) bool {
 		}
 		ox, oy := e.dragOffset(st, st.baseX+dx, st.baseY+dy)
 		t := e.currentTime()
-		if dt := t - st.lastT; dt > 0 {
-			ivx := (x - st.lastX) / sx / dt * 1000
-			ivy := (y - st.lastY) / sy / dt * 1000
+		if dt := t - st.lastT; dt >= dragMinSampleMS {
+			ivx := clampDragSpeed((x - st.lastX) / sx / dt * 1000)
+			ivy := clampDragSpeed((y - st.lastY) / sy / dt * 1000)
 			if st.config.Axis != "y" {
 				st.velX = 0.7*ivx + 0.3*st.velX
 			}
 			if st.config.Axis != "x" {
 				st.velY = 0.7*ivy + 0.3*st.velY
 			}
+			st.lastX, st.lastY, st.lastT = x, y, t
+		} else if dt > 0 {
+			// Still advance the sample time so a burst of coalesced moves does
+			// not collapse into one huge dx/dt on the next valid sample.
+			st.lastX, st.lastY = x, y
 		}
-		st.lastX, st.lastY, st.lastT = x, y, t
 		st.offsetX, st.offsetY = ox, oy
 		e.emitDrag("move", e.dragCapture, st)
 		e.dragPaint = true
@@ -228,8 +258,13 @@ func (e *Engine) pointerDrag(box *Box, eventType string, x, y float64) bool {
 		st.active = false
 		e.emitDrag("end", id, st)
 		tx, ty := e.dragRestTarget(st)
-		if e.reduceMotion {
+		svx, svy := st.velX, st.velY
+		if st.config.Bounce <= 0 && len(st.config.Snap) == 0 {
+			svx, svy = 0, 0
+		}
+		if e.reduceMotion || (tx == st.offsetX && ty == st.offsetY && svx == 0 && svy == 0) {
 			st.offsetX, st.offsetY = tx, ty
+			st.velX, st.velY = 0, 0
 			st.settling = false
 			e.emitDrag("settle", id, st)
 			e.notifyChange()
@@ -237,7 +272,7 @@ func (e *Engine) pointerDrag(box *Box, eventType string, x, y float64) bool {
 		}
 		st.fromX, st.fromY = st.offsetX, st.offsetY
 		st.targetX, st.targetY = tx, ty
-		st.svX, st.svY = st.velX, st.velY
+		st.svX, st.svY = svx, svy
 		st.startT = nil
 		st.settling = true
 		e.requestScrollFrame(id)
@@ -263,11 +298,13 @@ func (e *Engine) advanceDrag(st *dragState, id int, timestamp float64) (bool, bo
 	st.offsetX, st.offsetY = nx, ny
 	if changed {
 		e.emitDrag("move", id, st)
+		e.dragPaint = true
 	}
 	if math.Abs(x) < dragRestDelta && math.Abs(vx) < dragRestSpeed && math.Abs(y) < dragRestDelta && math.Abs(vy) < dragRestSpeed {
 		st.offsetX, st.offsetY = st.targetX, st.targetY
 		st.settling = false
 		e.emitDrag("settle", id, st)
+		e.dragPaint = true
 		return false, true
 	}
 	return true, changed

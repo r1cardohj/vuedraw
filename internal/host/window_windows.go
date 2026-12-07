@@ -39,6 +39,7 @@ const (
 	wmAppNativeResult          = 0x8001
 	wmAppFrame                 = 0x8002
 	wmAppTimer                 = 0x8003
+	wmAppPresent               = 0x8004
 	gcsResultStr               = 0x0800
 	gcsCompStr                 = 0x0008
 	iscShowUICompositionWindow = 0x80000000
@@ -56,6 +57,7 @@ const (
 	wmExitSizeMove             = 0x0232
 	monitorDefaultToNearest    = 2
 	enumCurrentSettings        = 0xffffffff
+	pmRemove                   = 0x0001
 	wsCaption                  = 0x00c00000
 	wsSysMenu                  = 0x00080000
 	wsThickFrame               = 0x00040000
@@ -74,6 +76,7 @@ var (
 	showWindow               func(uintptr, int32) int32
 	updateWindow             func(uintptr) int32
 	getMessageW              func(*nativeMessage, uintptr, uint32, uint32) int32
+	peekMessageW             func(*nativeMessage, uintptr, uint32, uint32, uint32) int32
 	translateMessage         func(*nativeMessage) int32
 	dispatchMessageW         func(*nativeMessage) uintptr
 	destroyWindow            func(uintptr) int32
@@ -229,9 +232,13 @@ type nativeWindow struct {
 	reloadPending  chan string
 	started        time.Time
 	lastFrameStart time.Time
+	lastPresent    time.Time
 	frameInterval  time.Duration
 	frameTimers    map[int]*time.Timer
 	jsTimers       map[int]*time.Timer
+	presentTimer   *time.Timer
+	frameDirty     bool
+	frameScheduled bool
 }
 
 var _ platformWindow = (*nativeWindow)(nil)
@@ -266,6 +273,11 @@ func applyMinimumWindowSize(info *nativeMinMaxInfo, config Config) {
 }
 
 func runNativeWindow(app *application) error {
+	// Bind Win32 entry points before any AfterFunc can PostMessage; Markdown
+	// and Canvas schedule frames during JS init, before the HWND exists.
+	if err := registerNativeFunctions(); err != nil {
+		return err
+	}
 	host := &nativeWindow{app: app, started: time.Now(), frameInterval: windowsFrameInterval}
 	app.writeClipboard = func(text string) error { return writeWindowsClipboard(host.hwnd, text) }
 	app.invalidate = host.invalidate
@@ -273,8 +285,6 @@ func runNativeWindow(app *application) error {
 	app.cancelFrame = host.cancelFrame
 	app.scheduleTimer = host.scheduleTimer
 	app.cancelTimer = host.cancelTimer
-	app.flushPendingTimers()
-	app.flushPendingFrames()
 	app.frameTimestamp = host.frameTimestamp
 	app.native.notify = func() {
 		if host.hwnd != 0 {
@@ -313,6 +323,7 @@ func registerNativeFunctions() error {
 		{"user32", &showWindow, "ShowWindow"},
 		{"user32", &updateWindow, "UpdateWindow"},
 		{"user32", &getMessageW, "GetMessageW"},
+		{"user32", &peekMessageW, "PeekMessageW"},
 		{"user32", &translateMessage, "TranslateMessage"},
 		{"user32", &dispatchMessageW, "DispatchMessageW"},
 		{"user32", &destroyWindow, "DestroyWindow"},
@@ -358,9 +369,6 @@ func registerNativeFunctions() error {
 }
 
 func (host *nativeWindow) run() error {
-	if err := registerNativeFunctions(); err != nil {
-		return err
-	}
 	className, _ := syscall.UTF16PtrFromString("VueDrawWindow")
 	windowTitle := host.app.config.Title
 	if windowTitle == "" {
@@ -402,6 +410,9 @@ func (host *nativeWindow) run() error {
 	host.hwnd = hwnd
 	host.app.dialogOwner = hwnd
 	host.frameInterval = host.displayFrameInterval()
+	// Drain frames/timers queued during JS init now that PostMessage has a target.
+	host.app.flushPendingTimers()
+	host.app.flushPendingFrames()
 	host.app.native.notify()
 	showWindow(hwnd, swShow)
 	updateWindow(hwnd)
@@ -614,6 +625,10 @@ func (host *nativeWindow) displayFrameInterval() time.Duration {
 }
 
 func (host *nativeWindow) scheduleFrame(id int) {
+	if host.hwnd == 0 {
+		host.app.pendingFrames[id] = struct{}{}
+		return
+	}
 	elapsed := host.frameInterval
 	if !host.lastFrameStart.IsZero() {
 		elapsed = time.Since(host.lastFrameStart)
@@ -622,7 +637,18 @@ func (host *nativeWindow) scheduleFrame(id int) {
 	if host.frameTimers == nil {
 		host.frameTimers = make(map[int]*time.Timer)
 	}
+	if delay == 0 {
+		// AfterFunc(0) still hops through the timer goroutine; post now so
+		// springs and scroll frames stay on the UI thread's next turn.
+		if host.hwnd != 0 && postMessageW != nil {
+			postMessageW(host.hwnd, wmAppFrame, uintptr(id), 0)
+		}
+		return
+	}
 	host.frameTimers[id] = time.AfterFunc(delay, func() {
+		if host.hwnd == 0 || postMessageW == nil {
+			return
+		}
 		postMessageW(host.hwnd, wmAppFrame, uintptr(id), 0)
 	})
 }
@@ -635,6 +661,13 @@ func (host *nativeWindow) cancelFrame(id int) {
 }
 
 func (host *nativeWindow) scheduleTimer(id int, ms float64) {
+	if host.hwnd == 0 {
+		if ms < 0 {
+			ms = 0
+		}
+		host.app.pendingTimers[id] = ms
+		return
+	}
 	if ms < 0 {
 		ms = 0
 	}
@@ -642,6 +675,9 @@ func (host *nativeWindow) scheduleTimer(id int, ms float64) {
 		host.jsTimers = make(map[int]*time.Timer)
 	}
 	host.jsTimers[id] = time.AfterFunc(time.Duration(ms*float64(time.Millisecond)), func() {
+		if host.hwnd == 0 || postMessageW == nil {
+			return
+		}
 		postMessageW(host.hwnd, wmAppTimer, uintptr(id), 0)
 	})
 }
@@ -727,26 +763,40 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		}
 		return 0
 	case wmMouseMove:
+		// Collapse queued moves so drag ReposeDrag keeps the latest cursor
+		// instead of replaying a backlog that starves presents.
+		if peekMessageW != nil {
+			var more nativeMessage
+			for peekMessageW(&more, hwnd, wmMouseMove, wmMouseMove, pmRemove) != 0 {
+				lParam = more.LParam
+			}
+		}
 		host.pointer("pointermove", lParam)
+		host.flushPresent()
 		return 0
 	case wmLButtonDown:
 		setCapture(hwnd)
 		host.pointer("pointerdown", lParam)
+		host.flushPresent()
 		return 0
 	case wmLButtonDblClk:
 		setCapture(hwnd)
 		host.pointerClickCount("pointerdown", lParam, 2)
+		host.flushPresent()
 		return 0
 	case wmLButtonUp:
 		host.pointer("pointerup", lParam)
 		host.pointer("click", lParam)
 		releaseCapture()
+		host.flushPresent()
 		return 0
 	case wmRButtonUp:
 		host.pointer("contextmenu", lParam)
+		host.flushPresent()
 		return 0
 	case wmMouseWheel:
 		host.wheel(hwnd, wParam, lParam)
+		host.flushPresent()
 		return 0
 	case wmDisplayChange, wmExitSizeMove:
 		host.frameInterval = host.displayFrameInterval()
@@ -758,6 +808,12 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 			log.Printf("dispatch animation frame: %v", err)
 			postQuitMessage(1)
 		}
+		// Springs already paced their RAF; present in this turn instead of
+		// waiting for another AfterFunc/PostMessage hop.
+		host.flushPresent()
+		return 0
+	case wmAppPresent:
+		host.presentScheduledFrame()
 		return 0
 	case wmAppTimer:
 		delete(host.jsTimers, int(wParam))
@@ -828,7 +884,14 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 	case wmPaint:
 		var paint nativePaint
 		dc := beginPaint(hwnd, &paint)
+		host.frameDirty = false
+		host.frameScheduled = false
+		if host.presentTimer != nil {
+			host.presentTimer.Stop()
+			host.presentTimer = nil
+		}
 		host.present(dc)
+		host.lastPresent = time.Now()
 		endPaint(hwnd, &paint)
 		return 0
 	case wmEraseBkgnd:
@@ -855,6 +918,12 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 	case wmDestroy:
 		host.app.cancelAnimationFrames()
 		host.app.cancelTimers()
+		if host.presentTimer != nil {
+			host.presentTimer.Stop()
+			host.presentTimer = nil
+		}
+		host.frameScheduled = false
+		host.frameDirty = false
 		host.app.nativeUI.Close()
 		if host.gpu != nil {
 			host.gpu.close()
@@ -964,9 +1033,79 @@ func (host *nativeWindow) present(_ uintptr) {
 }
 
 func (host *nativeWindow) invalidate() {
-	if host.hwnd != 0 {
-		invalidateRect(host.hwnd, 0, 0)
+	if host.hwnd == 0 {
+		return
 	}
+	// Do not InvalidateRect here: WM_PAINT waits until the queue has no input,
+	// so continuous mouse/frame messages starve presents. Post a present that
+	// interleaves with input; pointer/frame handlers also flushPresent() in
+	// the same turn to avoid an extra message of latency.
+	host.frameDirty = true
+	host.schedulePresent()
+}
+
+func (host *nativeWindow) schedulePresent() {
+	host.ensurePresentScheduled(0)
+}
+
+func (host *nativeWindow) ensurePresentScheduled(delay time.Duration) {
+	if host.frameScheduled || host.hwnd == 0 || postMessageW == nil {
+		return
+	}
+	host.frameScheduled = true
+	if delay <= 0 {
+		postMessageW(host.hwnd, wmAppPresent, 0, 0)
+		return
+	}
+	host.presentTimer = time.AfterFunc(delay, func() {
+		if host.hwnd == 0 || postMessageW == nil {
+			return
+		}
+		postMessageW(host.hwnd, wmAppPresent, 0, 0)
+	})
+}
+
+// flushPresent shows a dirty frame now when the refresh budget allows.
+// Animation frames are already paced, so this must not add another full-frame
+// delay after RAF; rapid mouse moves keep ReposeDrag live and present at most
+// once per display interval.
+func (host *nativeWindow) flushPresent() {
+	if host.hwnd == 0 || !host.frameDirty {
+		return
+	}
+	if !host.lastPresent.IsZero() {
+		if elapsed := time.Since(host.lastPresent); elapsed < host.frameInterval {
+			host.ensurePresentScheduled(host.frameInterval - elapsed)
+			return
+		}
+	}
+	host.presentNow()
+}
+
+func (host *nativeWindow) presentNow() {
+	if host.presentTimer != nil {
+		host.presentTimer.Stop()
+		host.presentTimer = nil
+	}
+	host.frameScheduled = false
+	if host.hwnd == 0 || !host.frameDirty {
+		return
+	}
+	host.frameDirty = false
+	host.present(0)
+	host.lastPresent = time.Now()
+	if host.frameDirty {
+		host.schedulePresent()
+	}
+}
+
+func (host *nativeWindow) presentScheduledFrame() {
+	if host.presentTimer != nil {
+		host.presentTimer.Stop()
+		host.presentTimer = nil
+	}
+	host.frameScheduled = false
+	host.flushPresent()
 }
 
 func (host *nativeWindow) requestReload(source string) {
@@ -977,7 +1116,9 @@ func (host *nativeWindow) requestReload(source string) {
 	case host.reloadPending <- source:
 	default:
 	}
-	postMessageW(host.hwnd, wmAppReload, 0, 0)
+	if host.hwnd != 0 && postMessageW != nil {
+		postMessageW(host.hwnd, wmAppReload, 0, 0)
+	}
 }
 
 func platformReduceMotion() bool {
