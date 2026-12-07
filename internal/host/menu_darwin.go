@@ -14,7 +14,7 @@ const (
 	nsEventModifierFlagControl = 1 << 18
 	nsEventModifierFlagOption  = 1 << 19
 	nsEventModifierFlagShift   = 1 << 17
-	nsEventModifierFlagCommand  = 1 << 20
+	nsEventModifierFlagCommand = 1 << 20
 )
 
 type darwinMenuState struct {
@@ -60,7 +60,7 @@ func (host *nativeWindow) applyCocoaMenu(items []menuItem) error {
 		}
 		menuItem := objc.ID(objc.GetClass("NSMenuItem")).Send(selector("alloc")).Send(
 			selector("initWithTitle:action:keyEquivalent:"),
-			nsString(item.Label), objc.SEL{}, nsString(""),
+			nsString(item.Label), objc.SEL(0), nsString(""),
 		)
 		menuItem.Send(selector("setSubmenu:"), submenu)
 		mainMenu.Send(selector("addItem:"), menuItem)
@@ -110,7 +110,7 @@ func buildCocoaMenuWithAction(host *nativeWindow, items []menuItem, title string
 			}
 			menuItem := objc.ID(objc.GetClass("NSMenuItem")).Send(selector("alloc")).Send(
 				selector("initWithTitle:action:keyEquivalent:"),
-				nsString(item.Label), objc.SEL{}, nsString(""),
+				nsString(item.Label), objc.SEL(0), nsString(""),
 			)
 			menuItem.Send(selector("setSubmenu:"), submenu)
 			menuItem.Send(selector("setEnabled:"), menuItemEnabled(item))
