@@ -63,13 +63,3 @@ npm run build:cli
 npm test
 npm run typecheck
 ```
-
-## Layout
-
-```text
-packages/          core, components, native, cli, renderers
-apps/              counter, todo, canvas, paint, windows, …
-docs/              VuePress site (GitHub Pages)
-web/wasm/          js/wasm host + component demos
-internal/ui|host   layout engine + native/WASM hosts
-```
