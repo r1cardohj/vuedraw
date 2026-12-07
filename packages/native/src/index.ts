@@ -3,6 +3,7 @@ export * from './fetch'
 export * from './dialog'
 export * from './menu'
 export * from './tray'
+export * from './window'
 export { invoke } from './invoke'
 import { invoke } from './invoke'
 

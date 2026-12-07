@@ -13,6 +13,7 @@
     "./http": "./src/fetch.ts",
     "./dialog": "./src/dialog.ts",
     "./menu": "./src/menu.ts",
-    "./tray": "./src/tray.ts"
+    "./tray": "./src/tray.ts",
+    "./window": "./src/window.ts"
   }
 }

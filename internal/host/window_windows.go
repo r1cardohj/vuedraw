@@ -67,6 +67,7 @@ const (
 	csDoubleClicks             = 0x0008
 	csOwnDC                    = 0x0020
 	swShow                     = 5
+	swRestore                  = 9
 )
 
 var (
@@ -74,6 +75,8 @@ var (
 	createWindowExW          func(uint32, *uint16, *uint16, uint32, int32, int32, int32, int32, uintptr, uintptr, uintptr, uintptr) uintptr
 	defWindowProcW           func(uintptr, uintptr, uintptr, uintptr) uintptr
 	showWindow               func(uintptr, int32) int32
+	setForegroundWindow      func(uintptr) int32
+	isIconic                 func(uintptr) int32
 	updateWindow             func(uintptr) int32
 	getMessageW              func(*nativeMessage, uintptr, uint32, uint32) int32
 	peekMessageW             func(*nativeMessage, uintptr, uint32, uint32, uint32) int32
@@ -244,6 +247,37 @@ type nativeWindow struct {
 
 var _ platformWindow = (*nativeWindow)(nil)
 
+func (host *nativeWindow) installWindowOps() {
+	host.app.showNativeWindow = host.showAndFocus
+	host.app.quitNativeApp = host.requestQuit
+}
+
+func (host *nativeWindow) showAndFocus() error {
+	if host.hwnd == 0 {
+		return fmt.Errorf("window handle unavailable")
+	}
+	if isIconic != nil && isIconic(host.hwnd) != 0 {
+		showWindow(host.hwnd, swRestore)
+	} else {
+		showWindow(host.hwnd, swShow)
+	}
+	if setForegroundWindow != nil {
+		setForegroundWindow(host.hwnd)
+	}
+	return nil
+}
+
+func (host *nativeWindow) requestQuit() error {
+	if host.hwnd == 0 {
+		return fmt.Errorf("window handle unavailable")
+	}
+	// WM_CLOSE → DestroyWindow → WM_DESTROY (tray teardown) → PostQuitMessage.
+	if postMessageW(host.hwnd, wmClose, 0, 0) == 0 {
+		return fmt.Errorf("PostMessageW(WM_CLOSE): %w", syscall.GetLastError())
+	}
+	return nil
+}
+
 func initialWindowSize(config Config) (int32, int32) {
 	width := config.Width
 	if width <= 0 {
@@ -322,6 +356,8 @@ func registerNativeFunctions() error {
 		{"user32", &createWindowExW, "CreateWindowExW"},
 		{"user32", &defWindowProcW, "DefWindowProcW"},
 		{"user32", &showWindow, "ShowWindow"},
+		{"user32", &setForegroundWindow, "SetForegroundWindow"},
+		{"user32", &isIconic, "IsIconic"},
 		{"user32", &updateWindow, "UpdateWindow"},
 		{"user32", &getMessageW, "GetMessageW"},
 		{"user32", &peekMessageW, "PeekMessageW"},
@@ -412,6 +448,7 @@ func (host *nativeWindow) run() error {
 	host.app.dialogOwner = hwnd
 	host.installMenuSupport()
 	host.installTraySupport()
+	host.installWindowOps()
 	host.frameInterval = host.displayFrameInterval()
 	// Drain frames/timers queued during JS init now that PostMessage has a target.
 	host.app.flushPendingTimers()

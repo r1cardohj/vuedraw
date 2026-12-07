@@ -46,6 +46,8 @@ type application struct {
 	cancelFrame           func(int)
 	frameTimestamp        func() float64
 	writeClipboard        func(string) error
+	showNativeWindow      func() error
+	quitNativeApp         func() error
 	dialogOwner           uintptr // HWND on Windows; unused elsewhere
 	applyNativeMenu       func([]menuItem) error
 	pendingMenu           []menuItem

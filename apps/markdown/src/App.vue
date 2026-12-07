@@ -20,15 +20,16 @@
 import { computed, ref } from '@vuedraw/core'
 import {
   createTray,
-  destroyTray,
   onMenuClick,
   onTrayClick,
   onTrayMenuClick,
   openFile,
+  quitApp,
   readFile,
   saveFile,
   setApplicationMenu,
   setTrayContextMenu,
+  showWindow,
   writeFile,
 } from '@vuedraw/native'
 
@@ -178,17 +179,23 @@ void setApplicationMenu([
 function handleTrayMenuClick(id: string): void {
   switch (id) {
     case 'tray.show':
-      status.value = 'Tray → Show (window focus placeholder)'
+      status.value = 'Tray → Show'
+      void showWindow().catch((error) => {
+        status.value = `Show failed: ${error instanceof Error ? error.message : String(error)}`
+      })
       break
     case 'tray.quit':
-      status.value = 'Tray → Quit (placeholder — close the window to exit)'
-      void destroyTray().catch(() => {})
+      status.value = 'Tray → Quit'
+      void quitApp().catch((error) => {
+        status.value = `Quit failed: ${error instanceof Error ? error.message : String(error)}`
+      })
       break
   }
 }
 
 onTrayClick(() => {
   status.value = 'Tray icon clicked'
+  void showWindow().catch(() => {})
 })
 onTrayMenuClick(handleTrayMenuClick)
 

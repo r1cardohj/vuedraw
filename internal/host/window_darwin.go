@@ -184,6 +184,7 @@ func runNativeWindow(app *application) error {
 	}
 	host.installMenuSupport()
 	host.installTraySupport()
+	host.installWindowOps()
 	app.native.notify()
 
 	title := app.config.Title
@@ -253,6 +254,40 @@ func runNativeWindow(app *application) error {
 	host.nsApplication.Send(selector("setDelegate:"), objc.ID(0))
 	host.window.Send(selector("release"))
 	host.delegate.Send(selector("release"))
+	return nil
+}
+
+func (host *nativeWindow) installWindowOps() {
+	host.app.showNativeWindow = host.showAndFocus
+	host.app.quitNativeApp = host.requestQuit
+}
+
+func (host *nativeWindow) showAndFocus() error {
+	if host.window == 0 {
+		return fmt.Errorf("window unavailable")
+	}
+	pool := newAutoreleasePool()
+	defer pool.Send(selector("drain"))
+	if objc.Send[bool](host.window, selector("isMiniaturized")) {
+		host.window.Send(selector("deminiaturize:"), objc.ID(0))
+	}
+	host.window.Send(selector("makeKeyAndOrderFront:"), objc.ID(0))
+	if host.view != 0 {
+		host.window.Send(selector("makeFirstResponder:"), host.view)
+	}
+	host.nsApplication.Send(selector("activateIgnoringOtherApps:"), true)
+	return nil
+}
+
+func (host *nativeWindow) requestQuit() error {
+	if host.nsApplication == 0 {
+		return fmt.Errorf("application unavailable")
+	}
+	// Destroy tray first, then terminate the run loop (same path as fatal()).
+	if host.app.nativeTray != nil {
+		_ = host.app.nativeTray.destroy()
+	}
+	host.nsApplication.Send(selector("terminate:"), objc.ID(0))
 	return nil
 }
 

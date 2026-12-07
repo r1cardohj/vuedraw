@@ -58,10 +58,9 @@ var (
 	shellNotifyIconW    func(uint32, *notifyIconDataW) int32
 	loadIconW           func(uintptr, uintptr) uintptr
 	loadImageW          func(uintptr, *uint16, uint32, int32, int32, uint32) uintptr
-	destroyIcon         func(uintptr) int32
-	trackPopupMenu      func(uintptr, uint32, int32, int32, int32, uintptr, uintptr) int32
-	setForegroundWindow func(uintptr) int32
-	getCursorPos        func(*nativePoint) int32
+	destroyIcon    func(uintptr) int32
+	trackPopupMenu func(uintptr, uint32, int32, int32, int32, uintptr, uintptr) int32
+	getCursorPos   func(*nativePoint) int32
 )
 
 func ensureTrayAPIs() error {
@@ -84,7 +83,6 @@ func ensureTrayAPIs() error {
 		purego.RegisterLibFunc(&loadImageW, uintptr(user32), "LoadImageW")
 		purego.RegisterLibFunc(&destroyIcon, uintptr(user32), "DestroyIcon")
 		purego.RegisterLibFunc(&trackPopupMenu, uintptr(user32), "TrackPopupMenu")
-		purego.RegisterLibFunc(&setForegroundWindow, uintptr(user32), "SetForegroundWindow")
 		purego.RegisterLibFunc(&getCursorPos, uintptr(user32), "GetCursorPos")
 	})
 	return trayAPIsErr

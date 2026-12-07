@@ -208,22 +208,24 @@ await setApplicationMenu([
 ])
 ```
 
-System tray (`createTray`, `setTrayTooltip`, `setTrayImage`, `setTrayContextMenu`, `destroyTray`, `onTrayClick`, `onTrayMenuClick`) is supported on Windows and macOS on the same UI-thread path. Context menus reuse the menu item model but allow flat top-level leaves (Show / Quit). Left-clicks go to `onTrayClick`; menu selections go to `onTrayMenuClick`. Linux currently returns an unavailable error (no tray backend yet):
+System tray (`createTray`, `setTrayTooltip`, `setTrayImage`, `setTrayContextMenu`, `destroyTray`, `onTrayClick`, `onTrayMenuClick`) is supported on Windows and macOS on the same UI-thread path. Context menus reuse the menu item model but allow flat top-level leaves (Show / Quit). Left-clicks go to `onTrayClick`; menu selections go to `onTrayMenuClick`. Pair with `showWindow` / `quitApp` for tray actions. Linux currently returns an unavailable error (no tray backend yet):
 
 ```ts
 import {
   createTray,
-  destroyTray,
   onTrayClick,
   onTrayMenuClick,
+  quitApp,
   setTrayContextMenu,
+  showWindow,
 } from '@vuedraw/native'
 
 onTrayClick(() => {
-  /* bring window forward, etc. */
+  void showWindow()
 })
 onTrayMenuClick((id) => {
-  if (id === 'tray.quit') void destroyTray()
+  if (id === 'tray.show') void showWindow()
+  if (id === 'tray.quit') void quitApp()
 })
 
 await createTray({ tooltip: 'VueDraw' })

@@ -43,6 +43,8 @@ var uiThreadMethods = map[string]struct{}{
 	"tray.setImage":         {},
 	"tray.setContextMenu":   {},
 	"tray.destroy":          {},
+	"window.show":           {},
+	"app.quit":              {},
 }
 
 func runsOnUIThread(method string) bool {
@@ -191,6 +193,8 @@ func (app *application) registerNativeCommands() {
 	app.registerDialogCommands()
 	app.registerMenuCommands()
 	app.registerTrayCommands()
+	app.registerWindowCommands()
+	platformInstallWindowOps(app)
 	commands := app.config.Commands
 	if commands == nil {
 		commands = vuedrawnative.Default
