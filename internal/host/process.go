@@ -14,27 +14,34 @@ import (
 // menu attach to the primary window; secondary windows each get an independent
 // goja runtime + Vue root (model A).
 type windowProcess struct {
-	mu          sync.Mutex
-	openMu      sync.Mutex
-	primaryID   string
-	primaryApp  *application
-	sessions    map[string]*windowSession
-	nextSeq     int
-	bundleName  string
+	mu           sync.Mutex
+	primaryID    string
+	primaryApp   *application
+	sessions     map[string]*windowSession
+	nextSeq      int
+	bundleName   string
 	bundleSource string
-	baseConfig  Config
+	baseConfig   Config
 
-	createNative            func(app *application, primary bool) error
-	closeNative             func(app *application) error
-	showNative              func(app *application) error
-	quitNative              func() error
-	restorePrimaryGraphics  func()
+	// Lifecycle queue (mygo postMain): window open/close/quit always run on a
+	// later UI turn via signalLifecycle, never inside the click/drain stack.
+	lifeMu           sync.Mutex
+	lifeQueue        []func()
+	lifeClosed       bool
+	signalLifecycle  func()
+	lifeDraining     bool
+
+	createNative func(app *application, primary bool) error
+	closeNative  func(app *application) error
+	showNative   func(app *application) error
+	quitNative   func() error
 }
 
 type windowSession struct {
 	id      string
 	app     *application
 	primary bool
+	closing bool
 }
 
 type openWindowOptions struct {
@@ -77,17 +84,19 @@ func (proc *windowProcess) openWindow(opts openWindowOptions) (string, error) {
 	if proc.createNative == nil {
 		return "", fmt.Errorf("native window factory unavailable")
 	}
-	// Serialize secondary creation: WGL/Cocoa setup is process-wide and must
-	// not interleave with another open or with the click that requested it.
-	proc.openMu.Lock()
-	defer proc.openMu.Unlock()
-
 	sourceName, source, err := proc.resolveEntry(opts)
 	if err != nil {
 		return "", err
 	}
 	childConfig := proc.baseConfig
 	childConfig.Secondary = true
+	// Reserve identity before evaluating the bundle so secondary chrome and
+	// native hooks see a real window id (mygo: native handle / id before content).
+	proc.mu.Lock()
+	proc.nextSeq++
+	id := "window-" + strconv.Itoa(proc.nextSeq)
+	proc.mu.Unlock()
+
 	child, err := newApplicationConfigured(sourceName, source, childConfig)
 	if err != nil {
 		return "", err
@@ -103,11 +112,9 @@ func (proc *windowProcess) openWindow(opts openWindowOptions) (string, error) {
 		child.config.Height = opts.Height
 	}
 	child.config.Secondary = true
-	proc.mu.Lock()
-	proc.nextSeq++
-	id := "window-" + strconv.Itoa(proc.nextSeq)
 	child.process = proc
 	child.windowID = id
+	proc.mu.Lock()
 	proc.sessions[id] = &windowSession{id: id, app: child, primary: false}
 	proc.mu.Unlock()
 
@@ -117,9 +124,17 @@ func (proc *windowProcess) openWindow(opts openWindowOptions) (string, error) {
 		proc.mu.Unlock()
 		return "", err
 	}
-	if proc.restorePrimaryGraphics != nil {
-		proc.restorePrimaryGraphics()
-	}
+	// mygo settleShow: reveal on the next lifecycle turn so create/show are
+	// not stacked inside the same native re-entrancy window as surface init.
+	showApp := child
+	proc.postLifecycle(func() {
+		if proc.lookup(id) == nil || proc.showNative == nil {
+			return
+		}
+		if err := proc.showNative(showApp); err != nil {
+			log.Printf("show secondary window: %v", err)
+		}
+	})
 	return id, nil
 }
 
@@ -142,11 +157,6 @@ func (proc *windowProcess) closeWindow(id string) error {
 	if id == "" {
 		return fmt.Errorf("window id required")
 	}
-	// Same lock as openWindow: tearing down a secondary's GL/Metal surface
-	// must not race another open/close on the UI thread.
-	proc.openMu.Lock()
-	defer proc.openMu.Unlock()
-
 	proc.mu.Lock()
 	session, ok := proc.sessions[id]
 	if !ok {
@@ -159,18 +169,25 @@ func (proc *windowProcess) closeWindow(id string) error {
 		proc.mu.Unlock()
 		return proc.quit()
 	}
-	delete(proc.sessions, id)
+	if session.closing {
+		proc.mu.Unlock()
+		return nil
+	}
+	session.closing = true
 	proc.mu.Unlock()
 
+	// Notify while the session is still registered (mygo keeps the window
+	// visible to completion), then destroy native surface, then drop registry.
 	proc.dispatchWindowClose(id)
 	if proc.closeNative != nil {
 		if err := proc.closeNative(session.app); err != nil {
+			proc.mu.Lock()
+			session.closing = false
+			proc.mu.Unlock()
 			return err
 		}
 	}
-	if proc.restorePrimaryGraphics != nil {
-		proc.restorePrimaryGraphics()
-	}
+	proc.removeSession(id)
 	return nil
 }
 

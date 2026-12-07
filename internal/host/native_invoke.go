@@ -116,6 +116,12 @@ func (app *application) drainUIThreadInvokes() {
 	state.uiPending = nil
 	state.uiMu.Unlock()
 	for _, inv := range pending {
+		// mygo postMain: never create/destroy windows inside the drain that
+		// ran from a click/notify — defer onto the process lifecycle queue.
+		if isLifecycleMethod(inv.method) && app.process != nil && app.process.signalLifecycle != nil {
+			app.queueLifecycleInvoke(inv)
+			continue
+		}
 		result, err := app.executeNativeMethod(inv.method, inv.payload)
 		app.completeNativeResult(nativeInvokeResult{id: inv.id, result: result, err: err})
 	}

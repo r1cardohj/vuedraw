@@ -41,6 +41,7 @@ const (
 	wmAppFrame                 = 0x8002
 	wmAppTimer                 = 0x8003
 	wmAppPresent               = 0x8004
+	wmAppLifecycle             = 0x8006 // keep clear of wmAppTray (0x8005)
 	gcsResultStr               = 0x0800
 	gcsCompStr                 = 0x0008
 	iscShowUICompositionWindow = 0x80000000
@@ -351,8 +352,11 @@ func initialWindowSize(config Config) (int32, int32) {
 	return int32(max(width, config.MinWidth)), int32(max(height, config.MinHeight))
 }
 
-func nativeWindowStyle(config Config) uint32 {
-	style := uint32(wsCaption | wsSysMenu | wsMinimizeBox | wsVisible)
+func nativeWindowStyle(config Config, visible bool) uint32 {
+	style := uint32(wsCaption | wsSysMenu | wsMinimizeBox)
+	if visible {
+		style |= wsVisible
+	}
 	if config.Resizable == nil || *config.Resizable {
 		style |= wsThickFrame | wsMaximizeBox
 	}
@@ -378,19 +382,20 @@ func runNativeWindow(app *application) error {
 	proc.createNative = createWindowsNativeWindow
 	proc.closeNative = closeWindowsNativeWindow
 	proc.showNative = showWindowsNativeWindow
-	proc.quitNative = func() error { return proc.quitAllWindows() }
-	proc.restorePrimaryGraphics = func() {
-		primary, ok := proc.primaryApp.nativeSurface.(*nativeWindow)
-		if !ok || primary == nil || primary.gpu == nil {
-			return
-		}
-		if err := primary.gpu.makeCurrent(); err != nil {
-			log.Printf("restore primary GPU context: %v", err)
-		}
+	proc.quitNative = func() error {
+		proc.shutdownLifecycle()
+		return proc.quitAllWindows()
 	}
 
 	host := &nativeWindow{app: app, primary: true, started: time.Now(), frameInterval: windowsFrameInterval}
 	bindWindowsApplication(app, host)
+	// Process-owned wake target (mygo appHwnd): lifecycle posts always go to
+	// the primary HWND so open/close do not depend on a secondary still living.
+	proc.signalLifecycle = func() {
+		if host.hwnd != 0 && postMessageW != nil {
+			postMessageW(host.hwnd, wmAppLifecycle, 0, 0)
+		}
+	}
 	if app.config.WatchPath != "" {
 		go watchBundle(app.config.WatchPath, host)
 	}
@@ -425,7 +430,8 @@ func createWindowsNativeWindow(app *application, primary bool) error {
 		jsTimers:      make(map[int]*time.Timer),
 	}
 	bindWindowsApplication(app, host)
-	return host.createSurface()
+	// Secondary windows stay hidden until settleShow (mygo NewWindow + postMain).
+	return host.createSurface(!primary)
 }
 
 func closeWindowsNativeWindow(app *application) error {
@@ -534,7 +540,7 @@ func registerNativeFunctions() error {
 	return nil
 }
 
-func (host *nativeWindow) createSurface() error {
+func (host *nativeWindow) createSurface(deferShow bool) error {
 	if err := ensureWindowsWindowClass(); err != nil {
 		return err
 	}
@@ -551,7 +557,7 @@ func (host *nativeWindow) createSurface() error {
 		0,
 		windowsClassName,
 		title,
-		nativeWindowStyle(host.app.config),
+		nativeWindowStyle(host.app.config, !deferShow),
 		-2147483648,
 		0,
 		width,
@@ -578,13 +584,15 @@ func (host *nativeWindow) createSurface() error {
 	host.app.flushPendingTimers()
 	host.app.flushPendingFrames()
 	host.app.native.notify()
-	showWindow(hwnd, swShow)
-	updateWindow(hwnd)
+	if !deferShow {
+		showWindow(hwnd, swShow)
+		updateWindow(hwnd)
+	}
 	return nil
 }
 
 func (host *nativeWindow) runLoop() error {
-	if err := host.createSurface(); err != nil {
+	if err := host.createSurface(false); err != nil {
 		return err
 	}
 	var message nativeMessage
@@ -598,11 +606,13 @@ func (host *nativeWindow) runLoop() error {
 			default:
 			}
 		}
-		// Drain UI-thread invokes between messages so window.open never runs
-		// re-entrantly inside WM_LBUTTONUP / present, and a lost PostMessage
-		// cannot leave openWindow queued forever.
+		// Drain UI-thread invokes and deferred lifecycle (open/close/show)
+		// between messages — mygo postMain / settleShow style.
 		if err := host.app.processNativeResults(); err != nil {
 			log.Printf("process native result: %v", err)
+		}
+		if host.app.process != nil {
+			host.app.process.drainLifecycle()
 		}
 		result := getMessageW(&message, 0, 0, 0)
 		if result == -1 {
@@ -1124,6 +1134,11 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 			log.Printf("process native result: %v", err)
 		}
 		return 0
+	case wmAppLifecycle:
+		if host.app.process != nil {
+			host.app.process.drainLifecycle()
+		}
+		return 0
 	case wmAppReload:
 		if host.reloadPending != nil {
 			select {
@@ -1161,9 +1176,6 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		if host.app.process != nil {
 			host.app.process.removeSession(host.app.windowID)
 			quitProcess = host.primary || host.app.process.sessionCount() == 0
-		}
-		if !host.primary && host.app.process != nil && host.app.process.restorePrimaryGraphics != nil {
-			host.app.process.restorePrimaryGraphics()
 		}
 		if quitProcess {
 			postQuitMessage(0)

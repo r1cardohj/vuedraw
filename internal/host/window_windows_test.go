@@ -21,11 +21,14 @@ func TestInitialWindowSize(t *testing.T) {
 }
 
 func TestNativeWindowStyle(t *testing.T) {
-	if style := nativeWindowStyle(Config{}); style&wsThickFrame == 0 || style&wsMaximizeBox == 0 {
-		t.Fatalf("default window is not resizable: %#x", style)
+	if style := nativeWindowStyle(Config{}, true); style&wsThickFrame == 0 || style&wsMaximizeBox == 0 || style&wsVisible == 0 {
+		t.Fatalf("default visible window missing styles: %#x", style)
+	}
+	if style := nativeWindowStyle(Config{}, false); style&wsVisible != 0 {
+		t.Fatalf("deferred-show window should omit WS_VISIBLE: %#x", style)
 	}
 	resizable := false
-	style := nativeWindowStyle(Config{Resizable: &resizable})
+	style := nativeWindowStyle(Config{Resizable: &resizable}, true)
 	if style&wsThickFrame != 0 || style&wsMaximizeBox != 0 {
 		t.Fatalf("fixed window has resizing styles: %#x", style)
 	}

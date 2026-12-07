@@ -87,8 +87,6 @@ func TestCloseWindowIdempotentAndClearsSession(t *testing.T) {
 		closed++
 		return nil
 	}
-	restored := 0
-	proc.restorePrimaryGraphics = func() { restored++ }
 
 	child := &application{windowID: "window-2", process: proc}
 	proc.mu.Lock()
@@ -98,8 +96,8 @@ func TestCloseWindowIdempotentAndClearsSession(t *testing.T) {
 	if err := proc.closeWindow("window-2"); err != nil {
 		t.Fatal(err)
 	}
-	if closed != 1 || restored != 1 {
-		t.Fatalf("closeNative=%d restore=%d, want 1/1", closed, restored)
+	if closed != 1 {
+		t.Fatalf("closeNative=%d, want 1", closed)
 	}
 	if proc.lookup("window-2") != nil {
 		t.Fatal("session should be removed after close")
@@ -110,5 +108,33 @@ func TestCloseWindowIdempotentAndClearsSession(t *testing.T) {
 	}
 	if closed != 1 {
 		t.Fatalf("closeNative called again on missing session: %d", closed)
+	}
+}
+
+func TestLifecycleQueueDefersAndDrains(t *testing.T) {
+	primary := &application{windowID: "primary"}
+	proc := newWindowProcess(primary, "app.js", "/* empty */")
+	signaled := 0
+	proc.signalLifecycle = func() { signaled++ }
+	order := []string{}
+	if !proc.postLifecycle(func() { order = append(order, "a") }) {
+		t.Fatal("postLifecycle failed")
+	}
+	if signaled != 1 {
+		t.Fatalf("signal=%d, want 1 on first post", signaled)
+	}
+	if !proc.postLifecycle(func() { order = append(order, "b") }) {
+		t.Fatal("second postLifecycle failed")
+	}
+	// Second post while queue non-empty should not re-signal (mygo first-only).
+	if signaled != 1 {
+		t.Fatalf("signal=%d after second post, want 1", signaled)
+	}
+	proc.drainLifecycle()
+	if got := strings.Join(order, ""); got != "ab" {
+		t.Fatalf("order=%q, want ab", got)
+	}
+	if proc.hasLifecycleWork() {
+		t.Fatal("queue should be empty")
 	}
 }

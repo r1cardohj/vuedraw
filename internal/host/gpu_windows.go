@@ -645,9 +645,14 @@ func (gpu *gpuContext) ensureGlyph(command renderCommand, char rune) bool {
 }
 
 func (gpu *gpuContext) close() {
-	wglMakeCurrent(0, 0)
-	if gpu.context != 0 {
+	// Bind the owner context before deleting GL names (mygo EGL/GTK), then
+	// unbind. Do not assume another window should be restored here — the next
+	// present rebinds its own context.
+	if gpu.context != 0 && wglMakeCurrent != nil {
+		_ = wglMakeCurrent(gpu.dc, gpu.context)
+		wglMakeCurrent(0, 0)
 		wglDeleteContext(gpu.context)
+		gpu.context = 0
 	}
 }
 
@@ -884,6 +889,10 @@ func (gpu *gpuContext) imageTexture(src string) uint32 {
 }
 
 func (gpu *gpuContext) evictImage(src string) {
+	// mygo GTK pattern: bind this window's context before any GL call.
+	if err := gpu.makeCurrent(); err != nil {
+		return
+	}
 	if tex, ok := gpu.imageTextures[src]; ok {
 		glDeleteTextures(1, &tex)
 		delete(gpu.imageTextures, src)
@@ -893,6 +902,9 @@ func (gpu *gpuContext) evictImage(src string) {
 }
 
 func (gpu *gpuContext) refreshImage(src string, region image.Rectangle) {
+	if err := gpu.makeCurrent(); err != nil {
+		return
+	}
 	tex, ok := gpu.imageTextures[src]
 	if !ok {
 		return

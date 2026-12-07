@@ -120,6 +120,7 @@ func registerCocoaClasses() error {
 				{Cmd: selector("vuedrawPresentFrame:"), Fn: cocoaPresentFrame},
 				{Cmd: selector("vuedrawDrawableReady"), Fn: cocoaDrawableReady},
 				{Cmd: selector("vuedrawNativeResults"), Fn: cocoaNativeResults},
+				{Cmd: selector("vuedrawLifecycle"), Fn: cocoaLifecycle},
 				{Cmd: selector("vuedrawReload"), Fn: cocoaReload},
 				{Cmd: selector("vuedrawMenuAction:"), Fn: cocoaMenuAction},
 				{Cmd: selector("vuedrawTrayButtonAction:"), Fn: cocoaTrayButtonAction},
@@ -164,7 +165,10 @@ func runNativeWindow(app *application) error {
 	proc.createNative = createDarwinNativeWindow
 	proc.closeNative = closeDarwinNativeWindow
 	proc.showNative = showDarwinNativeWindow
-	proc.quitNative = quitDarwinNativeApp
+	proc.quitNative = func() error {
+		proc.shutdownLifecycle()
+		return quitDarwinNativeApp()
+	}
 
 	host := &nativeWindow{
 		app:           app,
@@ -176,8 +180,16 @@ func runNativeWindow(app *application) error {
 		scale:         1,
 	}
 	host.nsApplication = objc.ID(objc.GetClass("NSApplication")).Send(selector("sharedApplication"))
-	if err := host.createSurface(true); err != nil {
+	if err := host.createSurface(true, false); err != nil {
 		return err
+	}
+	proc.signalLifecycle = func() {
+		if host.delegate != 0 {
+			host.delegate.Send(
+				selector("performSelectorOnMainThread:withObject:waitUntilDone:"),
+				selector("vuedrawLifecycle"), objc.ID(0), false,
+			)
+		}
 	}
 	if app.config.WatchPath != "" {
 		go watchBundle(app.config.WatchPath, host)
@@ -223,7 +235,8 @@ func createDarwinNativeWindow(app *application, primary bool) error {
 		scale:         1,
 	}
 	host.nsApplication = objc.ID(objc.GetClass("NSApplication")).Send(selector("sharedApplication"))
-	return host.createSurface(primary)
+	// Secondary: create native surface but defer makeKeyAndOrderFront (mygo settleShow).
+	return host.createSurface(primary, !primary)
 }
 
 func closeDarwinNativeWindow(app *application) error {
@@ -256,7 +269,7 @@ func quitDarwinNativeApp() error {
 	return nil
 }
 
-func (host *nativeWindow) createSurface(primary bool) error {
+func (host *nativeWindow) createSurface(primary bool, deferShow bool) error {
 	bindDarwinApplication(host.app, host)
 	host.delegate = objc.ID(objc.GetClass("VueDrawWindowDelegate")).Send(selector("new"))
 	cocoaHosts.Store(host.delegate, host)
@@ -313,9 +326,11 @@ func (host *nativeWindow) createSurface(primary bool) error {
 	host.resize(width, height)
 	host.updateBackingScale()
 	host.window.Send(selector("center"))
-	host.window.Send(selector("makeKeyAndOrderFront:"), objc.ID(0))
-	host.window.Send(selector("makeFirstResponder:"), host.view)
-	host.nsApplication.Send(selector("activateIgnoringOtherApps:"), true)
+	if !deferShow {
+		host.window.Send(selector("makeKeyAndOrderFront:"), objc.ID(0))
+		host.window.Send(selector("makeFirstResponder:"), host.view)
+		host.nsApplication.Send(selector("activateIgnoringOtherApps:"), true)
+	}
 	return nil
 }
 
@@ -1010,9 +1025,6 @@ func cocoaWindowWillClose(self objc.ID, _ objc.SEL, _ objc.ID) {
 	host.close()
 	if !host.primary {
 		host.teardownSurface()
-		if host.app.process != nil && host.app.process.restorePrimaryGraphics != nil {
-			host.app.process.restorePrimaryGraphics()
-		}
 	}
 }
 
@@ -1061,6 +1073,12 @@ func cocoaNativeResults(self objc.ID, _ objc.SEL) {
 		if err := host.app.processNativeResults(); err != nil {
 			log.Printf("process native result: %v", err)
 		}
+	}
+}
+
+func cocoaLifecycle(self objc.ID, _ objc.SEL) {
+	if host := cocoaHost(self); host != nil && host.app != nil && host.app.process != nil {
+		host.app.process.drainLifecycle()
 	}
 }
 
