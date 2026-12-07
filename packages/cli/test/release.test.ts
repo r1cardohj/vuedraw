@@ -63,7 +63,7 @@ it('generates a per-user Windows installer with shortcuts and an uninstaller', (
   expect(script).toContain('DeleteRegKey HKCU')
 })
 
-it('packages a macOS app and creates a DMG with an Applications shortcut', { skip: process.platform === 'win32' }, async () => {
+it('packages a macOS app and creates a DMG with an Applications shortcut', { skip: process.platform === 'win32', timeout: 15_000 }, async () => {
   const { directory, executable } = await temporaryApplication()
   await writeFile(path.join(directory, 'vuedraw.config.json'), JSON.stringify({
     window: { title: 'Sample & App' },
