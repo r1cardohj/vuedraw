@@ -36,12 +36,24 @@ jobs:
         run: npm ci
 
       - name: Build CLI
+        # Needed so web/demos vite config can resolve @vuedraw/cli/config.
         run: npm run build:cli
 
-      - name: Build WASM host and demo bundles
+      - name: Build WASM host + docs demo bundle
+        # Docs embeds only need vuedraw.wasm, wasm_exec.js, presenter.js, and
+        # bundles/demos.js — skip full app desktop builds (fragile PATH for
+        # workspace `vuedraw` bins on Actions).
         run: |
           set -euo pipefail
-          bash scripts/build-wasm.sh
+          mkdir -p web/wasm/bundles
+          GOOS=js GOARCH=wasm go build -o web/wasm/vuedraw.wasm ./cmd/vuedraw-wasm
+          rm -f web/wasm/wasm_exec.js
+          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/wasm/wasm_exec.js
+          chmod u+w web/wasm/wasm_exec.js
+          npx vite build --config web/demos/vite.config.ts
+          test -f web/wasm/bundles/demos.js
+          test -f web/wasm/presenter.js
+          test -f web/wasm/embed.html
 
       - name: Prepare docs public WASM assets
         run: bash scripts/prepare-docs-wasm.sh

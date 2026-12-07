@@ -18,7 +18,8 @@ mkdir -p web/wasm/bundles
 
 for app in counter styles; do
   if [[ ! -f "apps/$app/dist/desktop/app.js" ]]; then
-    npm run build --workspace "@vuedraw/$app" -- --split
+    # Prefer npm exec so the hoisted @vuedraw/cli bin is found on CI.
+    npm exec -w "@vuedraw/$app" -- vuedraw build --split
   fi
   cp "apps/$app/dist/desktop/app.js" "web/wasm/bundles/$app.js"
 done
