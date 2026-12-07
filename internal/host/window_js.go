@@ -72,6 +72,9 @@ func runNativeWindow(app *application) error {
 		}
 		return nil
 	}))
+	app.flushPendingTimers()
+	app.flushPendingFrames()
+	app.native.notify()
 	surface.invalidate()
 	return nil
 }

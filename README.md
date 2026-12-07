@@ -12,7 +12,8 @@ VueDraw is an experimental desktop UI framework built with Vue SFC, a custom Vue
 - Windows backend using Win32, purego, WGL, and OpenGL 3.3.
 - macOS backend using Cocoa and Metal through purego, with Retina rendering and IME composition.
 - Linux currently contains only a compilable platform stub, not a working window implementation.
-- No browser backend or accessibility.
+- Browser support is limited to an experimental WASM host for documentation and component demos, not a general-purpose web backend. See `web/wasm/README.md`.
+- No accessibility support.
 - APIs and rendering behavior are expected to change frequently.
 
 ## Requirements
@@ -123,6 +124,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and on pu
 
 - **Go** on Ubuntu: `go test ./...`, root `go vet`, and the same app-module vets/`go test` steps as `npm run test:go` (plus `apps/styles` vet). Pango/Cairo are installed so Linux text tests can run headlessly.
 - **JavaScript** on Ubuntu: `npm ci`, `npm run build:cli`, `npm run test:unit` (Vitest), and `npm run typecheck`.
+- **WASM browser smoke** on Ubuntu: builds the `js/wasm` host and Counter bundle, then verifies startup native invocation and click interaction in headless Chrome.
 
 CI does **not** open Win32/Cocoa windows, exercise GPU backends, or run the PowerShell desktop smokes. Those need a real Windows or macOS machine.
 

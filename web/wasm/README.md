@@ -1,4 +1,8 @@
-# VueDraw WASM spike
+# VueDraw WASM documentation host
+
+> **Experimental documentation and component-showcase support only.** This is
+> not a general-purpose web backend. Do not use it for production web
+> applications or assume feature parity with the desktop hosts.
 
 The desktop host stack (goja + `internal/ui` + `internal/host`) compiled to
 `js/wasm`, with a Canvas2D presenter. Bundles run in the same per-app goja
