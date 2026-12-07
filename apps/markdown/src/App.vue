@@ -18,41 +18,66 @@
 
 <script setup lang="ts">
 import { computed, ref } from '@vuedraw/core'
-import { openFile, saveFile } from '@vuedraw/native'
+import { openFile, readFile, saveFile, writeFile } from '@vuedraw/native'
 
 const draft = ref('# Hello Markdown\n\nType on the left, see the preview on the right.\n\nSome **bold**, *italic*, and `inline code` in one paragraph.\n\n- [x] Go parser\n- [ ] TextArea\n\n```go\nfmt.Println("hi")\n```\n\n| Strategy | Per token |\n|:--|--:|\n| Re-parse all | O(n) |\n| **MyGo** | O(open block) |\n\n[Read the guide](https://example.com/guide), or [mail us](mailto:hi@example.com).\n\n![Go gopher](https://go.dev/doc/gopher/frontpage.png)\n')
-const chosenPath = ref('')
+const filePath = ref('')
+const status = ref('')
 
-const pathLabel = computed(() => chosenPath.value || 'No file chosen')
+const pathLabel = computed(() => {
+  if (status.value) return status.value
+  return filePath.value || 'No file chosen'
+})
 
 const markdownFilters = [{ name: 'Markdown', extensions: ['md', 'markdown', 'txt'] }]
+const absolute = { base: 'absolute' as const }
+
+function isRealPath(path: string): boolean {
+  return path.includes('/') || path.includes('\\')
+}
 
 async function openMarkdown(): Promise<void> {
+  status.value = ''
   const result = await openFile({
     title: 'Open Markdown',
     filters: markdownFilters,
   })
-  if (result.canceled || !result.paths?.length) {
-    chosenPath.value = '(open canceled)'
+  const path = result.paths?.[0]
+  if (result.canceled || !path) {
+    status.value = '(open canceled)'
     return
   }
-  chosenPath.value = result.paths.join(', ')
+  try {
+    draft.value = await readFile(path, absolute)
+    filePath.value = path
+    status.value = ''
+  } catch (error) {
+    status.value = `Open failed: ${error instanceof Error ? error.message : String(error)}`
+  }
 }
 
 async function saveMarkdown(): Promise<void> {
-  const defaultPath =
-    chosenPath.value.includes('/') || chosenPath.value.includes('\\') ? chosenPath.value : 'note.md'
-  const result = await saveFile({
-    title: 'Save Markdown',
-    defaultPath,
-    filters: markdownFilters,
-  })
-  const path = result.paths?.[0]
-  if (result.canceled || !path) {
-    chosenPath.value = '(save canceled)'
-    return
+  status.value = ''
+  let path = filePath.value
+  if (!isRealPath(path)) {
+    const result = await saveFile({
+      title: 'Save Markdown',
+      defaultPath: 'note.md',
+      filters: markdownFilters,
+    })
+    path = result.paths?.[0] ?? ''
+    if (result.canceled || !path) {
+      status.value = '(save canceled)'
+      return
+    }
   }
-  chosenPath.value = path
+  try {
+    await writeFile(path, draft.value, absolute)
+    filePath.value = path
+    status.value = `Saved ${path}`
+  } catch (error) {
+    status.value = `Save failed: ${error instanceof Error ? error.message : String(error)}`
+  }
 }
 </script>
 
