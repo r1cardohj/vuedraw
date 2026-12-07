@@ -34,20 +34,49 @@ Every target contains a standalone executable. Platform-specific packaging follo
 - **macOS:** targets produce a `.app` on every host. A compressed `.dmg` with an Applications shortcut is produced only on macOS; other hosts print a note and skip the disk image.
 - **Windows:** targets produce an NSIS `-setup.exe` installer on any host with `makensis` on `PATH`. The installer provides Start Menu and desktop shortcuts, an uninstaller, and per-user installation under `LOCALAPPDATA`. If NSIS is unavailable, the executable is kept and the installer is skipped with a note. On macOS, install it with `brew install makensis`; on Windows, install [NSIS](https://nsis.sourceforge.io/).
 
-## Installer metadata
+## Application configuration
 
-The product name defaults to `window.title`. Override installer metadata in `vuedraw.config.json`:
+Configure the released application's identity in `vuedraw.config.json`:
 
 ```json
 {
+  "window": {
+    "title": "My App"
+  },
   "release": {
     "name": "My App",
     "identifier": "com.example.my-app",
-    "publisher": "Example"
+    "publisher": "Example",
+    "version": "1.2.3",
+    "copyright": "Copyright © Example",
+    "icon": {
+      "darwin": "build/icon.icns",
+      "windows": "build/icon.ico"
+    }
   }
 }
 ```
 
-- `name`: application and installer display name.
-- `identifier`: macOS bundle identifier and Windows uninstall registry key.
-- `publisher`: publisher shown in Windows installed-program metadata.
+- `name`: application and installer display name. Defaults to `window.title`, then the package name.
+- `identifier`: macOS bundle identifier and Windows uninstall registry key. Defaults to an identifier derived from the package name.
+- `publisher`: publisher shown in Windows installed-program metadata. Defaults to `name`.
+- `version`: release version embedded in the macOS bundle and Windows installer and used in artifact filenames. Defaults to `version` from `package.json`.
+- `copyright`: optional copyright notice for the macOS bundle and Windows installer.
+- `icon.darwin`: path to a macOS `.icns` icon.
+- `icon.windows`: path to a Windows `.ico` icon. It is used by the installer, shortcuts, and installed-program entry.
+
+Icon paths are resolved from the application directory. Applications use the VueDraw logo by default, so custom icons are optional. Icon files are packaged as provided; use the native formats shown above rather than PNG files.
+
+The window title remains independent from the installer display name. New applications include a default `release.name` and `release.identifier` that can be changed before publishing.
+
+### Override the version
+
+Pass `--version` to set the version for one release without editing a file:
+
+```bash
+npm run release -- --version 1.2.3
+# or combine it with cross-platform targets:
+vuedraw release --platform darwin/arm64,windows/amd64 --version 1.2.3
+```
+
+The version precedence is `--version`, then `release.version`, then `package.json` `version`. For a Git tag such as `v1.2.3`, pass the version explicitly as `1.2.3`.
