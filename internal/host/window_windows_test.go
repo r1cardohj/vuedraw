@@ -5,6 +5,8 @@ package host
 import (
 	"testing"
 	"time"
+
+	"github.com/dop251/goja"
 )
 
 func TestInitialWindowSize(t *testing.T) {
@@ -95,5 +97,28 @@ func TestVirtualKeyName(t *testing.T) {
 		if got := virtualKeyName(test.key); got != test.want {
 			t.Errorf("virtualKeyName(%#x) = %q, want %q", test.key, got, test.want)
 		}
+	}
+}
+
+func TestScheduleFrameBeforeHWNDQueuesPending(t *testing.T) {
+	app := &application{
+		animationFrames: map[int]goja.Callable{1: nil},
+		pendingFrames:   make(map[int]struct{}),
+		pendingTimers:   make(map[int]float64),
+	}
+	host := &nativeWindow{app: app, frameInterval: windowsFrameInterval}
+	host.scheduleFrame(1)
+	if _, ok := app.pendingFrames[1]; !ok {
+		t.Fatal("scheduleFrame before HWND did not queue pendingFrames")
+	}
+	if len(host.frameTimers) != 0 {
+		t.Fatalf("unexpected frame timers before HWND: %d", len(host.frameTimers))
+	}
+	host.scheduleTimer(2, 0)
+	if got := app.pendingTimers[2]; got != 0 {
+		t.Fatalf("pending timer delay = %v, want 0", got)
+	}
+	if len(host.jsTimers) != 0 {
+		t.Fatalf("unexpected js timers before HWND: %d", len(host.jsTimers))
 	}
 }
