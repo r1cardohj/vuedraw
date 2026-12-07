@@ -296,10 +296,19 @@ func hitBoxes(boxes []*Box, x, y float64) *Box {
 	return hitBoxesInherited(boxes, x, y, false)
 }
 
+func overflowClipsHit(style Style) bool {
+	return style.OverflowY == "scroll" || style.OverflowY == "hidden"
+}
+
 func hitBoxesInherited(boxes []*Box, x, y float64, inheritedNone bool) *Box {
 	for index := len(boxes) - 1; index >= 0; index-- {
 		box := boxes[index]
-		if x < box.X || y < box.Y || x > box.X+box.Width || y > box.Y+box.Height {
+		inside := x >= box.X && y >= box.Y && x <= box.X+box.Width && y <= box.Y+box.Height
+		// Scroll/hidden parents clip hit-testing to their border box. Visible
+		// overflow (the default) must still find descendants that stick out —
+		// otherwise a taller toolbar button can lose its bottom padding when a
+		// later sibling like panes sits just underneath.
+		if overflowClipsHit(box.Node.Style) && !inside {
 			continue
 		}
 		passThrough := inheritedNone
@@ -309,13 +318,13 @@ func hitBoxesInherited(boxes []*Box, x, y float64, inheritedNone bool) *Box {
 		case "auto":
 			passThrough = false
 		}
-		if !passThrough && box.Scrollbar != nil && x >= box.Scrollbar.HitX && x <= box.Scrollbar.HitX+box.Scrollbar.HitWidth && y >= box.Scrollbar.Y && y <= box.Scrollbar.Y+box.Scrollbar.Height {
+		if inside && !passThrough && box.Scrollbar != nil && x >= box.Scrollbar.HitX && x <= box.Scrollbar.HitX+box.Scrollbar.HitWidth && y >= box.Scrollbar.Y && y <= box.Scrollbar.Y+box.Scrollbar.Height {
 			return box
 		}
 		if child := hitBoxesInherited(box.Children, x, y, passThrough); child != nil {
 			return child
 		}
-		if passThrough {
+		if !inside || passThrough {
 			continue
 		}
 		return box

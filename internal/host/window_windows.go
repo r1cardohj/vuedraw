@@ -99,6 +99,7 @@ var (
 	getCapture               func() uintptr
 	setFocus                 func(uintptr) uintptr
 	getWindowRect            func(uintptr, *nativeRect) int32
+	getClientRect            func(uintptr, *nativeRect) int32
 	screenToClient           func(uintptr, *nativePoint) int32
 	invalidateRect           func(uintptr, uintptr, int32) int32
 	beginPaint               func(uintptr, *nativePaint) uintptr
@@ -439,6 +440,40 @@ func (host *nativeWindow) refreshForInput() {
 	host.presentNow()
 }
 
+// syncClientViewport reloads layout from GetClientRect. Used after SetMenu /
+// DrawMenuBar, which change the client area before WM_SIZE may run.
+func (host *nativeWindow) syncClientViewport() {
+	if host == nil || host.hwnd == 0 || host.app == nil || getClientRect == nil {
+		return
+	}
+	var rect nativeRect
+	if getClientRect(host.hwnd, &rect) == 0 {
+		return
+	}
+	width := int(rect.Right - rect.Left)
+	height := int(rect.Bottom - rect.Top)
+	if width <= 0 || height <= 0 {
+		return
+	}
+	next := size{Width: float64(width), Height: float64(height)}
+	if host.app.renderer.viewport == next {
+		return
+	}
+	host.app.renderer.viewport = next
+	if host.app.nativeEnabled {
+		if err := host.app.renderNative(); err != nil {
+			log.Printf("sync client viewport: %v", err)
+		}
+		host.invalidate()
+		return
+	}
+	if host.app.resize != nil {
+		if _, err := host.app.resize(goja.Undefined()); err != nil {
+			log.Printf("sync client viewport resize: %v", err)
+		}
+	}
+}
+
 func (host *nativeWindow) secondaryCreateOrigin() (x, y int32, ok bool) {
 	if host == nil || host.primary || host.app == nil || host.app.process == nil || getWindowRect == nil {
 		return 0, 0, false
@@ -651,6 +686,7 @@ func registerNativeFunctions() error {
 		{"user32", &getCapture, "GetCapture"},
 		{"user32", &setFocus, "SetFocus"},
 		{"user32", &getWindowRect, "GetWindowRect"},
+		{"user32", &getClientRect, "GetClientRect"},
 		{"user32", &screenToClient, "ScreenToClient"},
 		{"user32", &invalidateRect, "InvalidateRect"},
 		{"user32", &beginPaint, "BeginPaint"},
