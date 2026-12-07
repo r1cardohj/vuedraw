@@ -9,19 +9,52 @@ export interface GoBuildTarget {
   goarch: 'arm64' | 'amd64'
 }
 
-function runGo(cwd: string, args: string[], target?: GoBuildTarget): Promise<void> {
-  return new Promise((resolve, reject) => {
+const goRetryLimit = 3
+const transientGoFailure =
+  /sum\.golang\.org|proxy\.golang\.org|INTERNAL_ERROR|verifying module|i\/o timeout|connection reset|TLS handshake timeout|temporary failure|server misbehaving|EOF/i
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function runGo(cwd: string, args: string[], target?: GoBuildTarget, attempt = 1): Promise<void> {
+  const { code, signal, text } = await new Promise<{
+    code: number | null
+    signal: NodeJS.Signals | null
+    text: string
+  }>((resolve, reject) => {
     const child = spawn('go', args, {
       cwd,
-      stdio: 'inherit',
+      stdio: ['ignore', 'pipe', 'pipe'],
       env: target ? { ...process.env, GOOS: target.goos, GOARCH: target.goarch, CGO_ENABLED: '0' } : process.env,
     })
+    let text = ''
+    child.stdout?.on('data', (chunk: Buffer | string) => {
+      process.stdout.write(chunk)
+      text += chunk.toString()
+    })
+    child.stderr?.on('data', (chunk: Buffer | string) => {
+      process.stderr.write(chunk)
+      text += chunk.toString()
+    })
     child.once('error', reject)
-    child.once('exit', (code, signal) => {
-      if (code === 0) resolve()
-      else reject(new Error(`go exited with ${signal ?? `code ${code}`}`))
+    child.once('exit', (exitCode, exitSignal) => {
+      resolve({ code: exitCode, signal: exitSignal, text })
     })
   })
+
+  if (code === 0) return
+
+  if (attempt < goRetryLimit && transientGoFailure.test(text)) {
+    const delayMs = 1000 * 2 ** (attempt - 1)
+    console.error(
+      `go ${args.join(' ')} failed with a transient module/network error; retrying in ${delayMs}ms (attempt ${attempt + 1}/${goRetryLimit})`,
+    )
+    await sleep(delayMs)
+    return runGo(cwd, args, target, attempt + 1)
+  }
+
+  throw new Error(`go exited with ${signal ?? `code ${code}`}`)
 }
 
 const embeddedBundleSource = `package main
@@ -83,7 +116,8 @@ export async function buildGoHost(
     await runGo(appDirectory, ['mod', 'tidy'], target)
     const args = ['build']
     if (release) {
-      const linkerFlags = process.platform === 'win32' ? '-s -w -H=windowsgui' : '-s -w'
+      const windows = target ? target.goos === 'windows' : process.platform === 'win32'
+      const linkerFlags = windows ? '-s -w -H=windowsgui' : '-s -w'
       args.push('-trimpath', `-ldflags=${linkerFlags}`)
     }
     args.push('-o', executablePath, '.')

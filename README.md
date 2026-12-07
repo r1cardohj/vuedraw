@@ -6,6 +6,8 @@
 
 VueDraw is an experimental desktop UI framework: Vue SFC + a custom Vue renderer, goja, and a lightweight native Go host (Win32/OpenGL, Cocoa/Metal).
 
+**No WebView. No Electron.** Apps are not wrapped Chromium — layout and paint run in the native Go host.
+
 > [!WARNING]
 > Experiment only — no API stability, platform, rendering, or performance guarantees. Interfaces may change or disappear at any time.
 

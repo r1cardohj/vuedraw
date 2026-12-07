@@ -53,6 +53,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # go-host Vitest builds a generated Go module; cache modules to cut sum.golang.org flakes.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -112,6 +118,7 @@ jobs:
             --headless=new \
             --no-sandbox \
             --disable-dev-shm-usage \
+            --remote-debugging-address=127.0.0.1 \
             --remote-debugging-port=9555 \
             --user-data-dir="$RUNNER_TEMP/vuedraw-chrome" \
             about:blank >"$RUNNER_TEMP/vuedraw-chrome.log" 2>&1 &
