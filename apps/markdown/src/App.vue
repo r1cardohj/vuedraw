@@ -101,6 +101,12 @@ async function saveMarkdownAs(): Promise<void> {
   }
 }
 
+const recentPlaceholders: Record<string, string> = {
+  'file.recent.readme': 'README.md',
+  'file.recent.notes': 'notes.md',
+  'file.recent.draft': 'draft.md',
+}
+
 function handleMenuClick(id: string): void {
   switch (id) {
     case 'file.open':
@@ -111,6 +117,11 @@ function handleMenuClick(id: string): void {
       break
     case 'file.saveAs':
       void saveMarkdownAs()
+      break
+    case 'file.recent.readme':
+    case 'file.recent.notes':
+    case 'file.recent.draft':
+      status.value = `Open Recent → ${recentPlaceholders[id]} (placeholder)`
       break
     case 'edit.copyPath':
       status.value = filePath.value ? `Path: ${filePath.value}` : 'No file path to copy'
@@ -127,6 +138,15 @@ void setApplicationMenu([
     label: 'File',
     submenu: [
       { id: 'file.open', label: 'Open…', accelerator: 'CmdOrCtrl+O' },
+      {
+        label: 'Open Recent',
+        submenu: [
+          { id: 'file.recent.readme', label: 'README.md' },
+          { id: 'file.recent.notes', label: 'notes.md' },
+          { id: 'file.recent.draft', label: 'draft.md' },
+        ],
+      },
+      { type: 'separator' },
       { id: 'file.save', label: 'Save', accelerator: 'CmdOrCtrl+S' },
       { id: 'file.saveAs', label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S' },
     ],
