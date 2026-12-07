@@ -272,9 +272,9 @@ func quitDarwinNativeApp() error {
 }
 
 func (host *nativeWindow) createSurface(primary bool, deferShow bool) error {
-	bindDarwinApplication(host.app, host)
 	host.delegate = objc.ID(objc.GetClass("VueDrawWindowDelegate")).Send(selector("new"))
 	cocoaHosts.Store(host.delegate, host)
+	bindDarwinApplication(host.app, host)
 
 	if primary {
 		host.installMenuSupport()
