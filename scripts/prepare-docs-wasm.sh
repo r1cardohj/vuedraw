@@ -8,8 +8,20 @@ src=web/wasm
 dest=docs/.vuepress/public/wasm
 
 if [[ ! -f "$src/vuedraw.wasm" || ! -f "$src/wasm_exec.js" || ! -f "$src/bundles/demos.js" ]]; then
-  echo "WASM assets missing — building via scripts/build-wasm.sh"
-  if ! bash scripts/build-wasm.sh; then
+  echo "WASM assets missing — building wasm + demos (docs minimum)"
+  # Docs only need the host + demos.js; avoid full app desktop builds here.
+  if ! (
+    set -euo pipefail
+    export PATH="$root/node_modules/.bin:$PATH"
+    export GOOS=js GOARCH=wasm
+    go build -o web/wasm/vuedraw.wasm ./cmd/vuedraw-wasm
+    unset GOOS GOARCH
+    rm -f web/wasm/wasm_exec.js
+    cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/wasm/
+    chmod u+w web/wasm/wasm_exec.js
+    mkdir -p web/wasm/bundles
+    npx vite build --config web/demos/vite.config.ts
+  ); then
     echo "warn: wasm build failed; VuePress will build without live demos" >&2
     exit 0
   fi
