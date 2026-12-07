@@ -440,6 +440,21 @@ func (host *nativeWindow) refreshForInput() {
 	host.presentNow()
 }
 
+// SetMenu changes the client origin of an existing HWND DC.
+func (host *nativeWindow) resetGPUContext() {
+	if host == nil || host.gpu == nil {
+		return
+	}
+	host.gpu.close()
+	if releaseDC != nil {
+		releaseDC(host.hwnd, host.gpu.dc)
+	}
+	host.gpu = nil
+	host.app.renderer.evictImage = nil
+	host.app.renderer.refreshImage = nil
+	host.invalidate()
+}
+
 // syncClientViewport reloads layout from GetClientRect. Used after SetMenu /
 // DrawMenuBar, which change the client area before WM_SIZE may run.
 func (host *nativeWindow) syncClientViewport() {

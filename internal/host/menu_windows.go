@@ -229,6 +229,7 @@ func (host *nativeWindow) applyWindowsMenu(items []menuItem) error {
 	if len(items) == 0 {
 		setMenu(host.hwnd, 0)
 		drawMenuBar(host.hwnd)
+		host.resetGPUContext()
 		host.syncClientViewport()
 		host.app.menuCommandIDs = nil
 		return nil
@@ -250,9 +251,7 @@ func (host *nativeWindow) applyWindowsMenu(items []menuItem) error {
 		return fmt.Errorf("SetMenu failed: %w", syscall.GetLastError())
 	}
 	drawMenuBar(host.hwnd)
-	// SetMenu shrinks the client area; sync layout/HitTest to the new
-	// GetClientRect immediately so toolbar hits are not offset from paint
-	// while waiting for a later WM_SIZE.
+	host.resetGPUContext()
 	host.syncClientViewport()
 	state.menu = menu
 	if len(accels) > 0 {

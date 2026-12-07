@@ -48,8 +48,9 @@ func TestMarkdownToolbarButtonHitCoverage(t *testing.T) {
 	toolbarBox := engine.FindBox(2)
 	panesBox := engine.FindBox(3)
 	openBox := engine.FindBox(10)
-	if toolbarBox == nil || panesBox == nil || openBox == nil {
-		t.Fatalf("missing boxes toolbar=%v panes=%v open=%v (roots=%d)", toolbarBox != nil, panesBox != nil, openBox != nil, len(frame.Boxes))
+	newWindowBox := engine.FindBox(12)
+	if toolbarBox == nil || panesBox == nil || openBox == nil || newWindowBox == nil {
+		t.Fatalf("missing boxes toolbar=%v panes=%v open=%v newWindow=%v (roots=%d)", toolbarBox != nil, panesBox != nil, openBox != nil, newWindowBox != nil, len(frame.Boxes))
 	}
 	if panesBox.Y < toolbarBox.Y+toolbarBox.Height {
 		t.Fatalf("panes overlap toolbar: toolbar y=%.1f h=%.1f panes y=%.1f", toolbarBox.Y, toolbarBox.Height, panesBox.Y)
@@ -58,33 +59,41 @@ func TestMarkdownToolbarButtonHitCoverage(t *testing.T) {
 		t.Fatalf("toolbar width = %.1f, want full row (~768)", toolbarBox.Width)
 	}
 
-	pts := []struct {
+	for _, target := range []struct {
 		name string
-		x, y float64
-		want int
+		box  *Box
+		id   int
 	}{
-		{"center", openBox.X + openBox.Width/2, openBox.Y + openBox.Height/2, 10},
-		{"top-left", openBox.X + 2, openBox.Y + 2, 10},
-		{"top-right", openBox.X + openBox.Width - 2, openBox.Y + 2, 10},
-		{"bottom-left", openBox.X + 2, openBox.Y + openBox.Height - 2, 10},
-		{"bottom-right", openBox.X + openBox.Width - 2, openBox.Y + openBox.Height - 2, 10},
-		{"right-mid", openBox.X + openBox.Width - 2, openBox.Y + openBox.Height/2, 10},
-		{"bottom-mid", openBox.X + openBox.Width/2, openBox.Y + openBox.Height - 2, 10},
-	}
-	for _, p := range pts {
-		hit := engine.HitTest(p.x, p.y)
-		got := -1
-		info := "nil"
-		if hit != nil {
-			got = hit.Node.ID
-			info = fmt.Sprintf("%s#%d", hit.Node.Type, hit.Node.ID)
-			if b := buttonBox(hit); b != nil {
-				got = b.Node.ID
-				info = fmt.Sprintf("button#%d via %s", got, info)
-			}
+		{name: "open", box: openBox, id: 10},
+		{name: "new window", box: newWindowBox, id: 12},
+	} {
+		pts := []struct {
+			name string
+			x, y float64
+		}{
+			{"center", target.box.X + target.box.Width/2, target.box.Y + target.box.Height/2},
+			{"top-left", target.box.X + 2, target.box.Y + 2},
+			{"top-right", target.box.X + target.box.Width - 2, target.box.Y + 2},
+			{"bottom-left", target.box.X + 2, target.box.Y + target.box.Height - 2},
+			{"bottom-right", target.box.X + target.box.Width - 2, target.box.Y + target.box.Height - 2},
+			{"right-mid", target.box.X + target.box.Width - 2, target.box.Y + target.box.Height/2},
+			{"bottom-mid", target.box.X + target.box.Width/2, target.box.Y + target.box.Height - 2},
 		}
-		if got != p.want {
-			t.Errorf("%s: hit %s, want button#10", p.name, info)
+		for _, p := range pts {
+			hit := engine.HitTest(p.x, p.y)
+			got := -1
+			info := "nil"
+			if hit != nil {
+				got = hit.Node.ID
+				info = fmt.Sprintf("%s#%d", hit.Node.Type, hit.Node.ID)
+				if b := buttonBox(hit); b != nil {
+					got = b.Node.ID
+					info = fmt.Sprintf("button#%d via %s", got, info)
+				}
+			}
+			if got != target.id {
+				t.Errorf("%s %s: hit %s, want button#%d", target.name, p.name, info, target.id)
+			}
 		}
 	}
 }

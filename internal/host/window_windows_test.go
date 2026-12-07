@@ -179,6 +179,37 @@ func TestFlushPresentDefersWithinFrameInterval(t *testing.T) {
 	}
 }
 
+func TestResetGPUContextReleasesDC(t *testing.T) {
+	previousReleaseDC := releaseDC
+	previousPostMessage := postMessageW
+	var releasedHWND, releasedDC uintptr
+	releaseDC = func(hwnd, dc uintptr) int32 {
+		releasedHWND, releasedDC = hwnd, dc
+		return 1
+	}
+	postMessageW = func(hwnd, msg, wParam, lParam uintptr) int32 { return 1 }
+	t.Cleanup(func() {
+		releaseDC = previousReleaseDC
+		postMessageW = previousPostMessage
+	})
+
+	host := &nativeWindow{
+		hwnd: 10,
+		app:  &application{renderer: &renderer{}},
+		gpu:  &gpuContext{dc: 20},
+	}
+	host.resetGPUContext()
+	if releasedHWND != 10 || releasedDC != 20 {
+		t.Fatalf("ReleaseDC(%d, %d), want ReleaseDC(10, 20)", releasedHWND, releasedDC)
+	}
+	if host.gpu != nil {
+		t.Fatal("GPU context retained after reset")
+	}
+	if !host.frameDirty || !host.frameScheduled {
+		t.Fatal("reset did not schedule a frame with a new DC")
+	}
+}
+
 func TestPresentNowKeepsDirtyWhenPresentFails(t *testing.T) {
 	var posts []uintptr
 	previous := postMessageW
