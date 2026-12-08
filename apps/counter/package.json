@@ -1,6 +1,6 @@
 {
   "name": "@vuedraw/counter",
-  "version": "0.0.0",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,13 +8,13 @@
     "build": "vuedraw build"
   },
   "dependencies": {
-    "@vuedraw/components": "0.1.3",
-    "@vuedraw/core": "0.1.3",
-    "@vuedraw/native": "0.1.3",
-    "@vuedraw/renderer-desktop": "0.1.3",
+    "@vuedraw/components": "0.1.4",
+    "@vuedraw/core": "0.1.4",
+    "@vuedraw/native": "0.1.4",
+    "@vuedraw/renderer-desktop": "0.1.4",
     "vue": "^3.5.0"
   },
   "devDependencies": {
-    "@vuedraw/cli": "0.1.3"
+    "@vuedraw/cli": "0.1.4"
   }
 }
