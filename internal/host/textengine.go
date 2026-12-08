@@ -205,7 +205,7 @@ func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand)
 			if gi.Thin {
 				boost = 0.5
 			}
-			blitGlyph(target, bounds, r.native.MaskAtlas, r.native.ColorAtlas, gi, x, y, gclr, parseColor(glyphBackground(command, g)), tp.Contrast, tp.SubpixelContrast, boost, tp.GammaRatios)
+			blitGlyph(target, bounds, r.native.MaskAtlas, r.native.ColorAtlas, gi, x, y, gclr, parseColor(glyphBackground(command, g, spans)), tp.Contrast, tp.SubpixelContrast, boost, tp.GammaRatios)
 		}
 	}
 }

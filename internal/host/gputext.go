@@ -1,6 +1,7 @@
 package host
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/r1cardohj/vuedraw/internal/text"
@@ -26,10 +27,28 @@ func spanColor(spans []text.Span, g text.Glyph) string {
 	return ""
 }
 
+func selectedSpanBackground(background string) string {
+	const alpha = 0x66 / 255.0
+	base := parseColor(background)
+	selection := [3]uint8{0x00, 0x7a, 0xff}
+	out := [3]uint8{}
+	for i, channel := range []uint8{base.R, base.G, base.B} {
+		out[i] = uint8(math.Round(float64(channel)*(1-alpha) + float64(selection[i])*alpha))
+	}
+	return fmt.Sprintf("#%02x%02x%02x", out[0], out[1], out[2])
+}
+
 // glyphBackground picks the color a glyph lands on: the selection blend
-// inside the selected rune range, the command background elsewhere.
-func glyphBackground(command renderCommand, g text.Glyph) string {
-	if command.SelectionBackground != "" && g.Cluster >= command.SelStart && g.Cluster < command.SelEnd {
+// inside the selected rune range, the span or command background elsewhere.
+func glyphBackground(command renderCommand, g text.Glyph, spans []text.Span) string {
+	selected := command.SelectionBackground != "" && g.Cluster >= command.SelStart && g.Cluster < command.SelEnd
+	if span := text.SpanOf(spans, g.Cluster); span != nil && span.Background != "" {
+		if selected {
+			return selectedSpanBackground(span.Background)
+		}
+		return span.Background
+	}
+	if selected {
 		return command.SelectionBackground
 	}
 	return command.Background
