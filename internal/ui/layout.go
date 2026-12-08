@@ -1108,6 +1108,7 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 }
 
 func (e *Engine) Render(roots []*Node, focusedID int) Frame {
+	previousFocusedID := e.focusedID
 	e.syncCaret(roots, focusedID)
 	e.roots = roots
 	e.focusedID = focusedID
@@ -1127,6 +1128,14 @@ func (e *Engine) Render(roots []*Node, focusedID int) Frame {
 	e.prune(seen)
 	e.boxes = boxes
 	e.reattach(boxes)
+	if previousFocusedID != focusedID && e.revealFocus(boxes, focusedID) {
+		for index, root := range roots {
+			margin := marginsOf(root.Style)
+			boxes[index] = e.layoutElement(e.transitionNode(root), margin.left, margin.top, e.viewport.Width, e.viewport.Height, nil)
+		}
+		e.boxes = boxes
+		e.reattach(boxes)
+	}
 	commands := []Command{}
 	for _, box := range boxes {
 		commands = append(commands, e.commands(box, focusedID, nil, false, "", 1)...)
@@ -1155,6 +1164,7 @@ func (e *Engine) RenderPaint(roots []*Node, focusedID int) Frame {
 	if e.viewport != e.laidOutViewport || !e.paintTopologyMatches(roots) {
 		return e.Render(roots, focusedID)
 	}
+	previousFocusedID := e.focusedID
 	e.syncCaret(roots, focusedID)
 	e.roots = roots
 	e.focusedID = focusedID
@@ -1166,6 +1176,9 @@ func (e *Engine) RenderPaint(roots []*Node, focusedID int) Frame {
 		return e.Render(roots, focusedID)
 	}
 	boxes := e.lastBoxes
+	if previousFocusedID != focusedID && e.revealFocus(boxes, focusedID) {
+		return e.Render(roots, focusedID)
+	}
 	seen := make(map[int]bool)
 	for _, root := range roots {
 		markSeen(root, seen)
@@ -1331,6 +1344,7 @@ func (e *Engine) RenderPartial(roots []*Node, focusedID int, dirty []int) Frame 
 	if len(dirty) == 0 || len(e.lastBoxes) == 0 || e.viewport != e.laidOutViewport {
 		return e.Render(roots, focusedID)
 	}
+	previousFocusedID := e.focusedID
 	e.syncCaret(roots, focusedID)
 	e.roots = roots
 	e.focusedID = focusedID
@@ -1377,6 +1391,9 @@ func (e *Engine) RenderPartial(roots []*Node, focusedID int, dirty []int) Frame 
 	e.prune(seen)
 	e.boxes = boxes
 	e.reattach(boxes)
+	if previousFocusedID != focusedID && e.revealFocus(boxes, focusedID) {
+		return e.Render(roots, focusedID)
+	}
 	commands := []Command{}
 	for _, box := range boxes {
 		commands = append(commands, e.commands(box, focusedID, nil, false, "", 1)...)
