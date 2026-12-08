@@ -32,7 +32,13 @@ Supported targets:
 Every target contains a standalone executable. Platform-specific packaging follows the available host tools:
 
 - **macOS:** targets produce a `.app` on every host. A compressed `.dmg` with an Applications shortcut is produced only on macOS; other hosts print a note and skip the disk image.
-- **Windows:** targets produce an NSIS `-setup.exe` installer on any host with `makensis` on `PATH`. The installer provides Start Menu and desktop shortcuts, an uninstaller, and per-user installation under `LOCALAPPDATA`. If NSIS is unavailable, the executable is kept and the installer is skipped with a note. On macOS, install it with `brew install makensis`; on Windows, install [NSIS](https://nsis.sourceforge.io/).
+- **Windows:** targets produce an NSIS `-setup.exe` installer on any host with `makensis` on `PATH`. The installer provides Start Menu and desktop shortcuts, an uninstaller, and per-user installation under `LOCALAPPDATA`. If NSIS is unavailable, the executable is kept and the installer is skipped with a note. On Windows, pass `--install-nsis` to download a pinned, checksum-verified NSIS distribution into the application's `node_modules/.vuedraw/tools` cache when `makensis` is missing:
+
+  ```bash
+  vuedraw release --install-nsis
+  ```
+
+  Automatic download is available only on Windows hosts and does not change the system `PATH`. Alternatively, install NSIS manually; on macOS, use `brew install makensis`.
 
 ## Application configuration
 

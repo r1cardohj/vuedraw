@@ -43,7 +43,7 @@ npm run dev:todo
 npm run dev:windows    # multi-window Model A
 ```
 
-Window size/title and optional `native.features` (`fs`, `http`, `markdown`) go in `vuedraw.config.json`. Build with `npm run build` (embedded `app.js` by default; `vuedraw build --split` for an adjacent bundle). Run `vuedraw release` to create installers in `dist/release`; use `--platform darwin/arm64,darwin/amd64,windows/amd64,windows/arm64` for cross-compiled targets and `--version 1.2.3` to override the release version. Release metadata and custom `.icns`/`.ico` icons are configured under `release`; the VueDraw logo is used by default. DMGs require macOS, and Windows installers use NSIS.
+Window size/title and optional `native.features` (`fs`, `http`, `markdown`) go in `vuedraw.config.json`. Build with `npm run build` (embedded `app.js` by default; `vuedraw build --split` for an adjacent bundle). Run `vuedraw release` to create installers in `dist/release`; use `--install-nsis` on Windows to download NSIS automatically when needed. Use `--platform darwin/arm64,darwin/amd64,windows/amd64,windows/arm64` for cross-compiled targets and `--version 1.2.3` to override the release version. Release metadata and custom `.icns`/`.ico` icons are configured under `release`; the VueDraw logo is used by default. DMGs require macOS, and Windows installers use NSIS.
 
 ## Where to read next
 

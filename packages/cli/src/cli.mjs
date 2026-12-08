@@ -111,12 +111,14 @@ async function main() {
   const hostFlag = args.indexOf('--host')
   const platformFlag = args.indexOf('--platform')
   const versionFlag = args.indexOf('--version')
+  const installNsis = args.includes('--install-nsis')
   const split = args.includes('--split')
   if (split && args.includes('--single')) throw new Error('--split and --single cannot be used together')
   if (command === 'release' && split) throw new Error('vuedraw release always embeds the application bundle; use vuedraw build --split for a split build')
   if (command === 'release' && hostFlag >= 0) throw new Error('vuedraw release builds each target from source and does not support --host')
   if (command !== 'release' && platformFlag >= 0) throw new Error('--platform is only available with vuedraw release')
   if (command !== 'release' && versionFlag >= 0) throw new Error('--version is only available with vuedraw release')
+  if (command !== 'release' && installNsis) throw new Error('--install-nsis is only available with vuedraw release')
   if (platformFlag >= 0 && !args[platformFlag + 1]) throw new Error('--platform requires a comma-separated target list')
   if (versionFlag >= 0 && !args[versionFlag + 1]) throw new Error('--version requires a version')
   const releaseTargets = command === 'release' ? parseReleaseTargets(platformFlag >= 0 ? args[platformFlag + 1] : undefined) : []
@@ -163,6 +165,7 @@ async function main() {
         platform: target.platform,
         architecture: target.architecture,
         outputDirectory: releaseDirectory,
+        installNsis,
       })
       if (installerPath) console.log(`Installer (${target.directory}): ${installerPath}`)
     }

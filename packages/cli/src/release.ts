@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { chmod, cp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, cp, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadVuedrawConfig } from './window-config.ts'
@@ -14,7 +15,9 @@ export interface ReleaseOptions {
   architecture?: string
   hostPlatform?: NodeJS.Platform
   outputDirectory?: string
+  installNsis?: boolean
   runCommand?: (command: string, args: string[]) => Promise<void>
+  downloadNsis?: (appDirectory: string) => Promise<string>
 }
 
 export function resolveReleaseVersion(packageVersion: unknown, configuredVersion?: string, override?: string): string {
@@ -80,6 +83,47 @@ function run(command: string, args: string[]): Promise<void> {
       else reject(new Error(`${command} exited with ${signal ?? `code ${code}`}`))
     })
   })
+}
+
+const nsisVersion = '3.11'
+const nsisDownloadUrl = 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.11/nsis-3.11.zip'
+const nsisSha256 = 'c7d27f780ddb6cffb4730138cd1591e841f4b7edb155856901cdf5f214394fa1'
+
+export async function downloadNsis(appDirectory: string): Promise<string> {
+  const toolsDirectory = path.join(appDirectory, 'node_modules', '.vuedraw', 'tools')
+  const toolDirectory = path.join(toolsDirectory, `nsis-${nsisVersion}`)
+  const executable = path.join(toolDirectory, 'Bin', 'makensis.exe')
+  if (existsSync(executable)) return executable
+
+  const staging = path.join(toolsDirectory, `.nsis-${nsisVersion}-${process.pid}`)
+  const archive = path.join(staging, 'nsis.zip')
+  const extractor = path.join(staging, 'extract.ps1')
+  const extracted = path.join(staging, 'extracted')
+  await rm(staging, { recursive: true, force: true })
+  await mkdir(extracted, { recursive: true })
+  console.log(`Downloading NSIS ${nsisVersion}...`)
+  try {
+    const response = await fetch(nsisDownloadUrl, { signal: AbortSignal.timeout(120_000) })
+    if (!response.ok) throw new Error(`NSIS download failed with HTTP ${response.status}`)
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    const actualSha256 = createHash('sha256').update(bytes).digest('hex')
+    if (actualSha256 !== nsisSha256) {
+      throw new Error(`NSIS download checksum mismatch: expected ${nsisSha256}, received ${actualSha256}`)
+    }
+    await writeFile(archive, bytes)
+    await writeFile(extractor, 'param([string]$archive, [string]$destination)\nExpand-Archive -LiteralPath $archive -DestinationPath $destination -Force\n')
+    await run('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-File', extractor,
+      '-Archive', archive, '-Destination', extracted,
+    ])
+    const unpacked = path.join(extracted, `nsis-${nsisVersion}`)
+    if (!existsSync(path.join(unpacked, 'Bin', 'makensis.exe'))) throw new Error('Downloaded NSIS archive does not contain Bin/makensis.exe')
+    await rm(toolDirectory, { recursive: true, force: true })
+    await rename(unpacked, toolDirectory)
+    return executable
+  } finally {
+    await rm(staging, { recursive: true, force: true })
+  }
 }
 
 function xml(value: string): string {
@@ -252,7 +296,16 @@ async function packageWindows(options: PackagingOptions): Promise<string> {
     executablePath: options.executablePath,
     outputPath,
   }))
-  await options.runCommand('makensis', [scriptPath])
+  try {
+    await options.runCommand('makensis', [scriptPath])
+  } catch (error) {
+    if (!(error instanceof MissingCommandError) || !options.installNsis) throw error
+    if (options.hostPlatform !== 'win32') {
+      throw new Error('--install-nsis downloads NSIS only on Windows hosts; install makensis manually for cross-platform packaging')
+    }
+    const makensis = await (options.downloadNsis ?? downloadNsis)(options.appDirectory)
+    await options.runCommand(makensis, [scriptPath])
+  }
   return outputPath
 }
 
@@ -293,6 +346,7 @@ export async function packageApplication(options: ReleaseOptions): Promise<strin
     } catch (error) {
       if (!(error instanceof MissingCommandError)) throw error
       console.warn(`Skipping ${options.appName} Windows installer: install NSIS and make makensis available on PATH`)
+      console.warn('To download NSIS automatically on Windows, run:\n  npm run release -- --install-nsis')
       return null
     }
   }

@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { MissingCommandError, packageApplication, parseReleaseTargets, resolveReleaseVersion, windowsInstallerScript } from '../src/release'
 
 const directories: string[] = []
@@ -17,6 +17,7 @@ async function temporaryApplication(): Promise<{ directory: string; executable: 
 }
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
 })
 
@@ -141,6 +142,7 @@ it('keeps a macOS app but skips its DMG off macOS', { skip: process.platform ===
 
 it('skips a Windows installer with a note when NSIS is unavailable', async () => {
   const { directory, executable } = await temporaryApplication()
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const output = await packageApplication({
     appDirectory: directory,
     appName: 'sample-app',
@@ -152,6 +154,53 @@ it('skips a Windows installer with a note when NSIS is unavailable', async () =>
     },
   })
   expect(output).toBeNull()
+  expect(warning).toHaveBeenNthCalledWith(1, 'Skipping sample-app Windows installer: install NSIS and make makensis available on PATH')
+  expect(warning).toHaveBeenNthCalledWith(2, 'To download NSIS automatically on Windows, run:\n  npm run release -- --install-nsis')
+})
+
+it('downloads NSIS on request and retries with the cached compiler', async () => {
+  const { directory, executable } = await temporaryApplication()
+  const makensis = path.join(directory, 'node_modules', '.vuedraw', 'tools', 'nsis-3.11', 'Bin', 'makensis.exe')
+  const commands: string[][] = []
+  const download = vi.fn(async () => makensis)
+  const output = await packageApplication({
+    appDirectory: directory,
+    appName: 'sample-app',
+    version: '1.2.3',
+    executablePath: executable,
+    platform: 'win32',
+    hostPlatform: 'win32',
+    installNsis: true,
+    downloadNsis: download,
+    async runCommand(command, args) {
+      if (command === 'makensis') throw new MissingCommandError('makensis was not found')
+      commands.push([command, ...args])
+    },
+  })
+  expect(download).toHaveBeenCalledOnce()
+  expect(download).toHaveBeenCalledWith(directory)
+  expect(commands).toHaveLength(1)
+  expect(commands[0]?.[0]).toBe(makensis)
+  expect(output).toBe(path.join(directory, 'dist', 'release', 'sample-app-1.2.3-windows-x64-setup.exe'))
+})
+
+it('does not download the Windows NSIS distribution on another host', async () => {
+  const { directory, executable } = await temporaryApplication()
+  const download = vi.fn(async () => '')
+  await expect(packageApplication({
+    appDirectory: directory,
+    appName: 'sample-app',
+    version: '1.2.3',
+    executablePath: executable,
+    platform: 'win32',
+    hostPlatform: 'darwin',
+    installNsis: true,
+    downloadNsis: download,
+    async runCommand() {
+      throw new MissingCommandError('makensis was not found')
+    },
+  })).rejects.toThrow('--install-nsis downloads NSIS only on Windows hosts')
+  expect(download).not.toHaveBeenCalled()
 })
 
 it('uses custom icon paths and rejects invalid icon files', async () => {
