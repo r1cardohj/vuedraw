@@ -19,7 +19,7 @@ import {
   dispatchDrag,
   dispatchFocus,
 } from './events'
-import { findFocusable, tabStops } from './focus'
+import { findFocusable, isFocusable, tabStops } from './focus'
 import {
   clearNativeSerializationCache,
   countNativeNodes,
@@ -164,7 +164,7 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
 
   const render = () => {
     if (!mounted) return
-    if (focused && !isAttached(root, focused)) focused = null
+    if (focused && (!isAttached(root, focused) || !isFocusable(focused))) focused = null
     if (captured && !isAttached(root, captured)) captured = null
     const frame = serializeNativeFrame(root, focused, nativeElements, serializationCache)
     if (forceFullTree || !lastFrame) {
