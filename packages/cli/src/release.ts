@@ -89,10 +89,14 @@ const nsisVersion = '3.11'
 const nsisDownloadUrl = 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.11/nsis-3.11.zip'
 const nsisSha256 = 'c7d27f780ddb6cffb4730138cd1591e841f4b7edb155856901cdf5f214394fa1'
 
+function cachedNsisExecutable(appDirectory: string): string {
+  return path.join(appDirectory, 'node_modules', '.vuedraw', 'tools', `nsis-${nsisVersion}`, 'Bin', 'makensis.exe')
+}
+
 export async function downloadNsis(appDirectory: string): Promise<string> {
   const toolsDirectory = path.join(appDirectory, 'node_modules', '.vuedraw', 'tools')
   const toolDirectory = path.join(toolsDirectory, `nsis-${nsisVersion}`)
-  const executable = path.join(toolDirectory, 'Bin', 'makensis.exe')
+  const executable = cachedNsisExecutable(appDirectory)
   if (existsSync(executable)) return executable
 
   const staging = path.join(toolsDirectory, `.nsis-${nsisVersion}-${process.pid}`)
@@ -299,7 +303,13 @@ async function packageWindows(options: PackagingOptions): Promise<string> {
   try {
     await options.runCommand('makensis', [scriptPath])
   } catch (error) {
-    if (!(error instanceof MissingCommandError) || !options.installNsis) throw error
+    if (!(error instanceof MissingCommandError)) throw error
+    const cached = options.hostPlatform === 'win32' ? cachedNsisExecutable(options.appDirectory) : ''
+    if (cached && existsSync(cached)) {
+      await options.runCommand(cached, [scriptPath])
+      return outputPath
+    }
+    if (!options.installNsis) throw error
     if (options.hostPlatform !== 'win32') {
       throw new Error('--install-nsis downloads NSIS only on Windows hosts; install makensis manually for cross-platform packaging')
     }
