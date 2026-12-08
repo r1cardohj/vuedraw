@@ -1,7 +1,8 @@
 import { defineComponent, h, nextTick } from '@vue/runtime-core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, ref } from '@vuedraw/core'
-import { TestHost } from '../../core/test/helpers'
+import { findNativeText, TestHost } from '../../core/test/helpers'
+import { CheckBox } from '../src/checkbox'
 import { Switch } from '../src/switch'
 import { Progress } from '../src/progress'
 import { Slider } from '../src/slider'
@@ -33,6 +34,24 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+describe('CheckBox', () => {
+  it('keeps its decorative checkmark out of parent selection scopes', () => {
+    const host = new TestHost()
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h('view', { selectable: true }, [
+          h(CheckBox, { checked: true }),
+          h('text', 'Task label'),
+        ])
+      },
+    }), host)
+    app.mount()
+    const frame = host.frames.at(-1)
+    expect(findNativeText(frame, '✓')?.selectable).toBe(false)
+    expect(findNativeText(frame, 'Task label')?.selectable).toBeNull()
+  })
 })
 
 describe('Switch', () => {

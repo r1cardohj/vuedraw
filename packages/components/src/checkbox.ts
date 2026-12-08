@@ -29,7 +29,7 @@ export const CheckBox = defineComponent({
         padding: props.checked ? 0 : 1,
       }
       const fill = props.checked
-        ? [h('text', { style: { color: '#ffffff', fontSize: size * 0.75, fontWeight: 700 } }, '✓')]
+        ? [h('text', { selectable: false, style: { color: '#ffffff', fontSize: size * 0.75, fontWeight: 700 } }, '✓')]
         : [h('view', { style: { width: '100%', height: '100%', backgroundColor: '#ffffff', borderRadius: radius - 1 } })]
       const style = typeof attrs.style === 'object' && attrs.style !== null && !Array.isArray(attrs.style)
         ? { ...box, ...(attrs.style as Record<string, unknown>) }
