@@ -74,9 +74,12 @@ func runNativeWindow(app *application) error {
 		return fmt.Errorf("page has no canvas with id %q", canvasID)
 	}
 	surface.canvas = canvas
+	canvas.Set("tabIndex", 0)
+	canvas.Get("style").Set("outline", "none")
 	surface.resizeCanvas()
 	surface.bindPointerEvents()
 	surface.bindWheelEvents()
+	surface.bindKeyEvents()
 	js.Global().Call("addEventListener", "resize", js.FuncOf(func(js.Value, []js.Value) any {
 		if surface.canvas.Get("isConnected").Bool() {
 			surface.resizeCanvas()
@@ -173,6 +176,11 @@ func (s *browserSurface) bindPointerEvents() {
 	for _, eventType := range []string{"pointermove", "pointerdown", "pointerup"} {
 		s.canvas.Call("addEventListener", eventType, js.FuncOf(func(_ js.Value, args []js.Value) any {
 			x, y := s.eventPosition(args[0])
+			if eventType == "pointerdown" {
+				options := js.Global().Get("Object").New()
+				options.Set("preventScroll", true)
+				s.canvas.Call("focus", options)
+			}
 			s.app.dispatchBrowserPointer(eventType, x, y)
 			if eventType == "pointerup" {
 				s.app.dispatchBrowserPointer("click", x, y)
@@ -180,6 +188,22 @@ func (s *browserSurface) bindPointerEvents() {
 			return nil
 		}))
 	}
+}
+
+func (s *browserSurface) bindKeyEvents() {
+	s.canvas.Call("addEventListener", "keydown", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		event := args[0]
+		if _, err := s.app.keyDown(
+			goja.Undefined(),
+			s.app.js.ToValue(event.Get("key").String()),
+			s.app.js.ToValue(event.Get("ctrlKey").Bool()),
+			s.app.js.ToValue(event.Get("metaKey").Bool()),
+			s.app.js.ToValue(event.Get("shiftKey").Bool()),
+		); err != nil {
+			log.Printf("dispatch key event: %v", err)
+		}
+		return nil
+	}))
 }
 
 func (s *browserSurface) bindWheelEvents() {
