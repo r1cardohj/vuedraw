@@ -104,6 +104,8 @@ var (
 	beginPaint               func(uintptr, *nativePaint) uintptr
 	endPaint                 func(uintptr, *nativePaint) int32
 	loadCursorW              func(uintptr, uintptr) uintptr
+	loadWindowImageW         func(uintptr, uintptr, uint32, int32, int32, uint32) uintptr
+	loadWindowIconW          func(uintptr, uintptr) uintptr
 	getKeyState              func(int32) int16
 	systemParametersInfoW    func(uint32, uint32, uintptr, uint32) int32
 	monitorFromWindow        func(uintptr, uint32) uintptr
@@ -267,12 +269,12 @@ var (
 
 	// Process-owned hidden HWND (mygo appHwnd): lifecycle create/show/close
 	// drains here, never inside a visible window's WndProc.
-	windowsAppOnce     sync.Once
-	windowsAppErr      error
-	windowsAppHwnd     uintptr
-	windowsAppClass    *uint16
-	windowsAppProcess  *windowProcess
-	windowsLifeSignal  atomic.Bool
+	windowsAppOnce    sync.Once
+	windowsAppErr     error
+	windowsAppHwnd    uintptr
+	windowsAppClass   *uint16
+	windowsAppProcess *windowProcess
+	windowsLifeSignal atomic.Bool
 )
 
 var _ platformWindow = (*nativeWindow)(nil)
@@ -295,6 +297,22 @@ func sharedWindowsProc(hwnd uintptr, message uintptr, wParam uintptr, lParam uin
 	return 0
 }
 
+func windowsWindowIcons(instance uintptr) (uintptr, uintptr) {
+	large := loadWindowImageW(instance, 1, imageIcon, getSystemMetrics(11), getSystemMetrics(12), lrShared)
+	small := loadWindowImageW(instance, 1, imageIcon, getSystemMetrics(49), getSystemMetrics(50), lrShared)
+	if large == 0 && small == 0 {
+		fallback := loadWindowIconW(0, idiApplication)
+		return fallback, fallback
+	}
+	if large == 0 {
+		large = small
+	}
+	if small == 0 {
+		small = large
+	}
+	return large, small
+}
+
 func ensureWindowsWindowClass() error {
 	windowsClassOnce.Do(func() {
 		className, err := syscall.UTF16PtrFromString("VueDrawWindow")
@@ -305,10 +323,13 @@ func ensureWindowsWindowClass() error {
 		windowsClassName = className
 		instance := getModuleHandleW(nil)
 		cursor := loadCursorW(0, 32512)
+		icon, iconSmall := windowsWindowIcons(instance)
 		class := nativeWindowClass{
 			Style:     csDoubleClicks | csOwnDC,
 			WndProc:   purego.NewCallback(sharedWindowsProc),
 			Instance:  instance,
+			Icon:      icon,
+			IconSmall: iconSmall,
 			Cursor:    cursor,
 			ClassName: className,
 		}
@@ -671,6 +692,9 @@ func registerNativeFunctions() error {
 		{"user32", &beginPaint, "BeginPaint"},
 		{"user32", &endPaint, "EndPaint"},
 		{"user32", &loadCursorW, "LoadCursorW"},
+		{"user32", &loadWindowImageW, "LoadImageW"},
+		{"user32", &loadWindowIconW, "LoadIconW"},
+		{"user32", &getSystemMetrics, "GetSystemMetrics"},
 		{"user32", &getKeyState, "GetKeyState"},
 		{"user32", &systemParametersInfoW, "SystemParametersInfoW"},
 		{"user32", &monitorFromWindow, "MonitorFromWindow"},

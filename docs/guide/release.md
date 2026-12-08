@@ -73,7 +73,7 @@ Configure the released application's identity in `vuedraw.config.json`:
 - `version`: release version embedded in the macOS bundle and Windows installer and used in artifact filenames. Defaults to `version` from `package.json`.
 - `copyright`: optional copyright notice for the macOS bundle and Windows installer.
 - `icon.darwin`: path to a macOS `.icns` icon.
-- `icon.windows`: path to a Windows `.ico` icon. It is used by the installer, shortcuts, and installed-program entry.
+- `icon.windows`: path to a Windows `.ico` icon. It is embedded in executables produced by both `vuedraw build` and `vuedraw release`, and is also used by the window title bar, taskbar, installer, shortcuts, and installed-program entry. An application-provided `.syso` file in the main package takes precedence over generated executable resources.
 
 Icon paths are resolved from the application directory. Applications use the VueDraw logo by default, so custom icons are optional. Icon files are packaged as provided; use the native formats shown above rather than PNG files.
 

@@ -34,6 +34,66 @@ func TestNativeWindowStyle(t *testing.T) {
 	}
 }
 
+func TestWindowsWindowIcons(t *testing.T) {
+	previousImage := loadWindowImageW
+	previousIcon := loadWindowIconW
+	previousMetrics := getSystemMetrics
+	t.Cleanup(func() {
+		loadWindowImageW = previousImage
+		loadWindowIconW = previousIcon
+		getSystemMetrics = previousMetrics
+	})
+	var sizes [][2]int32
+	loadWindowImageW = func(instance, resource uintptr, kind uint32, width, height int32, flags uint32) uintptr {
+		if instance != 10 || resource != 1 || kind != imageIcon || flags != lrShared {
+			t.Fatalf("unexpected icon load: instance=%d resource=%d kind=%d flags=%#x", instance, resource, kind, flags)
+		}
+		sizes = append(sizes, [2]int32{width, height})
+		return uintptr(len(sizes) * 100)
+	}
+	getSystemMetrics = func(index int32) int32 {
+		switch index {
+		case 11, 12:
+			return 32
+		case 49, 50:
+			return 16
+		default:
+			t.Fatalf("unexpected metric: %d", index)
+			return 0
+		}
+	}
+	large, small := windowsWindowIcons(10)
+	if large != 100 || small != 200 {
+		t.Fatalf("icons = %d/%d, want 100/200", large, small)
+	}
+	if len(sizes) != 2 || sizes[0] != [2]int32{32, 32} || sizes[1] != [2]int32{16, 16} {
+		t.Fatalf("icon sizes = %v", sizes)
+	}
+}
+
+func TestWindowsWindowIconsFallBackWithoutResources(t *testing.T) {
+	previousImage := loadWindowImageW
+	previousIcon := loadWindowIconW
+	previousMetrics := getSystemMetrics
+	t.Cleanup(func() {
+		loadWindowImageW = previousImage
+		loadWindowIconW = previousIcon
+		getSystemMetrics = previousMetrics
+	})
+	loadWindowImageW = func(uintptr, uintptr, uint32, int32, int32, uint32) uintptr { return 0 }
+	getSystemMetrics = func(int32) int32 { return 16 }
+	loadWindowIconW = func(instance, resource uintptr) uintptr {
+		if instance != 0 || resource != idiApplication {
+			t.Fatalf("unexpected fallback: instance=%d resource=%d", instance, resource)
+		}
+		return 300
+	}
+	large, small := windowsWindowIcons(10)
+	if large != 300 || small != 300 {
+		t.Fatalf("fallback icons = %d/%d, want 300/300", large, small)
+	}
+}
+
 func TestApplyMinimumWindowSize(t *testing.T) {
 	var info nativeMinMaxInfo
 	applyMinimumWindowSize(&info, Config{MinWidth: 480, MinHeight: 360})
