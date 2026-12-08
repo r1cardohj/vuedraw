@@ -819,7 +819,8 @@ func (host *nativeWindow) clipboardShortcut(keyCode uint16) bool {
 				log.Printf("write clipboard: %v", err)
 				return true
 			}
-			if keyCode == 7 {
+			// Cut only edits focused inputs; read-only text selection is copy-only.
+			if keyCode == 7 && !host.app.nativeUI.HasTextSelection() {
 				host.keyDown("Backspace", false, false, false)
 			}
 		}

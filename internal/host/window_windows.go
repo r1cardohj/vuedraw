@@ -922,7 +922,8 @@ func (host *nativeWindow) clipboardShortcut(key uintptr) bool {
 				log.Printf("write clipboard: %v", err)
 				return true
 			}
-			if key == 0x58 {
+			// Cut only edits focused inputs; read-only text selection is copy-only.
+			if key == 0x58 && !host.app.nativeUI.HasTextSelection() {
 				if _, err := host.app.keyDown(goja.Undefined(), host.app.js.ToValue("Backspace"), host.app.js.ToValue(false), host.app.js.ToValue(false), host.app.js.ToValue(false)); err != nil {
 					log.Printf("dispatch JavaScript cut event: %v", err)
 					postQuitMessage(1)

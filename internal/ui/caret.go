@@ -27,6 +27,12 @@ func (e *Engine) SelectedText() string {
 	return utf16Prefix(input.Value, end)[len(prefix):]
 }
 
+// HasTextSelection reports a scoped read-only text selection. Cut/Backspace
+// must not run for these; only focused input selections are editable.
+func (e *Engine) HasTextSelection() bool {
+	return len(e.textSelectionParts()) > 0
+}
+
 const (
 	caretFrameID     = -1
 	caretBlinkPeriod = 530.0
