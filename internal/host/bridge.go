@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	goruntime "runtime"
 
 	"github.com/dop251/goja"
 	"github.com/r1cardohj/vuedraw/internal/ui"
@@ -389,6 +390,11 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 		app.setCanvas(int(call.Argument(0).ToInteger()), call.Argument(1).String())
 		return goja.Undefined()
 	}); err != nil {
+		return err
+	}
+	// Sync GOOS for UI that must avoid Canvas marks on js/wasm until the
+	// browser presenter draws image/canvas commands.
+	if err := native.Set("platform", goruntime.GOOS); err != nil {
 		return err
 	}
 	if err := native.Set("renderTree", func(call goja.FunctionCall) goja.Value {

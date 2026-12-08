@@ -1,8 +1,9 @@
 import { defineComponent, h, nextTick } from '@vue/runtime-core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, ref } from '@vuedraw/core'
-import { findNativeText, TestHost } from '../../core/test/helpers'
-import { CheckBox } from '../src/checkbox'
+import { findNativeText, findNativeType, TestHost } from '../../core/test/helpers'
+import { CheckBox, drawCheckMark } from '../src/checkbox'
+import { CanvasContext2D } from '../src/canvas'
 import { Switch } from '../src/switch'
 import { Progress } from '../src/progress'
 import { Slider } from '../src/slider'
@@ -37,8 +38,11 @@ afterEach(() => {
 })
 
 describe('CheckBox', () => {
-  it('keeps its decorative checkmark out of parent selection scopes', () => {
+  it('draws a round-cap vector checkmark instead of a Unicode glyph', async () => {
     const host = new TestHost()
+    vi.stubGlobal('__vuedrawNative', {
+      setCanvas: (id: number, payload: string) => host.setCanvas(id, payload),
+    })
     const app = createApp(defineComponent({
       setup() {
         return () => h('view', { selectable: true }, [
@@ -48,9 +52,53 @@ describe('CheckBox', () => {
       },
     }), host)
     app.mount()
+    await flushRender()
     const frame = host.frames.at(-1)
-    expect(findNativeText(frame, '✓')?.selectable).toBe(false)
+    expect(findNativeText(frame, '✓')).toBeUndefined()
     expect(findNativeText(frame, 'Task label')?.selectable).toBeNull()
+    const canvas = findNativeType(frame, 'canvas')
+    expect(canvas).toBeDefined()
+    const payload = JSON.parse(host.canvases.get(canvas!.id)!) as { s: string[]; o: number[][] }
+    expect(payload.o).toHaveLength(1)
+    const op = payload.o[0]!
+    expect(op[0]).toBe(5) // stroke
+    expect(payload.s[op[5]!]).toBe('#ffffff')
+    expect(op[13]).toBeGreaterThan(0) // lineWidth
+    expect(op[15]).toBe(1) // round lineCap
+    expect(op[16]).toBe(1) // round lineJoin
+  })
+
+  it('falls back to a glyph checkmark on js/wasm hosts', async () => {
+    const host = new TestHost()
+    vi.stubGlobal('__vuedrawNative', { platform: 'js' })
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h(CheckBox, { checked: true })
+      },
+    }), host)
+    app.mount()
+    await flushRender()
+    expect(findNativeText(host.frames.at(-1), '✓')?.selectable).toBe(false)
+    expect(findNativeType(host.frames.at(-1), 'canvas')).toBeUndefined()
+  })
+
+  it('records a two-segment polyline for the check path', () => {
+    const ctx = new CanvasContext2D()
+    drawCheckMark(ctx, 16)
+    const payload = JSON.parse(ctx.serialize()) as { o: number[][] }
+    const op = payload.o[0]!
+    let i = 13 + 4
+    const count = op[i]!
+    expect(count).toBe(3)
+    i += 1
+    const types: string[] = []
+    for (let n = 0; n < count; n++) {
+      const code = op[i]!
+      const size = op[i + 1]!
+      types.push(['M', 'L', 'C', 'Q', 'A', 'Z'][code]!)
+      i += 2 + size
+    }
+    expect(types).toEqual(['M', 'L', 'L'])
   })
 })
 
