@@ -1,14 +1,17 @@
 <template>
-  <Text class="demo-title">Popper + MenuItem</Text>
-  <View class="popper-trigger" @layout="layout" @click="open = !open">
-    <Text :style="{ fontSize: 13, color: '#111827' }">更多 ▾</Text>
+  <View class="popper-card">
+    <Text class="demo-title">Popper（通用锚点定位）</Text>
+    <View class="popper-trigger" @layout="layout" @click="open = !open">
+      <Text class="popper-trigger-label">更多 ▾</Text>
+    </View>
+    <Popper v-model:open="open" :anchor="rect" :anchor-id="anchorId" placement="bottom-start" :panel-style="panelStyle">
+      <MenuItem label="重命名" @select="pick('重命名')" />
+      <MenuItem label="复制" @select="pick('复制')" />
+      <View class="popper-sep" />
+      <MenuItem label="删除" @select="pick('删除')" />
+    </Popper>
+    <Text class="hint">{{ picked ? `选择了「${picked}」` : '点外部或 Esc 关闭 · 事件穿透到下层' }}</Text>
   </View>
-  <Popper v-model:open="open" :anchor="rect" :anchor-id="anchorId" placement="bottom-start" :panel-style="panelStyle">
-    <MenuItem label="重命名" @select="pick('重命名')" />
-    <MenuItem label="复制" @select="pick('复制')" />
-    <MenuItem label="删除" @select="pick('删除')" />
-  </Popper>
-  <Text class="hint">{{ picked ? `选择了「${picked}」` : '通用锚点定位 · 点外部关闭' }}</Text>
 </template>
 
 <script setup lang="ts">
@@ -38,15 +41,40 @@ const pick = (action: string) => {
 </script>
 
 <style>
+.popper-card {
+  width: 100%;
+  background-color: #ffffff;
+  border-radius: 12px;
+  padding: 16px;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.demo-title {
+  font-size: 16px;
+}
+
 .popper-trigger {
   flex-direction: row;
   align-items: center;
-  gap: 6px;
   height: 28px;
-  width: 96px;
-  border-radius: 14px;
-  background-color: #78788024;
   padding-left: 10px;
-  padding-right: 6px;
+  padding-right: 10px;
+  background-color: #78788024;
+  border-radius: 14px;
+  border-width: 1px;
+  border-color: #ffffff66;
+}
+
+.popper-trigger-label {
+  color: #1d1d1f;
+  font-size: 13px;
+}
+
+.popper-sep {
+  height: 1px;
+  margin-top: 4px;
+  margin-bottom: 4px;
+  background-color: #00000014;
 }
 </style>

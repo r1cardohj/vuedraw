@@ -43,6 +43,8 @@ const supportedProperties = new Set([
   'overflowY',
   'backgroundColor',
   'borderRadius',
+  'borderWidth',
+  'borderColor',
   'color',
   'fontSize',
   'fontWeight',

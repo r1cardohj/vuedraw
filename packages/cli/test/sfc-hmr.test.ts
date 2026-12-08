@@ -36,7 +36,7 @@ it('preserves SFC state and events across watch rebuilds', async () => {
   const childPath = path.join(sourceDirectory, 'CounterValue.vue')
   await mkdir(sourceDirectory, { recursive: true })
 
-  let childSource = `<template>\n  <Text class="count">{{ count }}</Text>\n</template>\n\n<script setup lang="ts">\ndefineProps<{ count: number }>()\nglobalThis.__childSetups = (globalThis.__childSetups ?? 0) + 1\n</script>\n\n<style>\n.count { color: #2563eb; }\n</style>\n`
+  let childSource = `<template>\n  <Text class="count">{{ count }}</Text>\n</template>\n\n<script setup lang="ts">\ndefineProps<{ count: number }>()\nglobalThis.__childSetups = (globalThis.__childSetups ?? 0) + 1\n</script>\n\n<style>\n.count { color: #2563eb; border-width: 1px; border-color: #ffffff66; }\n</style>\n`
   let appSource = `<template>\n  <View>\n    <Text>Root</Text>\n    <CounterValue :count="count" />\n    <Button @click="count += 1">+1</Button>\n  </View>\n</template>\n\n<script setup lang="ts">\nimport { ref } from '@vuedraw/core'\nimport CounterValue from './CounterValue.vue'\n\nconst count = ref(0)\n</script>\n`
 
   await writeFile(path.join(sourceDirectory, 'CounterValue.vue'), childSource)
@@ -164,11 +164,13 @@ bootstrapApp(() => {
     evaluate(await rebuild(childPath, childSource))
     await expectText('Child: 3')
     expect(findNativeText(frames.at(-1), 'Child: 3')?.style.color).toBe('#dc2626')
+    expect(findNativeText(frames.at(-1), 'Child: 3')?.style.borderWidth).toBe(1)
+    expect(findNativeText(frames.at(-1), 'Child: 3')?.style.borderColor).toBe('#ffffff66')
     expect(context.__childSetups).toBe(1)
     await click()
     await expectText('Child: 4')
 
-    childSource = childSource.replace('\n<style>\n.count { color: #dc2626; }\n</style>\n', '')
+    childSource = childSource.replace('\n<style>\n.count { color: #dc2626; border-width: 1px; border-color: #ffffff66; }\n</style>\n', '')
     evaluate(await rebuild(childPath, childSource))
     await flushRender()
     expect(findNativeText(frames.at(-1), 'Child: 4')?.style.color).toBe('#111827')
