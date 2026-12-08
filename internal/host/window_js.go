@@ -252,6 +252,9 @@ func (app *application) dispatchBrowserPointer(eventType string, x, y float64) {
 			}
 		}
 		app.nativeUI.Pointer(box, eventType, x, y)
+		if eventType == "click" && app.nativeUI.ConsumeTextSelectionClick() {
+			return
+		}
 	}
 	if _, err := app.dispatchPointer(
 		goja.Undefined(), app.js.ToValue(eventType), app.js.ToValue(int(x)),

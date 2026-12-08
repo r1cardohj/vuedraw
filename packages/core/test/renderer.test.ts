@@ -69,6 +69,42 @@ describe('createApp', () => {
     app.unmount()
   })
 
+  it('serializes selectable scopes and explicit opt-outs', () => {
+    const host = new TestHost()
+    const component = defineComponent({
+      setup() {
+        return () => h('view', { selectable: true }, [
+          h('text', { selectable: false }, 'excluded'),
+          h('text', 'included'),
+        ])
+      },
+    })
+    const app = createApp(component, host)
+    app.mount()
+    const root = host.frames.at(-1)?.roots[0]
+    expect(root?.selectable).toBe(true)
+    expect(root?.children.map((node) => node.selectable)).toEqual([false, null])
+    app.unmount()
+  })
+
+  it('treats Vue bare selectable attrs as enabled', () => {
+    const host = new TestHost()
+    const component = defineComponent({
+      setup() {
+        return () => h('view', { selectable: '' }, [
+          h('text', { selectable: '' }, 'bare'),
+          h('text', { selectable: false }, 'excluded'),
+        ])
+      },
+    })
+    const app = createApp(component, host)
+    app.mount()
+    const root = host.frames.at(-1)?.roots[0]
+    expect(root?.selectable).toBe(true)
+    expect(root?.children.map((node) => node.selectable)).toEqual([true, false])
+    app.unmount()
+  })
+
   it('connects native clicks to component handlers and redraws after resizing', async () => {
     const host = new TestHost()
     const count = ref(0)

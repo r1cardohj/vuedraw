@@ -301,6 +301,7 @@ export const Markdown = defineComponent({
   name: 'Markdown',
   props: {
     source: { type: String, default: '' },
+    selectable: { type: Boolean, default: true },
   },
   setup(props) {
     loadTaskTextLift()
@@ -335,6 +336,6 @@ export const Markdown = defineComponent({
         runParse()
       }
     }, { immediate: true })
-    return () => h('view', { style: { gap: 12 } }, blocks.value.map((block, index) => renderBlock(block, index)))
+    return () => h('view', { selectable: props.selectable, style: { gap: 12 } }, blocks.value.map((block, index) => renderBlock(block, index)))
   },
 })

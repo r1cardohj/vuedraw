@@ -9,6 +9,9 @@ func TestSelectedText(t *testing.T) {
 	if got := engine.SelectedText(); got != "😀" {
 		t.Fatalf("selected text = %q, want 😀", got)
 	}
+	if engine.HasTextSelection() {
+		t.Fatal("input selection reported as scoped text selection")
+	}
 	input.SelectionEnd = input.SelectionStart
 	engine.Render([]*Node{input}, 1)
 	if got := engine.SelectedText(); got != "" {
@@ -18,6 +21,32 @@ func TestSelectedText(t *testing.T) {
 	engine.Render([]*Node{input}, 0)
 	if got := engine.SelectedText(); got != "" {
 		t.Fatalf("unfocused selection = %q, want empty", got)
+	}
+}
+
+func TestHasTextSelectionBlocksCut(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	text := &Node{
+		ID: 1, Type: "text", Text: "copy only", Selectable: selectionFlag(true),
+		Style: Style{Width: 200.0, Height: 30.0, FontSize: 16, Wrap: true},
+	}
+	engine.Render([]*Node{text}, 0)
+	engine.Pointer(engine.HitTest(0, 0), "pointerdown", 0, 0)
+	engine.Pointer(nil, "pointermove", 40, 0)
+	if got := engine.SelectedText(); got == "" {
+		t.Fatal("expected scoped text selection")
+	}
+	if !engine.HasTextSelection() {
+		t.Fatal("scoped text selection should block cut/Backspace")
+	}
+
+	input := &Node{ID: 2, Type: "input", Value: "edit me", Cursor: 4, SelectionStart: 0, SelectionEnd: 4}
+	engine.Render([]*Node{input}, 2)
+	if engine.HasTextSelection() {
+		t.Fatal("input-only selection reported as scoped text selection")
+	}
+	if got := engine.SelectedText(); got != "edit" {
+		t.Fatalf("input selection = %q, want edit", got)
 	}
 }
 

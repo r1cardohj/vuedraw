@@ -712,6 +712,9 @@ func (host *nativeWindow) pointer(view objc.ID, event objc.ID, eventType string)
 				}
 			}
 			host.app.nativeUI.Pointer(box, eventType, x, y)
+			if eventType == "click" && host.app.nativeUI.ConsumeTextSelectionClick() {
+				return
+			}
 		}
 	}
 	clickCount := objc.Send[int](event, selector("clickCount"))
@@ -816,7 +819,8 @@ func (host *nativeWindow) clipboardShortcut(keyCode uint16) bool {
 				log.Printf("write clipboard: %v", err)
 				return true
 			}
-			if keyCode == 7 {
+			// Cut only edits focused inputs; read-only text selection is copy-only.
+			if keyCode == 7 && !host.app.nativeUI.HasTextSelection() {
 				host.keyDown("Backspace", false, false, false)
 			}
 		}

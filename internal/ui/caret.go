@@ -1,6 +1,19 @@
 package ui
 
+import "strings"
+
 func (e *Engine) SelectedText() string {
+	if parts := e.textSelectionParts(); len(parts) > 0 {
+		var selected strings.Builder
+		for index, part := range parts {
+			if index > 0 {
+				selected.WriteByte('\n')
+			}
+			runes := []rune(part.box.Node.Text)
+			selected.WriteString(string(runes[part.start:part.end]))
+		}
+		return selected.String()
+	}
 	input := findInput(e.roots, e.focusedID)
 	if input == nil {
 		return ""
@@ -12,6 +25,12 @@ func (e *Engine) SelectedText() string {
 	}
 	prefix := utf16Prefix(input.Value, start)
 	return utf16Prefix(input.Value, end)[len(prefix):]
+}
+
+// HasTextSelection reports a scoped read-only text selection. Cut/Backspace
+// must not run for these; only focused input selections are editable.
+func (e *Engine) HasTextSelection() bool {
+	return len(e.textSelectionParts()) > 0
 }
 
 const (

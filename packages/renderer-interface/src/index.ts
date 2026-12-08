@@ -149,6 +149,7 @@ export interface NativeNode {
   cursor: number
   selectionStart: number
   selectionEnd: number
+  selectable: boolean | null
   scrollTop: number
   style: Style
   layout: boolean
