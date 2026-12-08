@@ -7,8 +7,8 @@ goja + purego + 自研 GPU Renderer；Windows 使用 Win32/WGL/OpenGL 3.3，macO
 ```bash
 npm run dev
 npm run build
-# Windows: apps/counter/dist/desktop/counter.exe
-# macOS:   apps/counter/dist/desktop/counter
+# Windows: examples/counter/dist/desktop/counter.exe
+# macOS:   examples/counter/dist/desktop/counter
 ```
 
 应用命令由 `@vuedraw/cli` 提供，桌面宿主和 bundle 路径不需要手动管理。开发模式使用外部 `app.js`，纯样式修改只更新样式并重绘，SFC 模板修改会原地重渲染，脚本修改会重载对应组件（包括根组件），其他模块修改则重载整个应用。构建失败时保留当前应用。发布构建默认通过 `go:embed` 将 bundle 编译进应用自己的 Go 模块，生成单个独立可执行文件；`--split` 改为输出可执行文件和外部 `app.js`。使用预编译 `--host` 的单文件构建仍采用追加 bundle 的方式。高级场景可通过 `-app` 指定外部 bundle。

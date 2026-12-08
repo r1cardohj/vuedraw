@@ -17,11 +17,11 @@ chmod u+w web/wasm/wasm_exec.js
 mkdir -p web/wasm/bundles
 
 for app in counter styles; do
-  if [[ ! -f "apps/$app/dist/desktop/app.js" ]]; then
+  if [[ ! -f "examples/$app/dist/desktop/app.js" ]]; then
     # Prefer npm exec so the hoisted @vuedraw/cli bin is found on CI.
     npm exec -w "@vuedraw/$app" -- vuedraw build --split
   fi
-  cp "apps/$app/dist/desktop/app.js" "web/wasm/bundles/$app.js"
+  cp "examples/$app/dist/desktop/app.js" "web/wasm/bundles/$app.js"
 done
 
 npx vite build --config web/demos/vite.config.ts

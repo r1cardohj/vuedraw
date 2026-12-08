@@ -4,7 +4,7 @@
   "type": "module",
   "workspaces": [
     "packages/*",
-    "apps/*"
+    "examples/*"
   ],
   "scripts": {
     "dev": "npm run dev --workspace @vuedraw/counter",
@@ -24,9 +24,9 @@
     "build:windows": "npm run build --workspace @vuedraw/windows",
     "test": "npm run test:unit && npm run test:go",
     "test:unit": "vitest run",
-    "test:go": "go test ./... && go -C apps/counter vet ./... && go -C apps/todo vet ./... && go -C apps/canvas vet ./... && go -C apps/paint vet ./... && go -C apps/markdown test ./... && go -C apps/markdown vet ./... && go -C apps/windows vet ./...",
+    "test:go": "go test ./... && go -C examples/counter vet ./... && go -C examples/todo vet ./... && go -C examples/canvas vet ./... && go -C examples/paint vet ./... && go -C examples/markdown test ./... && go -C examples/markdown vet ./... && go -C examples/windows vet ./...",
     "test:release": "powershell -ExecutionPolicy Bypass -File scripts/release-smoke.ps1",
-    "typecheck": "vue-tsc --noEmit -p apps/counter/tsconfig.json && vue-tsc --noEmit -p apps/todo/tsconfig.json && vue-tsc --noEmit -p apps/markdown/tsconfig.json && vue-tsc --noEmit -p apps/styles/tsconfig.json && vue-tsc --noEmit -p apps/canvas/tsconfig.json && vue-tsc --noEmit -p apps/paint/tsconfig.json && vue-tsc --noEmit -p apps/windows/tsconfig.json",
+    "typecheck": "vue-tsc --noEmit -p examples/counter/tsconfig.json && vue-tsc --noEmit -p examples/todo/tsconfig.json && vue-tsc --noEmit -p examples/markdown/tsconfig.json && vue-tsc --noEmit -p examples/styles/tsconfig.json && vue-tsc --noEmit -p examples/canvas/tsconfig.json && vue-tsc --noEmit -p examples/paint/tsconfig.json && vue-tsc --noEmit -p examples/windows/tsconfig.json",
     "build:wasm": "bash scripts/build-wasm.sh",
     "docs:prepare": "bash scripts/prepare-docs-wasm.sh",
     "docs:dev": "npm run docs:prepare && vuepress dev docs",

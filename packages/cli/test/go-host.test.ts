@@ -20,7 +20,7 @@ it('generates only selected native feature imports', () => {
 
 it('builds a generated application Go module', async () => {
   const name = `go-host-test-${Date.now()}`
-  const result = await createNewApplication(path.join(repositoryRoot, 'apps'), name, '0.0.0')
+  const result = await createNewApplication(path.join(repositoryRoot, 'examples'), name, '0.0.0')
   try {
     await appendFile(
       path.join(result.directory, 'go.mod'),
@@ -37,7 +37,7 @@ it('builds a generated application Go module', async () => {
 
 it('cross-compiles a Windows host from another platform', async () => {
   const name = `go-host-windows-${Date.now()}`
-  const result = await createNewApplication(path.join(repositoryRoot, 'apps'), name, '0.0.0')
+  const result = await createNewApplication(path.join(repositoryRoot, 'examples'), name, '0.0.0')
   try {
     await appendFile(
       path.join(result.directory, 'go.mod'),
@@ -59,7 +59,7 @@ it('cross-compiles a Windows host from another platform', async () => {
 
 it('embeds the application bundle for a standalone build', async () => {
   const name = `go-host-embed-${Date.now()}`
-  const result = await createNewApplication(path.join(repositoryRoot, 'apps'), name, '0.0.0')
+  const result = await createNewApplication(path.join(repositoryRoot, 'examples'), name, '0.0.0')
   try {
     await appendFile(
       path.join(result.directory, 'go.mod'),
@@ -86,7 +86,7 @@ it('embeds the application bundle for a standalone build', async () => {
 
 it('requires an application bundle before embedding', async () => {
   const name = `go-host-embed-missing-${Date.now()}`
-  const result = await createNewApplication(path.join(repositoryRoot, 'apps'), name, '0.0.0')
+  const result = await createNewApplication(path.join(repositoryRoot, 'examples'), name, '0.0.0')
   try {
     await expect(buildGoHost(result.directory, path.join(result.directory, 'out.exe'), true, true))
       .rejects.toThrow('Embedding requires dist/desktop/app.js')
@@ -98,7 +98,7 @@ it('requires an application bundle before embedding', async () => {
 
 it('rejects go mode without a root go.mod', async () => {
   const name = `go-host-missing-${Date.now()}`
-  const result = await createNewApplication(path.join(repositoryRoot, 'apps'), name, '0.0.0')
+  const result = await createNewApplication(path.join(repositoryRoot, 'examples'), name, '0.0.0')
   try {
     await rm(path.join(result.directory, 'go.mod'))
     await expect(buildGoHost(result.directory, path.join(result.directory, 'out.exe'), false))

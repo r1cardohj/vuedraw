@@ -10,10 +10,10 @@ try {
   Copy-Item "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/wasm/ -Force
   New-Item -ItemType Directory -Force web/wasm/bundles | Out-Null
   foreach ($app in 'counter', 'styles') {
-    if (-not (Test-Path "apps/$app/dist/desktop/app.js")) {
+    if (-not (Test-Path "examples/$app/dist/desktop/app.js")) {
       npm run build --workspace "@vuedraw/$app" -- --split
     }
-    Copy-Item "apps/$app/dist/desktop/app.js" "web/wasm/bundles/$app.js" -Force
+    Copy-Item "examples/$app/dist/desktop/app.js" "web/wasm/bundles/$app.js" -Force
   }
   npx vite build --config web/demos/vite.config.ts
   Write-Output 'ready; serve with: npx http-server web/wasm -p 8791 -c-1'

@@ -94,7 +94,7 @@ try {
   Invoke-Npm @('run', 'build', '--workspace', '@vuedraw/cli')
   Invoke-Npm @('run', 'build', '--workspace', '@vuedraw/counter')
 
-  $outputDirectory = Join-Path $repositoryRoot 'apps/counter/dist/desktop'
+  $outputDirectory = Join-Path $repositoryRoot 'examples/counter/dist/desktop'
   $executable = Join-Path $outputDirectory 'counter.exe'
   $bundle = Join-Path $outputDirectory 'app.js'
   if (-not (Test-Path $executable)) { throw 'Standalone build did not produce counter.exe' }
