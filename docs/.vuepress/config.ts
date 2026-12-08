@@ -64,6 +64,7 @@ export default defineUserConfig({
             // Explicit empty children avoids a theme-default SSR crash on h1-only pages.
             { text: 'Getting started', link: '/guide/getting-started.html', children: [] },
             { text: 'Release', link: '/guide/release.html', children: [] },
+            { text: 'Accessibility plan', link: '/guide/accessibility-plan.html', children: [] },
           ],
         },
       ],
