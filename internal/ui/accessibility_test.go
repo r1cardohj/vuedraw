@@ -65,6 +65,10 @@ func TestAccessibilityTreeDerivesNamesHierarchyAndActions(t *testing.T) {
 	if checkbox == nil || checkbox.Checked == nil || *checkbox.Checked {
 		t.Fatalf("checkbox = %+v", checkbox)
 	}
+	checked = true
+	if *checkbox.Checked {
+		t.Fatal("snapshot checked state changed with the source metadata")
+	}
 }
 
 func TestAccessibilityTreeSkipsHiddenAndInheritsDisabled(t *testing.T) {

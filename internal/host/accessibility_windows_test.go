@@ -3,6 +3,7 @@
 package host
 
 import (
+	"slices"
 	"testing"
 	"unsafe"
 
@@ -76,6 +77,28 @@ globalThis.__vuedrawDesktop = {
 	calls := app.js.Get("accessibilityCalls").ToObject(app.js)
 	if calls.Get("length").ToInteger() != 3 || calls.Get("2").ToObject(app.js).Get("2").String() != "Grace" {
 		t.Fatalf("calls = %v", calls)
+	}
+
+	var properties []int
+	originalNotify := windowsUiaPropertyChanged
+	windowsUiaPropertyChanged = func(_ uintptr, property int, _, _ *windowsVariant) {
+		properties = append(properties, property)
+	}
+	defer func() { windowsUiaPropertyChanged = originalNotify }()
+	app.nativeRoots[0].Text = "Save document"
+	app.nativeRoots[2].Value = "Grace"
+	*app.nativeRoots[1].Accessibility.Checked = true
+	app.nativeUI.Render(app.nativeRoots, 0)
+	host.updateAccessibility(app.nativeUI.AccessibilityTree())
+	for _, want := range []int{uiaNameProperty, uiaValueProperty, uiaToggleStateProperty} {
+		if !slices.Contains(properties, want) {
+			t.Fatalf("property %d not reported; changes = %v", want, properties)
+		}
+	}
+	count := len(properties)
+	host.updateAccessibility(app.nativeUI.AccessibilityTree())
+	if len(properties) != count {
+		t.Fatalf("unchanged tree reported properties %v", properties[count:])
 	}
 }
 

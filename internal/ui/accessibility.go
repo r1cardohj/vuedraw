@@ -69,6 +69,14 @@ func contentNamed(role string) bool {
 	return false
 }
 
+func accessibilityBool(value *bool) *bool {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
+}
+
 func accessibilityActions(node AccessibleNode) []string {
 	actions := make([]string, 0, 2)
 	if node.Focusable && !node.Disabled {
@@ -134,8 +142,8 @@ func (e *Engine) AccessibilityTree() AccessibilityTree {
 			description = metadata.Description
 			value = metadata.Value
 			focusable = metadata.Focusable && !disabled
-			checked = metadata.Checked
-			expanded = metadata.Expanded
+			checked = accessibilityBool(metadata.Checked)
+			expanded = accessibilityBool(metadata.Expanded)
 		}
 		if label == "" && contentNamed(role) {
 			label = strings.TrimSpace(box.Node.Text)

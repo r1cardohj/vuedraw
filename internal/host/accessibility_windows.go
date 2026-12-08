@@ -57,19 +57,25 @@ var (
 	uiaCoreDLL = syscall.NewLazyDLL("uiautomationcore.dll")
 	uiaOLEDLL  = syscall.NewLazyDLL("oleaut32.dll")
 
-	uiaReturnRawElementProvider   = uiaCoreDLL.NewProc("UiaReturnRawElementProvider")
-	uiaHostProviderFromHwnd       = uiaCoreDLL.NewProc("UiaHostProviderFromHwnd")
-	uiaRaiseAutomationEvent       = uiaCoreDLL.NewProc("UiaRaiseAutomationEvent")
-	uiaRaiseStructureChangedEvent = uiaCoreDLL.NewProc("UiaRaiseStructureChangedEvent")
-	uiaDisconnectProvider         = uiaCoreDLL.NewProc("UiaDisconnectProvider")
-	uiaSafeArrayCreateVector      = uiaOLEDLL.NewProc("SafeArrayCreateVector")
-	uiaSafeArrayPutElement        = uiaOLEDLL.NewProc("SafeArrayPutElement")
-	uiaSysAllocString             = uiaOLEDLL.NewProc("SysAllocString")
+	uiaReturnRawElementProvider            = uiaCoreDLL.NewProc("UiaReturnRawElementProvider")
+	uiaHostProviderFromHwnd                = uiaCoreDLL.NewProc("UiaHostProviderFromHwnd")
+	uiaRaiseAutomationEvent                = uiaCoreDLL.NewProc("UiaRaiseAutomationEvent")
+	uiaRaiseAutomationPropertyChangedEvent = uiaCoreDLL.NewProc("UiaRaiseAutomationPropertyChangedEvent")
+	uiaRaiseStructureChangedEvent          = uiaCoreDLL.NewProc("UiaRaiseStructureChangedEvent")
+	uiaDisconnectProvider                  = uiaCoreDLL.NewProc("UiaDisconnectProvider")
+	uiaSafeArrayCreateVector               = uiaOLEDLL.NewProc("SafeArrayCreateVector")
+	uiaSafeArrayPutElement                 = uiaOLEDLL.NewProc("SafeArrayPutElement")
+	uiaSysAllocString                      = uiaOLEDLL.NewProc("SysAllocString")
+	uiaVariantClear                        = uiaOLEDLL.NewProc("VariantClear")
 
 	uiaInitOnce                 sync.Once
 	windowsUiaFromPointCallback uintptr
 	uiaVtables                  [uiaInterfaceCount][]uintptr
 	uiaLive                     = map[*windowsAccessibilityElement]bool{}
+
+	windowsUiaPropertyChanged = func(provider uintptr, property int, before, after *windowsVariant) {
+		uiaRaiseAutomationPropertyChangedEvent.Call(provider, uintptr(property), uintptr(unsafe.Pointer(before)), uintptr(unsafe.Pointer(after)))
+	}
 )
 
 type windowsGUID struct {
@@ -256,6 +262,52 @@ func windowsUiaString(pointer uintptr) string {
 		return ""
 	}
 	return syscall.UTF16ToString((*[1 << 20]uint16)(unsafe.Pointer(pointer))[:])
+}
+
+func windowsUiaStringVariant(value string) windowsVariant {
+	return windowsVariant{VT: uiaVTBSTR, Val: uint64(windowsUiaBSTR(value))}
+}
+
+func (e *windowsAccessibilityElement) notifyChanges(previous ui.AccessibleNode) {
+	current := e.node
+	changed := func(property int, before, after windowsVariant) {
+		windowsUiaPropertyChanged(e.pointer(uiaSimple), property, &before, &after)
+		uiaVariantClear.Call(uintptr(unsafe.Pointer(&before)))
+		uiaVariantClear.Call(uintptr(unsafe.Pointer(&after)))
+	}
+	if previous.Label != current.Label {
+		changed(uiaNameProperty, windowsUiaStringVariant(previous.Label), windowsUiaStringVariant(current.Label))
+	}
+	if previous.Description != current.Description {
+		changed(uiaFullDescriptionProperty, windowsUiaStringVariant(previous.Description), windowsUiaStringVariant(current.Description))
+	}
+	if previous.Disabled != current.Disabled {
+		changed(uiaIsEnabledProperty, windowsUiaBoolVariant(!previous.Disabled), windowsUiaBoolVariant(!current.Disabled))
+	}
+	if previous.Focusable != current.Focusable {
+		changed(uiaIsKeyboardFocusableProperty, windowsUiaBoolVariant(previous.Focusable), windowsUiaBoolVariant(current.Focusable))
+	}
+	if previous.Offscreen != current.Offscreen {
+		changed(uiaIsOffscreenProperty, windowsUiaBoolVariant(previous.Offscreen), windowsUiaBoolVariant(current.Offscreen))
+	}
+	if previous.Role != current.Role {
+		changed(uiaControlTypeProperty, windowsVariant{VT: uiaVTI4, Val: uint64(windowsControlType(previous.Role))}, windowsVariant{VT: uiaVTI4, Val: uint64(windowsControlType(current.Role))})
+	}
+	if e.supports(uiaValue) && previous.Value != current.Value {
+		changed(uiaValueProperty, windowsUiaStringVariant(previous.Value), windowsUiaStringVariant(current.Value))
+	}
+	if e.supports(uiaToggle) {
+		before, after := int32(0), int32(0)
+		if previous.Checked != nil && *previous.Checked {
+			before = 1
+		}
+		if current.Checked != nil && *current.Checked {
+			after = 1
+		}
+		if before != after {
+			changed(uiaToggleStateProperty, windowsVariant{VT: uiaVTI4, Val: uint64(before)}, windowsVariant{VT: uiaVTI4, Val: uint64(after)})
+		}
+	}
 }
 
 func (e *windowsAccessibilityElement) runtimeID() []int32 {
@@ -628,6 +680,7 @@ func (host *nativeWindow) updateAccessibility(tree ui.AccessibilityTree) {
 
 func (tree *windowsAccessibility) update(snapshot ui.AccessibilityTree) {
 	previousFocus := tree.focus
+	notify := tree.shaped
 	shapeChanged := tree.shaped && accessibilityShapeChanged(tree.order, snapshot.Nodes)
 	old := tree.nodes
 	tree.nodes = make(map[int]*windowsAccessibilityElement, len(snapshot.Nodes))
@@ -639,7 +692,11 @@ func (tree *windowsAccessibility) update(snapshot ui.AccessibilityTree) {
 		} else {
 			delete(old, node.ID)
 		}
+		previous := e.node
 		e.node = node
+		if notify && previous.ID != 0 {
+			e.notifyChanges(previous)
+		}
 		e.children = nil
 		tree.nodes[node.ID] = e
 		tree.order = append(tree.order, e)
