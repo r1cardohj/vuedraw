@@ -115,6 +115,7 @@ type nativeNodePatch struct {
 	SelectionStart  int             `json:"selectionStart"`
 	SelectionEnd    int             `json:"selectionEnd"`
 	Selectable      *bool           `json:"selectable"`
+	Accessibility   *ui.Accessibility `json:"accessibility"`
 	ScrollTop       float64         `json:"scrollTop"`
 	Style           ui.Style        `json:"style"`
 	Layout          bool            `json:"layout"`
@@ -181,6 +182,7 @@ func (app *application) applyNativeUpsert(patch nativeNodePatch) {
 	node.SelectionStart = patch.SelectionStart
 	node.SelectionEnd = patch.SelectionEnd
 	node.Selectable = patch.Selectable
+	node.Accessibility = patch.Accessibility
 	node.ScrollTop = patch.ScrollTop
 	node.Style = patch.Style
 	node.Layout = patch.Layout

@@ -27,6 +27,7 @@ function node(
     selectionStart = 0,
     selectionEnd = 0,
     selectable = null,
+    accessibility,
     scrollTop = 0,
     style = {},
     layout = false,
@@ -48,6 +49,7 @@ function node(
     selectionStart,
     selectionEnd,
     selectable,
+    accessibility,
     scrollTop,
     style,
     layout,
@@ -122,6 +124,21 @@ describe('diffNativeFrame', () => {
       children: {},
       removes: [],
     })
+  })
+
+  it('upserts accessibility changes', () => {
+    const previous = frame([node(1, 'button', {
+      text: 'Save', accessibility: { role: 'button', label: 'Save' },
+    })])
+    const next = frame([node(1, 'button', {
+      text: 'Save', accessibility: { role: 'button', label: 'Save document' },
+    })])
+    expect(diffNativeFrame(previous, next)?.upserts).toEqual([
+      expect.objectContaining({
+        id: 1,
+        accessibility: expect.objectContaining({ label: 'Save document' }),
+      }),
+    ])
   })
 
   it('upserts style changes', () => {

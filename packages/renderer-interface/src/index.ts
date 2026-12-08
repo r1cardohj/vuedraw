@@ -137,6 +137,21 @@ export interface HostDragEvent {
   vy: number
 }
 
+export type AccessibilityRole = 'group' | 'text' | 'button' | 'checkbox' | 'switch' | 'textField' | 'dialog' | 'image' | 'link' | 'scroll'
+
+export interface Accessibility {
+  role?: AccessibilityRole
+  label?: string
+  description?: string
+  value?: string
+  hidden?: boolean
+  disabled?: boolean
+  checked?: boolean
+  expanded?: boolean
+  focusable?: boolean
+  tabStop?: boolean
+}
+
 export interface NativeNode {
   id: number
   type: string
@@ -150,6 +165,7 @@ export interface NativeNode {
   selectionStart: number
   selectionEnd: number
   selectable: boolean | null
+  accessibility?: Accessibility
   scrollTop: number
   style: Style
   layout: boolean

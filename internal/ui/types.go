@@ -71,6 +71,19 @@ type Style struct {
 	Wrap       bool    `json:"wrap"`
 }
 
+type Accessibility struct {
+	Role        string `json:"role"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+	Value       string `json:"value"`
+	Hidden      bool   `json:"hidden"`
+	Disabled    bool   `json:"disabled"`
+	Checked     *bool  `json:"checked"`
+	Expanded    *bool  `json:"expanded"`
+	Focusable   bool   `json:"focusable"`
+	TabStop     bool   `json:"tabStop"`
+}
+
 type Node struct {
 	ID              int     `json:"id"`
 	Type            string  `json:"type"`
@@ -84,6 +97,7 @@ type Node struct {
 	SelectionStart  int     `json:"selectionStart"`
 	SelectionEnd    int     `json:"selectionEnd"`
 	Selectable      *bool   `json:"selectable"`
+	Accessibility   *Accessibility `json:"accessibility"`
 	ScrollTop       float64 `json:"scrollTop"`
 	Style           Style   `json:"style"`
 	Layout          bool    `json:"layout"`

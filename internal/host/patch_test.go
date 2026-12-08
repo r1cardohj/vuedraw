@@ -47,6 +47,26 @@ func TestPatchNativeTreeUpsertsText(t *testing.T) {
 	}
 }
 
+func TestPatchNativeTreeUpsertsAccessibility(t *testing.T) {
+	app := newNativeTestApplication(t)
+	renderNativeFixture(t, app, []*ui.Node{{
+		ID: 1, Type: "button", Text: "Save", Accessibility: &ui.Accessibility{Role: "button", Label: "Save", Focusable: true, TabStop: true},
+	}})
+	checked := false
+	patchNativeFixture(t, app, nativeTreePatch{
+		FocusedID: 0,
+		Upserts: []nativeNodePatch{{
+			ID: 1, Type: "button", Text: "Save", Accessibility: &ui.Accessibility{
+				Role: "checkbox", Label: "Accept terms", Checked: &checked, Focusable: true, TabStop: true,
+			},
+		}},
+	})
+	got := app.nativeNodes[1].Accessibility
+	if got == nil || got.Role != "checkbox" || got.Label != "Accept terms" || got.Checked == nil || *got.Checked || !got.Focusable || !got.TabStop {
+		t.Fatalf("accessibility = %+v", got)
+	}
+}
+
 func TestPatchNativeTreeRebindsChildrenAndRemoves(t *testing.T) {
 	app := newNativeTestApplication(t)
 	renderNativeFixture(t, app, []*ui.Node{{

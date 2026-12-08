@@ -1,15 +1,29 @@
-import type { HostElement } from '@vuedraw/renderer-interface'
+import type { Accessibility, HostElement } from '@vuedraw/renderer-interface'
 
-function booleanProp(value: unknown): boolean | null {
+export function booleanProp(value: unknown): boolean | null {
   if (typeof value === 'boolean') return value
   if (value === '') return true
   return null
 }
 
+function accessibility(element: HostElement): Accessibility | undefined {
+  const value = element.props.accessibility
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Accessibility
+    : undefined
+}
+
+export function interactionProp(
+  element: HostElement,
+  key: 'disabled' | 'focusable' | 'tabStop',
+): boolean | null {
+  return booleanProp(element.props[key]) ?? booleanProp(accessibility(element)?.[key])
+}
+
 export function isDisabled(element: HostElement): boolean {
   let current: HostElement | null = element
   while (current) {
-    if (booleanProp(current.props.disabled) === true) return true
+    if (interactionProp(current, 'disabled') === true) return true
     current = current.parent
   }
   return false
@@ -17,7 +31,7 @@ export function isDisabled(element: HostElement): boolean {
 
 export function isFocusable(element: HostElement): boolean {
   if (isDisabled(element)) return false
-  const explicit = booleanProp(element.props.focusable)
+  const explicit = interactionProp(element, 'focusable')
   if (explicit !== null) return explicit
   return element.type === 'button' || element.type === 'input' || element.type === 'textarea'
 }
@@ -35,7 +49,7 @@ export function tabStops(root: HostElement): HostElement[] {
   const stops: HostElement[] = []
   const visit = (element: HostElement) => {
     if (isDisabled(element)) return
-    if (isFocusable(element) && booleanProp(element.props.tabStop) !== false) {
+    if (isFocusable(element) && interactionProp(element, 'tabStop') !== false) {
       stops.push(element)
     }
     element.children.forEach((child) => {
