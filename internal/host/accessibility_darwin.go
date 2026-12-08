@@ -29,10 +29,11 @@ type darwinAccessibility struct {
 }
 
 var (
-	darwinAccessibilityClassOnce sync.Once
-	darwinAccessibilityClassErr  error
-	darwinAccessibilityObjects   sync.Map
-	darwinAccessibilityNotify    uintptr
+	darwinAccessibilityClassOnce        sync.Once
+	darwinAccessibilityClassErr         error
+	darwinAccessibilityObjects          sync.Map
+	darwinAccessibilityNotify           uintptr
+	darwinAccessibilityUnregisterUnique uintptr
 )
 
 func darwinElementOf(self objc.ID) *darwinAccessibilityElement {
@@ -53,6 +54,37 @@ func nsIDArray(values ...objc.ID) objc.ID {
 
 func nsNumber(value int) objc.ID {
 	return objc.ID(objc.GetClass("NSNumber")).Send(selector("numberWithInt:"), int32(value))
+}
+
+func nsBool(value bool) objc.ID {
+	if value {
+		return nsNumber(1)
+	}
+	return nsNumber(0)
+}
+
+func nsStringArray(values ...string) objc.ID {
+	objects := make([]objc.ID, len(values))
+	for index, value := range values {
+		objects[index] = nsString(value)
+	}
+	return nsIDArray(objects...)
+}
+
+func nsPointValue(value nsPoint) objc.ID {
+	return objc.ID(objc.GetClass("NSValue")).Send(selector("valueWithPoint:"), value)
+}
+
+func nsSizeValue(value nsSize) objc.ID {
+	return objc.ID(objc.GetClass("NSValue")).Send(selector("valueWithSize:"), value)
+}
+
+func nsRectValue(value nsRect) objc.ID {
+	return objc.ID(objc.GetClass("NSValue")).Send(selector("valueWithRect:"), value)
+}
+
+func nsRangeValue(value nsRange) objc.ID {
+	return objc.ID(objc.GetClass("NSValue")).Send(selector("valueWithRange:"), value)
 }
 
 func darwinAccessibilityRole(role string) (string, string) {
@@ -113,34 +145,15 @@ func postDarwinAccessibilityNotification(object objc.ID, name string) {
 	}
 }
 
+func unregisterDarwinAccessibilityUniqueID(object objc.ID) {
+	if object != 0 && darwinAccessibilityUnregisterUnique != 0 {
+		purego.SyscallN(darwinAccessibilityUnregisterUnique, uintptr(object))
+	}
+}
+
 func (element *darwinAccessibilityElement) apply(node ui.AccessibleNode, fresh bool) (bool, bool, bool) {
 	previous := element.node
 	element.node = node
-	role, subrole := darwinAccessibilityRole(node.Role)
-	element.obj.Send(selector("setAccessibilityRole:"), nsString(role))
-	if subrole == "" {
-		element.obj.Send(selector("setAccessibilitySubrole:"), objc.ID(0))
-	} else {
-		element.obj.Send(selector("setAccessibilitySubrole:"), nsString(subrole))
-	}
-	if darwinAccessibilityTitle(node.Role) {
-		element.obj.Send(selector("setAccessibilityTitle:"), nsString(node.Label))
-		element.obj.Send(selector("setAccessibilityLabel:"), objc.ID(0))
-	} else {
-		element.obj.Send(selector("setAccessibilityTitle:"), objc.ID(0))
-		element.obj.Send(selector("setAccessibilityLabel:"), nsString(node.Label))
-	}
-	element.obj.Send(selector("setAccessibilityEnabled:"), !node.Disabled)
-	if node.Description == "" {
-		element.obj.Send(selector("setAccessibilityHelp:"), objc.ID(0))
-	} else {
-		element.obj.Send(selector("setAccessibilityHelp:"), nsString(node.Description))
-	}
-	if node.Placeholder == "" {
-		element.obj.Send(selector("setAccessibilityPlaceholderValue:"), objc.ID(0))
-	} else {
-		element.obj.Send(selector("setAccessibilityPlaceholderValue:"), nsString(node.Placeholder))
-	}
 	valueChanged := !fresh && (previous.Value != node.Value || previous.Label != node.Label || !sameAccessibilityBool(previous.Checked, node.Checked))
 	selectionChanged := !fresh && (previous.SelectionStart != node.SelectionStart || previous.SelectionEnd != node.SelectionEnd)
 	return fresh, valueChanged, selectionChanged
@@ -151,6 +164,124 @@ func sameAccessibilityBool(a, b *bool) bool {
 		return a == nil && b == nil
 	}
 	return *a == *b
+}
+
+func darwinAccessibilityAttributeNames(element *darwinAccessibilityElement) []string {
+	node := element.node
+	_, subrole := darwinAccessibilityRole(node.Role)
+	names := []string{"AXRole", "AXEnabled", "AXChildren", "AXParent", "AXWindow", "AXTopLevelUIElement", "AXPosition", "AXSize", "AXFrame", "AXFocused"}
+	if subrole != "" {
+		names = append(names, "AXSubrole")
+	}
+	if darwinAccessibilityTitle(node.Role) {
+		names = append(names, "AXTitle")
+	} else {
+		names = append(names, "AXDescription")
+	}
+	if node.Description != "" {
+		names = append(names, "AXHelp")
+	}
+	if node.Placeholder != "" {
+		names = append(names, "AXPlaceholderValue")
+	}
+	if node.Checked != nil || node.Role == "text" || node.Role == "textField" || node.Value != "" {
+		names = append(names, "AXValue")
+	}
+	if node.Role == "textField" {
+		names = append(names, "AXNumberOfCharacters", "AXSelectedText", "AXSelectedTextRange")
+	}
+	return names
+}
+
+func (element *darwinAccessibilityElement) parentObject() objc.ID {
+	if tree := element.host.accessibility; tree != nil && element.node.ParentID != 0 {
+		if parent := tree.elements[element.node.ParentID]; parent != nil {
+			return parent.obj
+		}
+	}
+	return element.host.view
+}
+
+func (element *darwinAccessibilityElement) childObjects() objc.ID {
+	children := make([]objc.ID, 0, len(element.children))
+	if tree := element.host.accessibility; tree != nil {
+		for _, id := range element.children {
+			if child := tree.elements[id]; child != nil {
+				children = append(children, child.obj)
+			}
+		}
+	}
+	return nsIDArray(children...)
+}
+
+func (element *darwinAccessibilityElement) selectedRange() nsRange {
+	start := max(0, min(element.node.SelectionStart, element.node.SelectionEnd))
+	end := max(element.node.SelectionStart, element.node.SelectionEnd)
+	return nsRange{Location: uint(start), Length: uint(end - start)}
+}
+
+func (element *darwinAccessibilityElement) stringForRange(selection nsRange) string {
+	units := utf16.Encode([]rune(element.node.Value))
+	start := min(int(selection.Location), len(units))
+	end := min(int(selection.Location+selection.Length), len(units))
+	if end < start {
+		end = start
+	}
+	return string(utf16.Decode(units[start:end]))
+}
+
+func (element *darwinAccessibilityElement) attribute(name string) objc.ID {
+	node := element.node
+	role, subrole := darwinAccessibilityRole(node.Role)
+	switch name {
+	case "AXRole":
+		return nsString(role)
+	case "AXSubrole":
+		if subrole != "" {
+			return nsString(subrole)
+		}
+	case "AXTitle":
+		if darwinAccessibilityTitle(node.Role) {
+			return nsString(node.Label)
+		}
+	case "AXDescription":
+		if !darwinAccessibilityTitle(node.Role) {
+			return nsString(node.Label)
+		}
+	case "AXEnabled":
+		return nsBool(!node.Disabled)
+	case "AXHelp":
+		if node.Description != "" {
+			return nsString(node.Description)
+		}
+	case "AXPlaceholderValue":
+		if node.Placeholder != "" {
+			return nsString(node.Placeholder)
+		}
+	case "AXValue":
+		return darwinAccessibilityValue(element)
+	case "AXFocused":
+		return nsBool(node.Focused)
+	case "AXChildren":
+		return element.childObjects()
+	case "AXParent":
+		return element.parentObject()
+	case "AXWindow", "AXTopLevelUIElement":
+		return element.host.window
+	case "AXPosition":
+		return nsPointValue(element.host.accessibilityScreenBounds(node.Bounds).Origin)
+	case "AXSize":
+		return nsSizeValue(element.host.accessibilityScreenBounds(node.Bounds).Size)
+	case "AXFrame":
+		return nsRectValue(element.host.accessibilityScreenBounds(node.Bounds))
+	case "AXNumberOfCharacters":
+		return nsNumber(len(utf16.Encode([]rune(node.Value))))
+	case "AXSelectedText":
+		return nsString(element.stringForRange(element.selectedRange()))
+	case "AXSelectedTextRange":
+		return nsRangeValue(element.selectedRange())
+	}
+	return 0
 }
 
 func (host *nativeWindow) accessibilityScreenBounds(bounds ui.ClipRect) nsRect {
@@ -170,6 +301,116 @@ func cocoaAccessibilityFrame(self objc.ID, _ objc.SEL) nsRect {
 	return nsRect{}
 }
 
+func cocoaIsAccessibilityElement(self objc.ID, _ objc.SEL) bool {
+	return darwinElementOf(self) != nil
+}
+
+func cocoaAccessibilityShouldUseUniqueID(self objc.ID, _ objc.SEL) bool {
+	return darwinElementOf(self) != nil
+}
+
+func cocoaAccessibilityRole(self objc.ID, _ objc.SEL) objc.ID {
+	if element := darwinElementOf(self); element != nil {
+		return element.attribute("AXRole")
+	}
+	return 0
+}
+
+func cocoaAccessibilitySubrole(self objc.ID, _ objc.SEL) objc.ID {
+	if element := darwinElementOf(self); element != nil {
+		return element.attribute("AXSubrole")
+	}
+	return 0
+}
+
+func cocoaAccessibilityTitle(self objc.ID, _ objc.SEL) objc.ID {
+	if element := darwinElementOf(self); element != nil {
+		return element.attribute("AXTitle")
+	}
+	return 0
+}
+
+func cocoaAccessibilityLabel(self objc.ID, _ objc.SEL) objc.ID {
+	if element := darwinElementOf(self); element != nil {
+		return element.attribute("AXDescription")
+	}
+	return 0
+}
+
+func cocoaAccessibilityEnabled(self objc.ID, _ objc.SEL) bool {
+	element := darwinElementOf(self)
+	return element != nil && !element.node.Disabled
+}
+
+func cocoaAccessibilityHelp(self objc.ID, _ objc.SEL) objc.ID {
+	if element := darwinElementOf(self); element != nil {
+		return element.attribute("AXHelp")
+	}
+	return 0
+}
+
+func cocoaAccessibilityPlaceholder(self objc.ID, _ objc.SEL) objc.ID {
+	if element := darwinElementOf(self); element != nil {
+		return element.attribute("AXPlaceholderValue")
+	}
+	return 0
+}
+
+func cocoaAccessibilityElementChildren(self objc.ID, _ objc.SEL) objc.ID {
+	if element := darwinElementOf(self); element != nil {
+		return element.childObjects()
+	}
+	return nsIDArray()
+}
+
+func cocoaAccessibilityElementParent(self objc.ID, _ objc.SEL) objc.ID {
+	if element := darwinElementOf(self); element != nil {
+		return element.parentObject()
+	}
+	return 0
+}
+
+func cocoaAccessibilityElementWindow(self objc.ID, _ objc.SEL) objc.ID {
+	if element := darwinElementOf(self); element != nil {
+		return element.host.window
+	}
+	return 0
+}
+
+func cocoaAccessibilityAttributeNames(self objc.ID, _ objc.SEL) objc.ID {
+	if element := darwinElementOf(self); element != nil {
+		return nsStringArray(darwinAccessibilityAttributeNames(element)...)
+	}
+	return nsIDArray()
+}
+
+func cocoaAccessibilityAttributeValue(self objc.ID, _ objc.SEL, name objc.ID) objc.ID {
+	if element := darwinElementOf(self); element != nil {
+		return element.attribute(goString(name))
+	}
+	return 0
+}
+
+func cocoaAccessibilityIgnored(self objc.ID, _ objc.SEL) bool {
+	return darwinElementOf(self) == nil
+}
+
+func cocoaAccessibilityParameterizedAttributeNames(self objc.ID, _ objc.SEL) objc.ID {
+	if element := darwinElementOf(self); element != nil && element.node.Role == "textField" {
+		return nsStringArray("AXStringForRange")
+	}
+	return nsIDArray()
+}
+
+func cocoaAccessibilityAttributeValueForParameter(self objc.ID, _ objc.SEL, name, parameter objc.ID) objc.ID {
+	element := darwinElementOf(self)
+	if element == nil || goString(name) != "AXStringForRange" || parameter == 0 {
+		return 0
+	}
+	selection := objc.Send[nsRange](parameter, selector("rangeValue"))
+	return nsString(element.stringForRange(selection))
+}
+
 func cocoaAccessibilityFocused(self objc.ID, _ objc.SEL) bool {
 	element := darwinElementOf(self)
 	return element != nil && element.node.Focused
@@ -182,15 +423,62 @@ func cocoaAccessibilityValue(self objc.ID, _ objc.SEL) objc.ID {
 	return 0
 }
 
+func performDarwinAccessibilityAction(element *darwinAccessibilityElement, action, value string) bool {
+	if element == nil || !accessibilityActionSupported(element.node, action) {
+		return false
+	}
+	app := element.host.app
+	id := element.node.ID
+	if app.process != nil {
+		return app.process.postLifecycle(func() {
+			if err := app.performAccessibilityAction(id, action, value); err != nil {
+				log.Printf("perform accessibility action: %v", err)
+			}
+		})
+	}
+	return app.performAccessibilityAction(id, action, value) == nil
+}
+
 func cocoaAccessibilitySetValue(self objc.ID, _ objc.SEL, value objc.ID) {
-	if element := darwinElementOf(self); element != nil && accessibilityActionSupported(element.node, "setValue") {
-		_ = element.host.app.performAccessibilityAction(element.node.ID, "setValue", inputString(value))
+	if element := darwinElementOf(self); element != nil {
+		performDarwinAccessibilityAction(element, "setValue", inputString(value))
 	}
 }
 
 func cocoaAccessibilitySetFocused(self objc.ID, _ objc.SEL, focused bool) {
-	if element := darwinElementOf(self); element != nil && focused && accessibilityActionSupported(element.node, "focus") {
-		_ = element.host.app.performAccessibilityAction(element.node.ID, "focus", "")
+	if element := darwinElementOf(self); element != nil && focused {
+		performDarwinAccessibilityAction(element, "focus", "")
+	}
+}
+
+func cocoaAccessibilityAttributeSettable(self objc.ID, _ objc.SEL, name objc.ID) bool {
+	element := darwinElementOf(self)
+	if element == nil {
+		return false
+	}
+	switch goString(name) {
+	case "AXValue":
+		return accessibilityActionSupported(element.node, "setValue")
+	case "AXFocused":
+		return accessibilityActionSupported(element.node, "focus")
+	case "AXSelectedTextRange":
+		return accessibilityActionSupported(element.node, "selectText")
+	}
+	return false
+}
+
+func cocoaAccessibilitySetAttributeValue(self objc.ID, _ objc.SEL, value, name objc.ID) {
+	element := darwinElementOf(self)
+	if element == nil {
+		return
+	}
+	switch goString(name) {
+	case "AXValue":
+		cocoaAccessibilitySetValue(self, 0, value)
+	case "AXFocused":
+		cocoaAccessibilitySetFocused(self, 0, objc.Send[bool](value, selector("boolValue")))
+	case "AXSelectedTextRange":
+		cocoaAccessibilitySetSelectedTextRange(self, 0, objc.Send[nsRange](value, selector("rangeValue")))
 	}
 }
 
@@ -208,16 +496,25 @@ func cocoaAccessibilitySelectorAllowed(self objc.ID, _ objc.SEL, action objc.SEL
 		return accessibilityActionSupported(element.node, "focus")
 	case selector("setAccessibilitySelectedTextRange:"):
 		return accessibilityActionSupported(element.node, "selectText")
+	case selector("accessibilitySetValue:forAttribute:"):
+		return accessibilityActionSupported(element.node, "focus") || accessibilityActionSupported(element.node, "setValue") || accessibilityActionSupported(element.node, "selectText")
+	case selector("accessibilityFrame"), selector("isAccessibilityElement"), selector("accessibilityShouldUseUniqueId"),
+		selector("accessibilityIsIgnored"), selector("accessibilityRole"), selector("accessibilitySubrole"),
+		selector("accessibilityTitle"), selector("accessibilityLabel"), selector("isAccessibilityEnabled"),
+		selector("accessibilityHelp"), selector("accessibilityPlaceholderValue"), selector("accessibilityChildren"),
+		selector("accessibilityChildrenInNavigationOrder"), selector("accessibilityParent"), selector("accessibilityWindow"),
+		selector("accessibilityTopLevelUIElement"), selector("accessibilityAttributeNames"), selector("accessibilityAttributeValue:"),
+		selector("accessibilityIsAttributeSettable:"), selector("accessibilityParameterizedAttributeNames"),
+		selector("accessibilityAttributeValue:forParameter:"), selector("isAccessibilityFocused"), selector("accessibilityValue"),
+		selector("accessibilityActionNames"), selector("accessibilityNumberOfCharacters"), selector("accessibilitySelectedText"),
+		selector("accessibilitySelectedTextRange"), selector("accessibilityStringForRange:"):
+		return true
 	}
 	return false
 }
 
 func cocoaAccessibilityPerformPress(self objc.ID, _ objc.SEL) bool {
-	element := darwinElementOf(self)
-	if element == nil || !accessibilityActionSupported(element.node, "press") {
-		return false
-	}
-	return element.host.app.performAccessibilityAction(element.node.ID, "press", "") == nil
+	return performDarwinAccessibilityAction(darwinElementOf(self), "press", "")
 }
 
 func cocoaAccessibilityActionNames(self objc.ID, _ objc.SEL) objc.ID {
@@ -240,31 +537,30 @@ func cocoaAccessibilityNumberOfCharacters(self objc.ID, _ objc.SEL) uint {
 	return 0
 }
 
+func cocoaAccessibilitySelectedText(self objc.ID, _ objc.SEL) objc.ID {
+	if element := darwinElementOf(self); element != nil {
+		return nsString(element.stringForRange(element.selectedRange()))
+	}
+	return 0
+}
+
 func cocoaAccessibilitySelectedTextRange(self objc.ID, _ objc.SEL) nsRange {
 	if element := darwinElementOf(self); element != nil {
-		start := max(0, min(element.node.SelectionStart, element.node.SelectionEnd))
-		end := max(element.node.SelectionStart, element.node.SelectionEnd)
-		return nsRange{Location: uint(start), Length: uint(end - start)}
+		return element.selectedRange()
 	}
 	return nsRange{}
 }
 
 func cocoaAccessibilitySetSelectedTextRange(self objc.ID, _ objc.SEL, selection nsRange) {
-	if element := darwinElementOf(self); element != nil && accessibilityActionSupported(element.node, "selectText") {
+	if element := darwinElementOf(self); element != nil {
 		payload, _ := json.Marshal(map[string]int{"start": int(selection.Location), "end": int(selection.Location + selection.Length)})
-		_ = element.host.app.performAccessibilityAction(element.node.ID, "selectText", string(payload))
+		performDarwinAccessibilityAction(element, "selectText", string(payload))
 	}
 }
 
 func cocoaAccessibilityStringForRange(self objc.ID, _ objc.SEL, selection nsRange) objc.ID {
 	if element := darwinElementOf(self); element != nil {
-		units := utf16.Encode([]rune(element.node.Value))
-		start := min(int(selection.Location), len(units))
-		end := min(int(selection.Location+selection.Length), len(units))
-		if end < start {
-			end = start
-		}
-		return nsString(string(utf16.Decode(units[start:end])))
+		return nsString(element.stringForRange(selection))
 	}
 	return nsString("")
 }
@@ -273,11 +569,32 @@ func registerDarwinAccessibilityClass() error {
 	darwinAccessibilityClassOnce.Do(func() {
 		_, darwinAccessibilityClassErr = objc.RegisterClass(
 			"VueDrawAccessibilityElement",
-			objc.GetClass("NSAccessibilityElement"),
+			objc.GetClass("NSObject"),
 			nil,
 			nil,
 			[]objc.MethodDef{
 				{Cmd: selector("accessibilityFrame"), Fn: cocoaAccessibilityFrame},
+				{Cmd: selector("isAccessibilityElement"), Fn: cocoaIsAccessibilityElement},
+				{Cmd: selector("accessibilityShouldUseUniqueId"), Fn: cocoaAccessibilityShouldUseUniqueID},
+				{Cmd: selector("accessibilityIsIgnored"), Fn: cocoaAccessibilityIgnored},
+				{Cmd: selector("accessibilityRole"), Fn: cocoaAccessibilityRole},
+				{Cmd: selector("accessibilitySubrole"), Fn: cocoaAccessibilitySubrole},
+				{Cmd: selector("accessibilityTitle"), Fn: cocoaAccessibilityTitle},
+				{Cmd: selector("accessibilityLabel"), Fn: cocoaAccessibilityLabel},
+				{Cmd: selector("isAccessibilityEnabled"), Fn: cocoaAccessibilityEnabled},
+				{Cmd: selector("accessibilityHelp"), Fn: cocoaAccessibilityHelp},
+				{Cmd: selector("accessibilityPlaceholderValue"), Fn: cocoaAccessibilityPlaceholder},
+				{Cmd: selector("accessibilityChildren"), Fn: cocoaAccessibilityElementChildren},
+				{Cmd: selector("accessibilityChildrenInNavigationOrder"), Fn: cocoaAccessibilityElementChildren},
+				{Cmd: selector("accessibilityParent"), Fn: cocoaAccessibilityElementParent},
+				{Cmd: selector("accessibilityWindow"), Fn: cocoaAccessibilityElementWindow},
+				{Cmd: selector("accessibilityTopLevelUIElement"), Fn: cocoaAccessibilityElementWindow},
+				{Cmd: selector("accessibilityAttributeNames"), Fn: cocoaAccessibilityAttributeNames},
+				{Cmd: selector("accessibilityAttributeValue:"), Fn: cocoaAccessibilityAttributeValue},
+				{Cmd: selector("accessibilityIsAttributeSettable:"), Fn: cocoaAccessibilityAttributeSettable},
+				{Cmd: selector("accessibilitySetValue:forAttribute:"), Fn: cocoaAccessibilitySetAttributeValue},
+				{Cmd: selector("accessibilityParameterizedAttributeNames"), Fn: cocoaAccessibilityParameterizedAttributeNames},
+				{Cmd: selector("accessibilityAttributeValue:forParameter:"), Fn: cocoaAccessibilityAttributeValueForParameter},
 				{Cmd: selector("isAccessibilityFocused"), Fn: cocoaAccessibilityFocused},
 				{Cmd: selector("accessibilityValue"), Fn: cocoaAccessibilityValue},
 				{Cmd: selector("setAccessibilityValue:"), Fn: cocoaAccessibilitySetValue},
@@ -287,6 +604,7 @@ func registerDarwinAccessibilityClass() error {
 				{Cmd: selector("accessibilityActionNames"), Fn: cocoaAccessibilityActionNames},
 				{Cmd: selector("accessibilityPerformAction:"), Fn: cocoaAccessibilityPerformAction},
 				{Cmd: selector("accessibilityNumberOfCharacters"), Fn: cocoaAccessibilityNumberOfCharacters},
+				{Cmd: selector("accessibilitySelectedText"), Fn: cocoaAccessibilitySelectedText},
 				{Cmd: selector("accessibilitySelectedTextRange"), Fn: cocoaAccessibilitySelectedTextRange},
 				{Cmd: selector("setAccessibilitySelectedTextRange:"), Fn: cocoaAccessibilitySetSelectedTextRange},
 				{Cmd: selector("accessibilityStringForRange:"), Fn: cocoaAccessibilityStringForRange},
@@ -301,6 +619,10 @@ func registerDarwinAccessibilityClass() error {
 			return
 		}
 		darwinAccessibilityNotify, darwinAccessibilityClassErr = purego.Dlsym(framework, "NSAccessibilityPostNotification")
+		if darwinAccessibilityClassErr != nil {
+			return
+		}
+		darwinAccessibilityUnregisterUnique, darwinAccessibilityClassErr = purego.Dlsym(framework, "NSAccessibilityUnregisterUniqueIdForUIElement")
 	})
 	return darwinAccessibilityClassErr
 }
@@ -365,25 +687,21 @@ func (tree *darwinAccessibility) update(snapshot ui.AccessibilityTree) {
 		}
 	}
 	for _, element := range old {
+		unregisterDarwinAccessibilityUniqueID(element.obj)
 		darwinAccessibilityObjects.Delete(element.obj)
 		element.obj.Send(selector("release"))
 	}
 	top := make([]objc.ID, 0)
 	for _, element := range tree.order {
-		parent := tree.host.view
-		if element.node.ParentID != 0 && tree.elements[element.node.ParentID] != nil {
-			parent = tree.elements[element.node.ParentID].obj
-		} else {
+		if element.node.ParentID == 0 || tree.elements[element.node.ParentID] == nil {
 			top = append(top, element.obj)
 		}
-		element.obj.Send(selector("setAccessibilityParent:"), parent)
-		children := make([]objc.ID, 0)
+		element.children = element.children[:0]
 		for _, child := range tree.order {
 			if child.node.ParentID == element.node.ID {
-				children = append(children, child.obj)
+				element.children = append(element.children, child.node.ID)
 			}
 		}
-		element.obj.Send(selector("setAccessibilityChildren:"), nsIDArray(children...))
 	}
 	if tree.topLevel != 0 {
 		tree.topLevel.Send(selector("release"))
@@ -403,6 +721,7 @@ func (host *nativeWindow) destroyAccessibility() {
 		return
 	}
 	for _, element := range host.accessibility.elements {
+		unregisterDarwinAccessibilityUniqueID(element.obj)
 		darwinAccessibilityObjects.Delete(element.obj)
 		element.obj.Send(selector("release"))
 	}
@@ -410,6 +729,14 @@ func (host *nativeWindow) destroyAccessibility() {
 		host.accessibility.topLevel.Send(selector("release"))
 	}
 	host.accessibility = nil
+}
+
+func cocoaAccessibilityViewElement(self objc.ID, _ objc.SEL) bool {
+	return cocoaHost(self) != nil
+}
+
+func cocoaAccessibilityViewRole(self objc.ID, _ objc.SEL) objc.ID {
+	return nsString("AXGroup")
 }
 
 func cocoaAccessibilityChildren(self objc.ID, _ objc.SEL) objc.ID {

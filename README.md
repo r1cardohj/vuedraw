@@ -58,7 +58,7 @@ Window size/title and optional `native.features` (`fs`, `http`, `markdown`) go i
 
 ## Checks
 
-CI (`.github/workflows/ci.yml`): Go tests/vet, Vitest + typecheck, WASM browser smoke, VuePress docs build. Desktop GPU smokes stay local (`scripts/*-smoke.ps1` on Windows/macOS).
+CI (`.github/workflows/ci.yml`): Go tests/vet, Vitest + typecheck, WASM browser smoke, VuePress docs build. Desktop GPU smokes stay local (`scripts/*-smoke.ps1` on Windows/macOS). `scripts/accessibility-smoke.swift` validates the Todo NSAccessibility workflow against a running macOS Todo process; compile it with `swiftc` and grant the resulting executable Accessibility permission.
 
 ```bash
 npm run build:cli
