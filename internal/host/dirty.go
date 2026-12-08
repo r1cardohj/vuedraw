@@ -64,6 +64,7 @@ func paintStyleEqual(a, b ui.Style) bool {
 	return sameFloatPtr(a.Opacity, b.Opacity) &&
 		a.Transform == b.Transform &&
 		a.Transition == b.Transition &&
+		a.Indeterminate == b.Indeterminate &&
 		a.BackgroundColor == b.BackgroundColor &&
 		a.BorderRadius == b.BorderRadius &&
 		sameFloatPtr(a.BorderTopLeftRadius, b.BorderTopLeftRadius) &&

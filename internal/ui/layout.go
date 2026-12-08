@@ -389,6 +389,7 @@ func (e *Engine) layoutElement(node *Node, x, y, availableWidth, availableHeight
 
 func (e *Engine) layoutElementInner(node *Node, x, y, availableWidth, availableHeight float64, override *Size) *Box {
 	t := parseTransform(node.Style.Transform)
+	t.tx += e.indeterminateOffset(node.ID, availableWidth)
 	if t.sx != 1 || t.sy != 1 {
 		base := Size{}
 		if override != nil {
@@ -398,6 +399,7 @@ func (e *Engine) layoutElementInner(node *Node, x, y, availableWidth, availableH
 		}
 		scaled := scaleNode(node, t.sx, t.sy)
 		scaled.Style.Transform = ""
+		scaled.Style.Indeterminate = false
 		scaledOverride := Size{Width: base.Width * t.sx, Height: base.Height * t.sy}
 		prevSX, prevSY := e.worldSX, e.worldSY
 		e.worldSX *= t.sx
@@ -1125,7 +1127,7 @@ func (e *Engine) Render(roots []*Node, focusedID int) Frame {
 
 // RenderPaint rebuilds the display list from the previous boxes without
 // re-running layout. It falls back to Render when the viewport changed,
-// the retained box tree no longer matches roots, or a transition is in flight.
+// the retained box tree no longer matches roots, or an animation is in flight.
 func (e *Engine) RenderPaint(roots []*Node, focusedID int) Frame {
 	if e.viewport != e.laidOutViewport || !e.paintTopologyMatches(roots) {
 		return e.Render(roots, focusedID)
@@ -1133,10 +1135,11 @@ func (e *Engine) RenderPaint(roots []*Node, focusedID int) Frame {
 	e.syncCaret(roots, focusedID)
 	e.roots = roots
 	e.focusedID = focusedID
+	hadIndeterminate := len(e.indeterminate) > 0
 	for _, root := range roots {
 		e.syncTransitions(root)
 	}
-	if e.transitionsInFlight() {
+	if hadIndeterminate || e.transitionsInFlight() {
 		return e.Render(roots, focusedID)
 	}
 	boxes := e.lastBoxes
@@ -1165,6 +1168,9 @@ func (e *Engine) RenderPaint(roots []*Node, focusedID int) Frame {
 }
 
 func (e *Engine) transitionsInFlight() bool {
+	if len(e.indeterminate) > 0 {
+		return true
+	}
 	for _, state := range e.transitions {
 		if state.inFlight() {
 			return true

@@ -181,6 +181,10 @@ func (e *Engine) advanceScrollAndSchedule(timestamp float64, schedule bool) {
 			active = active || stateActive
 			changed = changed || stateChanged
 		}
+		if _, running := e.indeterminate[id]; running {
+			active = true
+			changed = true
+		}
 		if state := e.dragStates[id]; state != nil {
 			stateActive, stateChanged := e.advanceDrag(state, id, timestamp)
 			active = active || stateActive
@@ -347,6 +351,12 @@ func (e *Engine) prune(seen map[int]bool) {
 			delete(e.active, id)
 		}
 	}
+	for id := range e.indeterminate {
+		if !seen[id] {
+			delete(e.indeterminate, id)
+			delete(e.active, id)
+		}
+	}
 	for id := range e.dragStates {
 		if !seen[id] {
 			delete(e.dragStates, id)
@@ -379,6 +389,7 @@ func (e *Engine) Close() {
 	clear(e.active)
 	clear(e.buttonStates)
 	clear(e.transitions)
+	clear(e.indeterminate)
 	clear(e.dragStates)
 	e.dragCapture = 0
 	e.dragEvents = nil

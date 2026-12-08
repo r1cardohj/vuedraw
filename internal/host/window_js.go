@@ -34,6 +34,17 @@ type browserSurface struct {
 	canvasID     string
 	canvas       js.Value
 	framePending bool
+	frameDirty   bool
+}
+
+func oneShotBrowserCallback(callback func()) js.Func {
+	var fn js.Func
+	fn = js.FuncOf(func(js.Value, []js.Value) any {
+		defer fn.Release()
+		callback()
+		return nil
+	})
+	return fn
 }
 
 func runNativeWindow(app *application) error {
@@ -51,11 +62,10 @@ func runNativeWindow(app *application) error {
 	}
 	app.native.notify = func() {
 		// notify can fire inside a goja call stack; drain on a later turn.
-		js.Global().Call("setTimeout", js.FuncOf(func(js.Value, []js.Value) any {
+		js.Global().Call("setTimeout", oneShotBrowserCallback(func() {
 			if err := app.processNativeResults(); err != nil {
 				log.Printf("process native results: %v", err)
 			}
-			return nil
 		}), 0)
 	}
 
@@ -112,28 +122,32 @@ func (s *browserSurface) resizeCanvas() {
 
 func (s *browserSurface) invalidate() {
 	if s.framePending {
+		s.frameDirty = true
 		return
 	}
 	s.framePending = true
-	js.Global().Call("requestAnimationFrame", js.FuncOf(func(js.Value, []js.Value) any {
+	js.Global().Call("requestAnimationFrame", oneShotBrowserCallback(func() {
 		s.framePending = false
+		presentAgain := s.frameDirty
+		s.frameDirty = false
 		frame := s.app.renderer.frame
 		data, err := json.Marshal(frame)
 		if err != nil {
 			log.Printf("marshal frame: %v", err)
-			return nil
+			return
 		}
 		js.Global().Call("vuedrawPresent", s.canvasID, string(data))
-		return nil
+		if presentAgain {
+			s.invalidate()
+		}
 	}))
 }
 
 func (s *browserSurface) scheduleFrame(id int) {
-	js.Global().Call("requestAnimationFrame", js.FuncOf(func(js.Value, []js.Value) any {
+	js.Global().Call("requestAnimationFrame", oneShotBrowserCallback(func() {
 		if err := s.app.runAnimationFrame(id); err != nil {
 			log.Printf("animation frame: %v", err)
 		}
-		return nil
 	}))
 }
 
@@ -141,11 +155,10 @@ func (s *browserSurface) scheduleTimer(id int, ms float64) {
 	if ms < 0 {
 		ms = 0
 	}
-	js.Global().Call("setTimeout", js.FuncOf(func(js.Value, []js.Value) any {
+	js.Global().Call("setTimeout", oneShotBrowserCallback(func() {
 		if err := s.app.runTimer(id); err != nil {
 			log.Printf("timer: %v", err)
 		}
-		return nil
 	}), int(ms))
 }
 

@@ -45,6 +45,7 @@ type Style struct {
 	Opacity         *float64 `json:"opacity"`
 	Transform       string   `json:"transform"`
 	Transition      string   `json:"transition"`
+	Indeterminate   bool     `json:"indeterminate"`
 	ScrollBehavior  string   `json:"scrollBehavior"`
 	OverflowY       string   `json:"overflowY"`
 	BackgroundColor string   `json:"backgroundColor"`
@@ -199,6 +200,7 @@ type Engine struct {
 	boxes               []*Box
 	states              map[int]*scrollState
 	transitions         map[int]transitionState
+	indeterminate       map[int]float64
 	transitionEnds      []int
 	active              map[int]bool
 	requestFrame        func(func(float64)) (int, error)
@@ -236,6 +238,7 @@ func NewEngine(measurer Measurer) *Engine {
 		viewport:     Size{Width: 800, Height: 600},
 		states:       make(map[int]*scrollState),
 		transitions:  make(map[int]transitionState),
+		indeterminate: make(map[int]float64),
 		dragStates:   make(map[int]*dragState),
 		active:       make(map[int]bool),
 		caretVisible: true,
@@ -259,7 +262,8 @@ func (e *Engine) SetOnChange(callback func()) {
 	e.onChange = callback
 }
 
-// SetReduceMotion makes transitions and smooth scrolling land immediately.
+// SetReduceMotion makes transitions and smooth scrolling land immediately and
+// stops indeterminate progress.
 func (e *Engine) SetReduceMotion(value bool) {
 	e.reduceMotion = value
 }

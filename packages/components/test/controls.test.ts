@@ -71,6 +71,21 @@ describe('Progress', () => {
     expect(track.children[0]!.style.width).toBe('50%')
     expect(track.children[0]!.style.backgroundColor).toBe('#0A84FF')
   })
+
+  it('delegates indeterminate animation to the native renderer', () => {
+    const host = new TestHost()
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h(Progress, { indeterminate: true })
+      },
+    }), host)
+    app.mount()
+    const fill = host.frames.at(-1)!.roots[0]!.children[0]!
+    expect(fill.style.width).toBe('30%')
+    expect(fill.style.indeterminate).toBe(true)
+    expect(fill.style.transform).toBeUndefined()
+    expect(queue.size).toBe(0)
+  })
 })
 
 describe('Slider', () => {

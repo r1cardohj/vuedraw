@@ -65,6 +65,52 @@ func TestTransitionTransformTranslate(t *testing.T) {
 	}
 }
 
+func TestIndeterminateProgressUsesNativeFrames(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	root := &Node{ID: 1, Type: "view", Style: Style{Width: 200.0, Height: 6.0}, Children: []*Node{
+		{ID: 2, Type: "view", Style: Style{Width: "30%", Height: 6.0, Indeterminate: true}},
+	}}
+	engine.Render([]*Node{root}, 0)
+	if got := engine.FindBox(2).X; got != -60 {
+		t.Fatalf("initial X = %v, want -60", got)
+	}
+	scheduler.advance(600)
+	if got := engine.FindBox(2).X; got != 70 {
+		t.Fatalf("midpoint X = %v, want 70", got)
+	}
+	scheduler.advance(1200)
+	if got := engine.FindBox(2).X; got != -60 {
+		t.Fatalf("looped X = %v, want -60", got)
+	}
+	if len(scheduler.callbacks) != 1 {
+		t.Fatal("indeterminate progress did not keep its native frame")
+	}
+	root.Children[0].Style.Indeterminate = false
+	engine.RenderPaint([]*Node{root}, 0)
+	if got := engine.FindBox(2).X; got != 0 {
+		t.Fatalf("stopped X = %v, want 0", got)
+	}
+	scheduler.advance(1800)
+	if len(scheduler.callbacks) != 0 || len(engine.indeterminate) != 0 {
+		t.Fatal("stopped indeterminate progress kept animation state")
+	}
+}
+
+func TestIndeterminateProgressReduceMotion(t *testing.T) {
+	engine, scheduler := transitionEngine()
+	engine.SetReduceMotion(true)
+	root := &Node{ID: 1, Type: "view", Style: Style{Width: 200.0, Height: 6.0}, Children: []*Node{
+		{ID: 2, Type: "view", Style: Style{Width: "30%", Height: 6.0, Indeterminate: true}},
+	}}
+	engine.Render([]*Node{root}, 0)
+	if got := engine.FindBox(2).X; got != 0 {
+		t.Fatalf("reduced motion X = %v, want 0", got)
+	}
+	if len(scheduler.callbacks) != 0 || len(engine.indeterminate) != 0 {
+		t.Fatal("reduced motion scheduled indeterminate progress")
+	}
+}
+
 func TestTransitionColorMixesInOklab(t *testing.T) {
 	engine, scheduler := transitionEngine()
 	node := transitionFixture()

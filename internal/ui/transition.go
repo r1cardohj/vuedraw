@@ -210,6 +210,14 @@ func (state transitionState) apply(style *Style) {
 }
 
 func (e *Engine) syncTransitions(node *Node) {
+	if node.Style.Indeterminate && !e.reduceMotion {
+		if _, running := e.indeterminate[node.ID]; !running {
+			e.indeterminate[node.ID] = e.currentTime()
+		}
+		e.requestScrollFrame(node.ID)
+	} else {
+		delete(e.indeterminate, node.ID)
+	}
 	specs := parseTransition(node.Style.Transition)
 	if len(specs) == 0 {
 		delete(e.transitions, node.ID)
@@ -256,6 +264,18 @@ func (e *Engine) syncTransitions(node *Node) {
 	for _, child := range node.Children {
 		e.syncTransitions(child)
 	}
+}
+
+func (e *Engine) indeterminateOffset(id int, trackWidth float64) float64 {
+	started, running := e.indeterminate[id]
+	if !running {
+		return 0
+	}
+	const duration = 1200.0
+	progress := math.Mod(math.Max(0, e.currentTime()-started)/duration, 1)
+	trackWidth = math.Max(0, trackWidth)
+	fill := trackWidth * 0.3
+	return -fill + (trackWidth+fill)*progress
 }
 
 // transitionNode returns node with animated style values substituted,
