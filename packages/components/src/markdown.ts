@@ -186,11 +186,11 @@ const CodeBlock = defineComponent({
       return h('view', { style: { width: '100%', backgroundColor: '#d0d7de', borderRadius: 6, padding: 1 } }, [
         h('view', { style: { width: '100%', backgroundColor: '#f6f8fa', borderRadius: 5 } }, [
           h('view', { style: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 4, paddingLeft: 12, paddingRight: 12, width: '100%' } }, [
-            h('text', { selectable: true, style: { ...label, flexGrow: 1 } }, language),
+            h('text', { style: { ...label, flexGrow: 1 } }, language),
             h('button', { style: { ...label, lineHeight: 1.6, padding: 0, paddingTop: 1, paddingBottom: 1, paddingLeft: 6, paddingRight: 6, borderRadius: 6, backgroundColor: '#f6f8fa' }, onClick: copy }, `⧉ ${copied.value ? 'Copied!' : 'Copy'}`),
           ]),
           h('view', { style: { padding: 12, paddingTop: 0, paddingBottom: 8 } }, [
-            h('text', { selectable: true, style: { fontSize: 13, color: '#24292f', wrap: true, width: '100%' }, spans: spansProp(highlightSpans(code, language)) }, code),
+            h('text', { style: { fontSize: 13, color: '#24292f', wrap: true, width: '100%' }, spans: spansProp(highlightSpans(code, language)) }, code),
           ]),
         ]),
       ])
@@ -225,7 +225,7 @@ function renderBlock(node: MdNode, key: number | string): VNode {
       const sizes = [28, 24, 20, 18, 16, 15]
       const size = sizes[Math.min(Math.max(node.level ?? 1, 1), 6) - 1]
       const inline = inlineContent(node)
-      return h('text', { selectable: true, key, style: { fontSize: size, fontWeight: 700, wrap: true, width: '100%' }, spans: spansProp(inline.spans), onClick: linkClick(inline.spans) }, inline.text)
+      return h('text', { key, style: { fontSize: size, fontWeight: 700, wrap: true, width: '100%' }, spans: spansProp(inline.spans), onClick: linkClick(inline.spans) }, inline.text)
     }
     case 'paragraph': {
       const kids = node.children ?? []
@@ -234,7 +234,7 @@ function renderBlock(node: MdNode, key: number | string): VNode {
         return h('view', { key, style: { gap: 12 } }, images.map((img, i) => h(ImageBlock, { key: i, node: img })))
       }
       const inline = inlineContent(node)
-      return h('text', { selectable: true, key, style: { wrap: true, width: '100%' }, spans: spansProp(inline.spans), onClick: linkClick(inline.spans) }, inline.text)
+      return h('text', { key, style: { wrap: true, width: '100%' }, spans: spansProp(inline.spans), onClick: linkClick(inline.spans) }, inline.text)
     }
     case 'codeBlock':
       return h(CodeBlock, { key, node })
@@ -253,13 +253,13 @@ function renderBlock(node: MdNode, key: number | string): VNode {
         if (checkbox) {
           return h('view', { key: index, style: { flexDirection: 'row', gap: 8, alignItems: 'center', width: '100%' } }, [
             h(CheckBox, { checked: !!checkbox.checked, disabled: true }),
-            h('text', { selectable: true, style: { wrap: true, flexGrow: 1, paddingTop: -taskTextLift.value, paddingBottom: taskTextLift.value }, spans: spansProp(inline.spans), onClick: linkClick(inline.spans) }, inline.text),
+            h('text', { style: { wrap: true, flexGrow: 1, paddingTop: -taskTextLift.value, paddingBottom: taskTextLift.value }, spans: spansProp(inline.spans), onClick: linkClick(inline.spans) }, inline.text),
           ])
         }
         const prefix = listItemPrefix(item, index, !!node.ordered, node.start ?? 1)
         const offset = Array.from(prefix).length
         const spans = inline.spans.map((span) => ({ ...span, end: span.end + offset }))
-        return h('text', { selectable: true, key: index, style: { wrap: true, width: '100%' }, spans: spansProp(spans), onClick: linkClick(spans) }, prefix + inline.text)
+        return h('text', { key: index, style: { wrap: true, width: '100%' }, spans: spansProp(spans), onClick: linkClick(spans) }, prefix + inline.text)
       }))
     case 'thematicBreak':
       return h('view', { key, style: { height: 1, backgroundColor: '#e5e7eb' } })
@@ -283,17 +283,17 @@ function renderBlock(node: MdNode, key: number | string): VNode {
           if (header && ci === 0) corner.borderTopLeftRadius = 5
           if (header && ci === cells.length - 1) corner.borderTopRightRadius = 5
           return h('view', { key: ci, style: { width: widths[ci], padding: 6, paddingLeft: 12, paddingRight: 12, borderLeftWidth: ci > 0 ? 1 : 0, borderColor: '#d0d7de', backgroundColor: header ? '#f6f8fa' : undefined, alignItems: alignCross(cell.alignment), ...corner } }, [
-            h('text', { selectable: true, style: { fontSize: 14, fontWeight: header ? 700 : 400, color: '#24292f', wrap: true, width: '100%' }, spans: spansProp(inline.spans), onClick: linkClick(inline.spans) }, inline.text),
+            h('text', { style: { fontSize: 14, fontWeight: header ? 700 : 400, color: '#24292f', wrap: true, width: '100%' }, spans: spansProp(inline.spans), onClick: linkClick(inline.spans) }, inline.text),
           ])
         }))
       }))
     }
     case 'htmlBlock':
     case 'rawHTML':
-      return h('text', { selectable: true, key, style: { fontSize: 14, color: '#6b7280' } }, node.text ?? '')
+      return h('text', { key, style: { fontSize: 14, color: '#6b7280' } }, node.text ?? '')
     default:
       if (children.length > 0) return h('view', { key, style: { gap: 12 } }, children)
-      return h('text', { selectable: true, key }, inlineText(node))
+      return h('text', { key }, inlineText(node))
   }
 }
 
@@ -301,6 +301,7 @@ export const Markdown = defineComponent({
   name: 'Markdown',
   props: {
     source: { type: String, default: '' },
+    selectable: { type: Boolean, default: true },
   },
   setup(props) {
     loadTaskTextLift()
@@ -335,6 +336,6 @@ export const Markdown = defineComponent({
         runParse()
       }
     }, { immediate: true })
-    return () => h('view', { style: { gap: 12 } }, blocks.value.map((block, index) => renderBlock(block, index)))
+    return () => h('view', { selectable: props.selectable, style: { gap: 12 } }, blocks.value.map((block, index) => renderBlock(block, index)))
   },
 })

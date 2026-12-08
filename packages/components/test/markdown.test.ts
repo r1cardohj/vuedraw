@@ -43,13 +43,16 @@ function runs(node: MdNode): Run[] {
 }
 
 describe('Markdown', () => {
-  it('makes preview text selectable', async () => {
+  async function mountPreview(selectable?: boolean): Promise<TestHost> {
     globalThis.__vuedrawNative = {
       async invoke(method, _value) {
         if (method === 'markdown.parse') {
           return JSON.stringify({
             kind: 'document',
-            children: [{ kind: 'paragraph', children: [{ kind: 'text', text: 'Selectable preview' }] }],
+            children: [
+              { kind: 'paragraph', children: [{ kind: 'text', text: 'First paragraph' }] },
+              { kind: 'paragraph', children: [{ kind: 'text', text: 'Second paragraph' }] },
+            ],
           })
         }
         return '{}'
@@ -58,12 +61,25 @@ describe('Markdown', () => {
     const host = new TestHost()
     const app = createApp(defineComponent({
       setup() {
-        return () => h(Markdown, { source: '# Selectable preview' })
+        return () => h(Markdown, { source: 'preview', ...(selectable === undefined ? {} : { selectable }) })
       },
     }), host)
     app.mount()
     await flush()
-    expect(findNativeText(host.frames.at(-1), 'Selectable preview')?.selectable).toBe(true)
+    return host
+  }
+
+  it('uses one selectable scope for all preview paragraphs by default', async () => {
+    const host = await mountPreview()
+    const frame = host.frames.at(-1)
+    expect(frame?.roots[0]?.selectable).toBe(true)
+    expect(findNativeText(frame, 'First paragraph')?.selectable).toBeNull()
+    expect(findNativeText(frame, 'Second paragraph')?.selectable).toBeNull()
+  })
+
+  it('allows preview selection to be disabled', async () => {
+    const host = await mountPreview(false)
+    expect(host.frames.at(-1)?.roots[0]?.selectable).toBe(false)
   })
 })
 
