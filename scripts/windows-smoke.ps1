@@ -141,7 +141,7 @@ $primary = $process.MainWindowHandle
 if ($primary -eq 0) { throw 'VueDraw Windows primary window not found' }
 Start-Sleep -Milliseconds 500
 
-# Fixed layout from apps/windows/src/App.vue: primary +1 at (292,136),
+# Fixed layout from examples/windows/src/App.vue: primary +1 at (292,136),
 # Open Window at (114,192), first row Close at (300,290); secondary
 # Focus Primary at (114,192), Close Window at (114,248).
 Assert-ClickResponsive $primary 'primary-initial' 292 136

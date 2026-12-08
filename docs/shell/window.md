@@ -21,4 +21,4 @@ await closeWindow(id)
 - `showWindow()` / `focusWindow()` without an id focus primary.
 - `quitApp()` tears down every window plus the tray.
 - Closing primary quits the app.
-- See `apps/windows` and `scripts/windows-smoke.ps1` for a full lifecycle exercise.
+- See `examples/windows` and `scripts/windows-smoke.ps1` for a full lifecycle exercise.

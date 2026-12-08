@@ -89,8 +89,8 @@ describe('application scaffolding', () => {
 
   it('builds a generated application without repository-relative config', async () => {
     const name = `scaffold-test-${Date.now()}`
-    const apps = path.join(repositoryRoot, 'apps')
-    const result = await createNewApplication(apps, name, '0.0.0')
+    const examples = path.join(repositoryRoot, 'examples')
+    const result = await createNewApplication(examples, name, '0.0.0')
     directories.push(result.directory)
     try {
       await build({ configFile: path.join(result.directory, 'vite.desktop.config.ts'), logLevel: 'silent' })
