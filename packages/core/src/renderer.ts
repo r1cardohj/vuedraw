@@ -19,7 +19,7 @@ import {
   dispatchDrag,
   dispatchFocus,
 } from './events'
-import { findFocusable, isFocusable, tabStops } from './focus'
+import { contains, dialogScope, findFocusable, isFocusable, tabStops } from './focus'
 import {
   clearNativeSerializationCache,
   countNativeNodes,
@@ -136,6 +136,8 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   let scheduled = false
   let focused: HostElement | null = null
   let focusVisible = false
+  let activeDialog: HostElement | null = null
+  let focusBeforeDialog: HostElement | null = null
   let captured: HostElement | null = null
   let lastFrame: NativeFrameInput | null = null
   let forceFullTree = true
@@ -173,6 +175,23 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
 
   const render = () => {
     if (!mounted) return
+    const nextDialog = dialogScope(root)
+    if (nextDialog !== activeDialog) {
+      if (nextDialog) {
+        if (!activeDialog) focusBeforeDialog = focused
+        activeDialog = nextDialog
+        setFocused(tabStops(root)[0] ?? findFocusable(nextDialog), focusVisible)
+      } else {
+        activeDialog = null
+        const restore = focusBeforeDialog && isAttached(root, focusBeforeDialog) && isFocusable(focusBeforeDialog)
+          ? focusBeforeDialog
+          : null
+        focusBeforeDialog = null
+        setFocused(restore, focusVisible)
+      }
+    } else if (activeDialog && (!focused || !contains(activeDialog, focused))) {
+      setFocused(tabStops(root)[0] ?? findFocusable(activeDialog), focusVisible)
+    }
     if (focused && (!isAttached(root, focused) || !isFocusable(focused))) {
       focused = null
       focusVisible = false
@@ -226,7 +245,9 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
     updatePointer(event, path)
     if (event.type === 'pointerdown') {
       captured = target
-      setFocused(findFocusable(captured), false)
+      if (!activeDialog || contains(activeDialog, target)) {
+        setFocused(findFocusable(captured), false)
+      }
     }
     if (captured && !isAttached(root, captured)) captured = null
     dispatchNativePointer(captured ?? target, event)

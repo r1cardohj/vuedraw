@@ -45,6 +45,30 @@ export function findFocusable(element: HostElement | null): HostElement | null {
   return null
 }
 
+export function contains(root: HostElement, element: HostElement | null): boolean {
+  let current = element
+  while (current) {
+    if (current === root) return true
+    current = current.parent
+  }
+  return false
+}
+
+export function dialogScope(root: HostElement): HostElement | null {
+  let dialog: HostElement | null = null
+  const visit = (element: HostElement) => {
+    const accessibility = element.props.accessibility as Accessibility | undefined
+    if (accessibility?.role === 'dialog') dialog = element
+    element.children.forEach((child) => {
+      if (child.kind === 'element') visit(child)
+    })
+  }
+  root.children.forEach((child) => {
+    if (child.kind === 'element') visit(child)
+  })
+  return dialog
+}
+
 export function tabStops(root: HostElement): HostElement[] {
   const stops: HostElement[] = []
   const visit = (element: HostElement) => {
@@ -56,8 +80,13 @@ export function tabStops(root: HostElement): HostElement[] {
       if (child.kind === 'element') visit(child)
     })
   }
-  root.children.forEach((child) => {
-    if (child.kind === 'element') visit(child)
-  })
+  const scope = dialogScope(root) ?? root
+  if (scope === root) {
+    root.children.forEach((child) => {
+      if (child.kind === 'element') visit(child)
+    })
+  } else {
+    visit(scope)
+  }
   return stops
 }

@@ -82,6 +82,56 @@ describe('keyboard focus', () => {
     app.unmount()
   })
 
+  it('contains focus in the active dialog and restores it on close', async () => {
+    const host = new TestHost()
+    const open = ref(false)
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h('view', [
+          h('button', 'Outside'),
+          open.value
+            ? h('view', {
+              focusable: true,
+              tabStop: false,
+              accessibility: { role: 'dialog', label: 'Confirmation' },
+            }, [
+              h('button', 'First action'),
+              h('button', 'Second action'),
+            ])
+            : null,
+        ])
+      },
+    }), host)
+    app.mount()
+
+    const outside = findNativeText(host.frames.at(-1), 'Outside')!.id
+    host.keyDown('Tab')
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(outside)
+
+    open.value = true
+    await flushRender()
+    const first = findNativeText(host.frames.at(-1), 'First action')!.id
+    const second = findNativeText(host.frames.at(-1), 'Second action')!.id
+    expect(host.frames.at(-1)?.focusedId).toBe(first)
+
+    host.keyDown('Tab')
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(second)
+    host.keyDown('Tab')
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(first)
+
+    host.pointer('pointerdown', 0, 0, outside)
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(first)
+
+    open.value = false
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(outside)
+    app.unmount()
+  })
+
   it('clears focus when the focused element is removed', async () => {
     const host = new TestHost()
     const shown = ref(true)

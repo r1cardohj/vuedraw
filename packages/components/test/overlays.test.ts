@@ -88,11 +88,44 @@ describe('Dialog', () => {
     expect(card.style.transform).toBe('translateY(0px)')
     const message = card.children[1]!
     expect(message.style.color).toBe('#6E6E73')
+    expect(card.accessibility).toMatchObject({
+      role: 'dialog', label: 'Delete?', description: 'Cannot undo.',
+    })
     const buttons = card.children.at(-1)!
+    const cancel = buttons.children[0]!
     const confirm = buttons.children.at(-1)!
-    host.clickElement(confirm.id)
+    expect(host.frames.at(-1)?.focusedId).toBe(cancel.id)
+
+    host.keyDown('Tab')
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(confirm.id)
+    host.keyDown('Enter')
     await flushRender()
     expect(confirmed).toBe(1)
     expect(open.value).toBe(false)
+  })
+
+  it('dismisses with Escape', async () => {
+    const host = new TestHost()
+    const open = ref(true)
+    let cancelled = 0
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h(Dialog, {
+          modelValue: open.value,
+          'onUpdate:modelValue': (value: boolean) => { open.value = value },
+          title: 'Close?',
+          onCancel: () => { cancelled++ },
+        })
+      },
+    }), host)
+    app.mount()
+    await flushRender()
+
+    host.keyDown('Escape')
+    await flushRender()
+    expect(cancelled).toBe(1)
+    expect(open.value).toBe(false)
+    app.unmount()
   })
 })
