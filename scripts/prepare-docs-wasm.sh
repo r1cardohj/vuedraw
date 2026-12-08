@@ -33,7 +33,7 @@ if [[ ! -f "$src/vuedraw.wasm" || ! -f "$src/bundles/demos.js" ]]; then
 fi
 
 mkdir -p "$dest/bundles"
-cp -f "$src/vuedraw.wasm" "$src/wasm_exec.js" "$src/presenter.js" "$src/embed.html" "$dest/"
+cp -f "$src/vuedraw.wasm" "$src/wasm_exec.js" "$src/presenter.js" "$src/canvas-replay.js" "$src/embed.html" "$dest/"
 # optional helpers used by embed / gallery
 [[ -f "$src/main.js" ]] && cp -f "$src/main.js" "$dest/"
 [[ -f "$src/gallery.js" ]] && cp -f "$src/gallery.js" "$dest/"

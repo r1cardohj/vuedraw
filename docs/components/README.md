@@ -8,6 +8,7 @@ Live demos share the js/wasm module from PR `#10` / `web/wasm`, but each page mo
 | --- | --- |
 | [Button](./button.md) | `web/demos/components/ButtonDemo.vue` |
 | [Text](./text.md) | `web/demos/components/TextDemo.vue` |
+| [Canvas](./canvas.md) | `web/demos/components/CanvasDemo.vue` |
 | [CheckBox](./checkbox.md) | `web/demos/components/CheckBoxDemo.vue` |
 | [Switch](./switch.md) | `web/demos/components/SwitchDemo.vue` |
 | [Slider](./slider.md) | `web/demos/components/SliderDemo.vue` |
@@ -24,4 +25,4 @@ Live demos share the js/wasm module from PR `#10` / `web/wasm`, but each page mo
 | [VTransition](./transition.md) | `web/demos/components/TransitionDemo.vue` |
 | [TransitionGroup](./transition-group.md) | `web/demos/components/TransitionGroupDemo.vue` |
 
-Components that need keyboard/IME, canvas draw commands, or native shell bridges (Input, TextArea, ContextMenu, Canvas, Image, Markdown, Link) are omitted until those wasm bridges land.
+Components that need keyboard/IME or native shell bridges (Input, TextArea, ContextMenu, Markdown, Link) are omitted until those wasm bridges land. Canvas/Image paint commands are presented in the browser host; relative `image.load` paths still need a fetch bridge for some demos.

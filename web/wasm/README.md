@@ -40,17 +40,22 @@ component means a `web/demos/components/<Name>Demo.vue`, an entry in
   `vuedrawMeasureRuns` walks rune prefixes with canvas `measureText`, so
   advances keep kerning. Line breaking is a greedy word/CJK break.
 - `web/wasm/presenter.js` presents the display list with Canvas2D: rounded
-  rects, borders, clips, shadows, and `fillText` for whole strings. The
-  backing store is sized to `CSS box × devicePixelRatio`; drawing uses a DPR
-  transform so layout stays in CSS pixels while Retina screens stay sharp.
+  rects, borders, clips, shadows, `fillText`, layout `image` draws, and
+  `canvas` recordings replayed via `canvas-replay.js` (path stroke/fill,
+  rects, text, nested drawImage). The host keeps canvas payloads on js
+  instead of rasterizing them into a Go image cache. The backing store is
+  sized to `CSS box × devicePixelRatio`; drawing uses a DPR transform so
+  layout stays in CSS pixels while Retina screens stay sharp.
 
 ## Spike limitations
 
-- Canvas and image commands are not drawn yet (Style Lab's drag/bounce cards
-  stay blank), and text spans with mixed styles render in the base style.
+- Text spans with mixed styles still render in the base style.
+- `image.load` for relative filesystem paths still needs a fetch-backed
+  bridge; absolute `http(s)` / `data:` sources work when the browser can
+  fetch them for presenter `drawImage`.
 - Keyboard and IME input, clipboard, contextmenu, native
   dialogs/menus/tray/multi-window are not wired up; window operations report
   unavailable. Input/TextArea/ContextMenu demos wait for those bridges;
-  Canvas/Image/Markdown wait for canvas drawing and native commands.
+  Markdown waits on richer text + native commands.
 - Headless Chrome's `Page.captureScreenshot` can lag the canvas; use
   `canvas.toDataURL()` when verifying pixels.

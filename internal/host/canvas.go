@@ -964,7 +964,8 @@ func (r *renderer) canvasImage(target *image.RGBA, op canvasOp, t canvasTransfor
 
 // prepareCanvases rasterizes canvas commands into the image cache and
 // rewrites them as image commands, evicting each node's previous version.
-// Payloads the GPU draws stay as they are.
+// Payloads the GPU draws stay as they are. When presentCanvasOps is set
+// (js/wasm), the recording stays on the command for the browser presenter.
 func (r *renderer) prepareCanvases(commands []renderCommand) {
 	seen := make(map[int]bool)
 	for index := range commands {
@@ -978,6 +979,9 @@ func (r *renderer) prepareCanvases(commands []renderCommand) {
 			command.Kind = ""
 			continue
 		}
+		if r.presentCanvasOps {
+			continue
+		}
 		if r.canvasGPU && payload.gpuEligible() {
 			continue
 		}
@@ -989,6 +993,9 @@ func (r *renderer) prepareCanvases(commands []renderCommand) {
 		command.Kind = "image"
 		command.Src = src
 		command.Canvas = ""
+	}
+	if r.presentCanvasOps {
+		return
 	}
 	for owner := range r.canvasKeys {
 		if !seen[owner] {

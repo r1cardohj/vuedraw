@@ -74,6 +74,8 @@ func runNativeWindow(app *application) error {
 		return fmt.Errorf("page has no canvas with id %q", canvasID)
 	}
 	surface.canvas = canvas
+	// Browser presenter replays canvas recordings; skip host raster→image.
+	app.renderer.presentCanvasOps = true
 	canvas.Set("tabIndex", 0)
 	canvas.Get("style").Set("outline", "none")
 	surface.resizeCanvas()
