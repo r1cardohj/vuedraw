@@ -34,6 +34,22 @@ if (-not $input.Current.HasKeyboardFocus) { throw 'Input did not receive native 
 
 $value = $input.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
 $value.SetValue($task)
+
+$text = $input.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern)
+$document = $text.DocumentRange
+$document.MoveEndpointByUnit([System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start, [System.Windows.Automation.Text.TextUnit]::Character, 1) | Out-Null
+$document.MoveEndpointByUnit([System.Windows.Automation.Text.TextPatternRangeEndpoint]::End, [System.Windows.Automation.Text.TextUnit]::Character, -1) | Out-Null
+$document.Select()
+Start-Sleep -Milliseconds 300
+$selection = $text.GetSelection()
+if ($selection.Count -ne 1) { throw 'Expected one text selection' }
+$expected = $task.Substring(1, $task.Length - 2)
+$actual = $selection[0].GetText(-1)
+if ($actual -ne $expected) { throw "TextPattern selection did not update the input: expected '$expected', got '$actual'" }
+$text.DocumentRange.Select()
+Start-Sleep -Milliseconds 200
+if ($text.GetSelection()[0].GetText(-1) -ne $task) { throw 'TextPattern document selection failed' }
+
 Invoke-Button 'Add'
 Start-Sleep -Milliseconds 500
 
@@ -49,4 +65,4 @@ Invoke-Button "Delete $task"
 Start-Sleep -Milliseconds 500
 if ($null -ne (Find-ByName "Mark $task as completed")) { throw 'Task was not deleted through UI Automation' }
 
-Write-Output 'UIA Todo workflow passed: focus, set value, add, toggle, and delete.'
+Write-Output 'UIA Todo workflow passed: focus, set value, text selection, add, toggle, and delete.'
