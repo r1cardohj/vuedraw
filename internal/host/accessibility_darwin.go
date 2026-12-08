@@ -4,6 +4,7 @@ package host
 
 import (
 	"encoding/json"
+	"log"
 	"sync"
 	"unicode/utf16"
 
@@ -193,6 +194,24 @@ func cocoaAccessibilitySetFocused(self objc.ID, _ objc.SEL, focused bool) {
 	}
 }
 
+func cocoaAccessibilitySelectorAllowed(self objc.ID, _ objc.SEL, action objc.SEL) bool {
+	element := darwinElementOf(self)
+	if element == nil {
+		return false
+	}
+	switch action {
+	case selector("accessibilityPerformPress"), selector("accessibilityPerformAction:"):
+		return accessibilityActionSupported(element.node, "press")
+	case selector("setAccessibilityValue:"):
+		return accessibilityActionSupported(element.node, "setValue")
+	case selector("setAccessibilityFocused:"):
+		return accessibilityActionSupported(element.node, "focus")
+	case selector("setAccessibilitySelectedTextRange:"):
+		return accessibilityActionSupported(element.node, "selectText")
+	}
+	return false
+}
+
 func cocoaAccessibilityPerformPress(self objc.ID, _ objc.SEL) bool {
 	element := darwinElementOf(self)
 	if element == nil || !accessibilityActionSupported(element.node, "press") {
@@ -263,6 +282,7 @@ func registerDarwinAccessibilityClass() error {
 				{Cmd: selector("accessibilityValue"), Fn: cocoaAccessibilityValue},
 				{Cmd: selector("setAccessibilityValue:"), Fn: cocoaAccessibilitySetValue},
 				{Cmd: selector("setAccessibilityFocused:"), Fn: cocoaAccessibilitySetFocused},
+				{Cmd: selector("isAccessibilitySelectorAllowed:"), Fn: cocoaAccessibilitySelectorAllowed},
 				{Cmd: selector("accessibilityPerformPress"), Fn: cocoaAccessibilityPerformPress},
 				{Cmd: selector("accessibilityActionNames"), Fn: cocoaAccessibilityActionNames},
 				{Cmd: selector("accessibilityPerformAction:"), Fn: cocoaAccessibilityPerformAction},
@@ -298,6 +318,7 @@ func (host *nativeWindow) accessibilityRoot() *darwinAccessibility {
 		return host.accessibility
 	}
 	if err := registerDarwinAccessibilityClass(); err != nil {
+		log.Printf("register accessibility provider: %v", err)
 		return nil
 	}
 	host.accessibility = &darwinAccessibility{host: host, elements: make(map[int]*darwinAccessibilityElement)}
