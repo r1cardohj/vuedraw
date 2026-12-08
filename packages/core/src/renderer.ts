@@ -17,8 +17,9 @@ import {
   dispatchTextInput,
   dispatchTransitionEnd,
   dispatchDrag,
-  findFocusable,
+  dispatchFocus,
 } from './events'
+import { findFocusable, tabStops } from './focus'
 import {
   clearNativeSerializationCache,
   countNativeNodes,
@@ -140,6 +141,27 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   const nativeElements = new Map<number, HostElement>()
   const serializationCache = createNativeSerializationCache()
 
+  const setFocused = (next: HostElement | null) => {
+    if (focused === next) return
+    const previous = focused
+    focused = next
+    if (previous) dispatchFocus(previous, 'blur')
+    if (focused) dispatchFocus(focused, 'focus')
+    invalidate()
+  }
+
+  const moveFocus = (backwards: boolean) => {
+    const stops = tabStops(root)
+    if (stops.length === 0) {
+      setFocused(null)
+      return
+    }
+    const current = focused ? stops.indexOf(focused) : -1
+    const offset = backwards ? -1 : 1
+    const start = current < 0 ? (backwards ? 0 : -1) : current
+    setFocused(stops[(start + offset + stops.length) % stops.length] ?? null)
+  }
+
   const render = () => {
     if (!mounted) return
     if (focused && !isAttached(root, focused)) focused = null
@@ -192,8 +214,7 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
     updatePointer(event, path)
     if (event.type === 'pointerdown') {
       captured = target
-      focused = findFocusable(captured)
-      invalidate()
+      setFocused(findFocusable(captured))
     }
     if (captured && !isAttached(root, captured)) captured = null
     dispatchNativePointer(captured ?? target, event)
@@ -203,6 +224,10 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
     dispatchNativeWheel(nativeElements.get(event.targetId ?? 0) ?? null, event)
   })
   host.setKeyHandler((event) => {
+    if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey) {
+      moveFocus(event.shiftKey)
+      return
+    }
     if (focused && dispatchKey(focused, event)) return
     dispatchGlobalKey(event)
   })

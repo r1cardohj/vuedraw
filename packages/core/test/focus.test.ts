@@ -1,0 +1,111 @@
+import { defineComponent, h, nextTick } from '@vue/runtime-core'
+import { ref } from '@vue/reactivity'
+import { describe, expect, it, vi } from 'vitest'
+import { createApp } from '../src/renderer'
+import { findNativeText, findNativeType, TestHost } from './helpers'
+
+async function flushRender(): Promise<void> {
+  await nextTick()
+  await new Promise<void>((resolve) => { setTimeout(resolve, 0) })
+}
+
+describe('keyboard focus', () => {
+  it('traverses enabled tab stops in tree order and wraps in both directions', async () => {
+    const host = new TestHost()
+    const buttonKey = vi.fn()
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h('view', [
+          h('button', { onKeydown: buttonKey }, 'First'),
+          h('input', { placeholder: 'Second' }),
+          h('button', { disabled: true }, 'Disabled'),
+          h('textarea', { placeholder: 'Pointer only', tabStop: false }),
+        ])
+      },
+    }), host)
+    app.mount()
+
+    const first = findNativeText(host.frames.at(-1), 'First')!.id
+    const second = findNativeText(host.frames.at(-1), 'Second')!.id
+    host.keyDown('Tab')
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(first)
+
+    host.keyDown('Tab')
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(second)
+
+    host.keyDown('Tab')
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(first)
+    expect(buttonKey).not.toHaveBeenCalled()
+
+    host.keyDown('Tab', { shiftKey: true })
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(second)
+    app.unmount()
+  })
+
+  it('focuses explicit controls on pointer down and emits focus and blur', async () => {
+    const host = new TestHost()
+    const events: string[] = []
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h('view', [
+          h('view', {
+            focusable: true,
+            onFocus: () => { events.push('focus:custom') },
+            onBlur: () => { events.push('blur:custom') },
+          }, [h('text', 'Custom')]),
+          h('input', {
+            placeholder: 'Name',
+            onFocus: () => { events.push('focus:input') },
+          }),
+        ])
+      },
+    }), host)
+    app.mount()
+
+    const custom = host.frames.at(-1)!.roots[0]!.children[0]!.id
+    const input = findNativeText(host.frames.at(-1), 'Name')!.id
+    host.pointer('pointerdown', 0, 0, custom)
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(custom)
+    expect(events).toEqual(['focus:custom'])
+
+    host.pointer('pointerdown', 0, 0, input)
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(input)
+    expect(events).toEqual(['focus:custom', 'blur:custom', 'focus:input'])
+    app.unmount()
+  })
+
+  it('clears focus when the focused element is removed', async () => {
+    const host = new TestHost()
+    const shown = ref(true)
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h('view', [
+          shown.value ? h('button', 'Temporary') : null,
+          h('input', { placeholder: 'Remaining' }),
+        ])
+      },
+    }), host)
+    app.mount()
+
+    const temporary = findNativeText(host.frames.at(-1), 'Temporary')!.id
+    host.keyDown('Tab')
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(temporary)
+
+    shown.value = false
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(0)
+    expect(findNativeType(host.frames.at(-1), 'button')).toBeUndefined()
+
+    host.keyDown('Tab')
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(findNativeText(host.frames.at(-1), 'Remaining')!.id)
+    app.unmount()
+  })
+})

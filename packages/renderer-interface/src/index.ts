@@ -228,6 +228,11 @@ export interface HostKeyEvent {
   shiftKey: boolean
 }
 
+export interface HostFocusEvent {
+  type: 'focus' | 'blur'
+  targetId?: number
+}
+
 export interface RenderHost {
   setPointerHandler(handler: (event: HostPointerEvent) => void): void
   setWheelHandler(handler: (event: HostWheelEvent) => void): void
