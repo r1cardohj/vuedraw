@@ -837,7 +837,7 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 			}
 			vs := quadVertices(quad, u0, v0, u1, v1, radius)
 			if entry.subpixel {
-				bg := parseColor(glyphBackground(command, g))
+				bg := parseColor(glyphBackground(command, g, spans))
 				for i := range vs {
 					vs[i].Rect = [4]float32{float32(bg.R) / 255, float32(bg.G) / 255, float32(bg.B) / 255, 1}
 				}
