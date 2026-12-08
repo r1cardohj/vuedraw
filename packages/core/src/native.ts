@@ -25,6 +25,13 @@ function hasHandler(value: unknown): boolean {
   return typeof value === 'function' || Array.isArray(value) && value.some((item) => typeof item === 'function')
 }
 
+/** Vue bare attrs compile to ""; treat those as true like HTML boolean attributes. */
+export function resolveSelectable(value: unknown): boolean | null {
+  if (typeof value === 'boolean') return value
+  if (value === '') return true
+  return null
+}
+
 function toPatch(node: NativeNode): NativeNodePatch {
   const { children: _children, ...rest } = node
   return rest
@@ -118,7 +125,7 @@ export function serializeNativeFrame(
       cursor: typeof element.props.cursor === 'number' ? element.props.cursor : 0,
       selectionStart: typeof element.props.selectionStart === 'number' ? element.props.selectionStart : 0,
       selectionEnd: typeof element.props.selectionEnd === 'number' ? element.props.selectionEnd : 0,
-      selectable: typeof element.props.selectable === 'boolean' ? element.props.selectable : null,
+      selectable: resolveSelectable(element.props.selectable),
       scrollTop: typeof element.props.scrollTop === 'number' ? element.props.scrollTop : 0,
       style: resolveStyle(element),
       layout: hasHandler(element.props.onLayout),
