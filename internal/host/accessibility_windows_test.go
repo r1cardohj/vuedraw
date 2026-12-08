@@ -271,3 +271,35 @@ globalThis.__vuedrawDesktop = {
 		t.Fatalf("current selection = %q, want emoji", got)
 	}
 }
+
+func TestWindowsTextRangeWordMovement(t *testing.T) {
+	app := newNativeTestApplication(t)
+	host := &nativeWindow{app: app}
+	renderNativeFixture(t, app, []*ui.Node{{
+		ID: 1, Type: "input", Value: "one two three", Accessibility: &ui.Accessibility{Focusable: true, TabStop: true},
+	}})
+	host.accessibilityRoot()
+	defer host.destroyAccessibility()
+	provider := windowsAccessibilityQuery(host.accessibility.nodes[1].pointer(uiaSimple), &uiaIIDs[uiaText])
+	var document uintptr
+	if hr := windowsAccessibilityComCall(provider, 7, uintptr(unsafe.Pointer(&document))); int32(uint32(hr)) < 0 || document == 0 {
+		t.Fatalf("DocumentRange failed: %#x", hr)
+	}
+
+	var moved int32
+	hr := windowsAccessibilityComCall(document, 14, 0, uiaTextUnitWord, 1, uintptr(unsafe.Pointer(&moved)))
+	if int32(uint32(hr)) < 0 || moved != 1 || windowsTextRangeOf(document).start != 4 {
+		t.Fatalf("move one word forward = start %d, moved %d, hr %#x", windowsTextRangeOf(document).start, moved, hr)
+	}
+	hr = windowsAccessibilityComCall(document, 14, 1, uiaTextUnitWord, ^uintptr(0), uintptr(unsafe.Pointer(&moved)))
+	if int32(uint32(hr)) < 0 || moved != -1 || windowsTextRangeOf(document).end != 8 {
+		t.Fatalf("move one word backward = end %d, moved %d, hr %#x", windowsTextRangeOf(document).end, moved, hr)
+	}
+	if hr := windowsAccessibilityComCall(document, 6, uiaTextUnitWord); int32(uint32(hr)) < 0 {
+		t.Fatalf("ExpandToEnclosingUnit(Word) failed: %#x", hr)
+	}
+	r := windowsTextRangeOf(document)
+	if r.start != 4 || r.end != 8 {
+		t.Fatalf("expanded word range = [%d,%d], want [4,8]", r.start, r.end)
+	}
+}

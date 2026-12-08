@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 	"sync/atomic"
+	"unicode"
 	"unicode/utf16"
 	"unsafe"
 
@@ -115,19 +116,85 @@ func windowsUiaRangeArray(ranges ...*windowsTextRange) uintptr {
 	return array
 }
 
-func (r *windowsTextRange) moveEndpoint(end bool, count int) int {
+func windowsWordClass(char rune) int {
+	switch {
+	case unicode.IsLetter(char) || unicode.IsDigit(char) || char == '_':
+		return 1
+	case unicode.IsSpace(char):
+		return 0
+	}
+	return 2
+}
+
+func windowsTextUnitBoundary(units []uint16, index, unit int) bool {
+	if index <= 0 || index >= len(units) {
+		return true
+	}
+	if unit != uiaTextUnitWord {
+		return unit <= uiaTextUnitFormat
+	}
+	before := utf16.Decode(units[:index])
+	after := utf16.Decode(units[index:])
+	if len(before) == 0 || len(after) == 0 {
+		return true
+	}
+	a, b := before[len(before)-1], after[0]
+	return !unicode.IsSpace(b) && (unicode.IsSpace(a) || windowsWordClass(a) != windowsWordClass(b))
+}
+
+func windowsNextTextUnit(units []uint16, index, unit int) int {
+	if index >= len(units) {
+		return len(units)
+	}
+	if unit >= uiaTextUnitLine {
+		return len(units)
+	}
+	for index++; index < len(units); index++ {
+		if windowsTextUnitBoundary(units, index, unit) {
+			break
+		}
+	}
+	return min(index, len(units))
+}
+
+func windowsPreviousTextUnit(units []uint16, index, unit int) int {
+	if index <= 0 {
+		return 0
+	}
+	if unit >= uiaTextUnitLine {
+		return 0
+	}
+	for index--; index > 0; index-- {
+		if windowsTextUnitBoundary(units, index, unit) {
+			break
+		}
+	}
+	return max(index, 0)
+}
+
+func (r *windowsTextRange) moveEndpoint(end bool, unit, count int) int {
+	units := r.units()
 	at := r.start
 	if end {
 		at = r.end
 	}
-	next := max(0, min(at+count, len(r.units())))
-	moved := next - at
+	moved := 0
+	for count > 0 && at < len(units) {
+		at = windowsNextTextUnit(units, at, unit)
+		moved++
+		count--
+	}
+	for count < 0 && at > 0 {
+		at = windowsPreviousTextUnit(units, at, unit)
+		moved--
+		count++
+	}
 	if end {
-		r.end = next
-		r.start = min(r.start, next)
+		r.end = at
+		r.start = min(r.start, at)
 	} else {
-		r.start = next
-		r.end = max(r.end, next)
+		r.start = at
+		r.end = max(r.end, at)
 	}
 	return moved
 }
@@ -231,7 +298,18 @@ func initWindowsTextRanges() {
 			if r == nil {
 				return result
 			}
-			if unit >= uiaTextUnitLine {
+			if unit == uiaTextUnitWord {
+				units := r.units()
+				start := r.start
+				if start >= len(units) && len(units) > 0 {
+					start = len(units) - 1
+				}
+				if !windowsTextUnitBoundary(units, start, uiaTextUnitWord) {
+					start = windowsPreviousTextUnit(units, start, uiaTextUnitWord)
+				}
+				r.start = start
+				r.end = windowsNextTextUnit(units, start, uiaTextUnitWord)
+			} else if unit >= uiaTextUnitLine {
 				r.start, r.end = 0, len(r.units())
 			}
 			return uiaSOK
@@ -312,8 +390,15 @@ func initWindowsTextRanges() {
 				return result
 			}
 			moved := 0
-			if unit == uiaTextUnitCharacter {
-				moved = r.moveEndpoint(false, int(int32(count)))
+			if unit <= uiaTextUnitWord {
+				if r.start != r.end {
+					if int(int32(count)) > 0 {
+						r.start = r.end
+					} else {
+						r.end = r.start
+					}
+				}
+				moved = r.moveEndpoint(false, int(unit), int(int32(count)))
 				r.end = r.start
 			}
 			*(*int32)(unsafe.Pointer(target)) = int32(moved)
@@ -325,8 +410,8 @@ func initWindowsTextRanges() {
 				return result
 			}
 			moved := 0
-			if unit == uiaTextUnitCharacter {
-				moved = r.moveEndpoint(endpointID != 0, int(int32(count)))
+			if unit <= uiaTextUnitWord {
+				moved = r.moveEndpoint(endpointID != 0, int(unit), int(int32(count)))
 			}
 			*(*int32)(unsafe.Pointer(target)) = int32(moved)
 			return uiaSOK
