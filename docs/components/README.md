@@ -8,6 +8,7 @@ Live demos share the js/wasm module from PR `#10` / `web/wasm`, but each page mo
 | --- | --- |
 | [Button](./button.md) | `web/demos/components/ButtonDemo.vue` |
 | [Text](./text.md) | `web/demos/components/TextDemo.vue` |
+| [Canvas](./canvas.md) | `web/demos/components/CanvasDemo.vue` |
 | [CheckBox](./checkbox.md) | `web/demos/components/CheckBoxDemo.vue` |
 | [Switch](./switch.md) | `web/demos/components/SwitchDemo.vue` |
 | [Slider](./slider.md) | `web/demos/components/SliderDemo.vue` |

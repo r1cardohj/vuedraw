@@ -1,6 +1,7 @@
 import type { Component } from '@vue/runtime-core'
 import ButtonDemo from './ButtonDemo.vue'
 import TextDemo from './TextDemo.vue'
+import CanvasDemo from './CanvasDemo.vue'
 import CheckBoxDemo from './CheckBoxDemo.vue'
 import SwitchDemo from './SwitchDemo.vue'
 import SliderDemo from './SliderDemo.vue'
@@ -20,6 +21,7 @@ import TransitionGroupDemo from './TransitionGroupDemo.vue'
 export const demos: Record<string, Component> = {
   button: ButtonDemo,
   text: TextDemo,
+  canvas: CanvasDemo,
   checkbox: CheckBoxDemo,
   switch: SwitchDemo,
   slider: SliderDemo,

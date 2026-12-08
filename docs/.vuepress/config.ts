@@ -5,6 +5,7 @@ import { defineUserConfig } from 'vuepress'
 const components = [
   ['Button', '/components/button.html'],
   ['Text', '/components/text.html'],
+  ['Canvas', '/components/canvas.html'],
   ['CheckBox', '/components/checkbox.html'],
   ['Switch', '/components/switch.html'],
   ['Slider', '/components/slider.html'],

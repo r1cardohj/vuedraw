@@ -3,6 +3,7 @@ import { ensureWasm, mount } from './presenter.js'
 const components = [
   { name: 'button', title: 'Button', description: '点击、禁用态', height: 130 },
   { name: 'text', title: 'Text', description: '字号、字重、颜色、中英混排', height: 210 },
+  { name: 'canvas', title: 'Canvas', description: '矢量 path / fill / stroke', height: 300 },
   { name: 'checkbox', title: 'CheckBox', description: '受控勾选', height: 210 },
   { name: 'switch', title: 'Switch', description: 'Liquid Glass 开关', height: 130 },
   { name: 'slider', title: 'Slider', description: '原生拖拽受控滑块', height: 210 },
