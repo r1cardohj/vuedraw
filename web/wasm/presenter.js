@@ -1,4 +1,9 @@
+import { presentCanvasCommand, pruneCanvasLayers } from './canvas-replay.js'
+
 const contexts = new Map()
+const lastFrames = new Map()
+const imageCache = new Map()
+const imagePending = new Set()
 
 function fontSpec(command) {
   const weight = typeof command.fontWeight === 'number' ? command.fontWeight : 400
@@ -17,6 +22,27 @@ function roundedRectPath(ctx, command, spread = 0) {
     command.height + 2 * spread,
     radii,
   )
+}
+
+function resolveImage(src) {
+  if (!src) return null
+  if (imageCache.has(src)) return imageCache.get(src)
+  if (imagePending.has(src)) return null
+  imagePending.add(src)
+  const image = new Image()
+  image.decoding = 'async'
+  image.onload = () => {
+    imageCache.set(src, image)
+    imagePending.delete(src)
+    for (const [canvasID, json] of lastFrames) {
+      window.vuedrawPresent(canvasID, json)
+    }
+  }
+  image.onerror = () => {
+    imagePending.delete(src)
+  }
+  image.src = src
+  return null
 }
 
 function drawCommand(ctx, command) {
@@ -50,6 +76,17 @@ function drawCommand(ctx, command) {
       ctx.fillStyle = command.color || '#111827'
       ctx.textBaseline = 'alphabetic'
       ctx.fillText(command.text, command.x, command.y)
+    } else if (command.kind === 'canvas') {
+      presentCanvasCommand(ctx, command, resolveImage)
+    } else if (command.kind === 'image') {
+      const image = resolveImage(command.src)
+      if (image && command.width > 0 && command.height > 0) {
+        if (command.radius > 0 || (command.radii && command.radii.some((r) => r > 0))) {
+          roundedRectPath(ctx, command)
+          ctx.clip()
+        }
+        ctx.drawImage(image, command.x, command.y, command.width, command.height)
+      }
     }
   } finally {
     ctx.restore()
@@ -78,9 +115,15 @@ window.vuedrawPresent = (canvasID, json) => {
   // Layout coordinates are CSS pixels; scale the backing store for sharp Retina output.
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   const frame = JSON.parse(json)
+  lastFrames.set(canvasID, json)
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, cssWidth, cssHeight)
-  for (const command of frame.commands) drawCommand(ctx, command)
+  const canvasOwners = []
+  for (const command of frame.commands) {
+    if (command.kind === 'canvas' && command.owner) canvasOwners.push(command.owner)
+    drawCommand(ctx, command)
+  }
+  pruneCanvasLayers(canvasOwners)
   if (frame.caret) {
     ctx.fillStyle = '#007aff'
     ctx.fillRect(frame.caret.x, frame.caret.y, 1.5, frame.caret.height)
