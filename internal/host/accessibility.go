@@ -7,6 +7,10 @@ import (
 	"github.com/r1cardohj/vuedraw/internal/ui"
 )
 
+type accessibilitySurface interface {
+	updateAccessibility(ui.AccessibilityTree)
+}
+
 func (app *application) accessibilitySnapshot() (ui.AccessibilityTree, error) {
 	if !app.nativeEnabled || app.nativeUI == nil {
 		return ui.AccessibilityTree{}, fmt.Errorf("native accessibility is unavailable")

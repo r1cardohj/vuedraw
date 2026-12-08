@@ -339,6 +339,9 @@ func (app *application) renderNative() error {
 			}
 		}
 	}
+	if surface, ok := app.nativeSurface.(accessibilitySurface); ok {
+		surface.updateAccessibility(app.nativeUI.AccessibilityTree())
+	}
 	drags := app.nativeUI.TakeDragEvents()
 	if app.dragEvent != nil {
 		for _, event := range drags {
