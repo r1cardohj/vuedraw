@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { rm, writeFile } from 'node:fs/promises'
+import { readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { loadVuedrawConfig, type NativeFeature } from './window-config.ts'
+import { windowsIconResource } from './windows-resource.ts'
 
 export interface GoBuildTarget {
   goos: 'darwin' | 'windows'
@@ -105,6 +107,9 @@ export async function buildGoHost(
   const generatedFile = path.join(appDirectory, 'vuedraw_embed_gen.go')
   const nativeGeneratedFile = path.join(appDirectory, 'vuedraw_native_gen.go')
   const config = await loadVuedrawConfig(path.join(appDirectory, 'vuedraw.config.json'))
+  const windows = release && (target ? target.goos === 'windows' : process.platform === 'win32')
+  const windowsArchitecture = target?.goarch ?? (process.arch === 'arm64' ? 'arm64' : 'amd64')
+  const windowsResource = path.join(appDirectory, `vuedraw_windows_${windowsArchitecture}.syso`)
   if (embedBundle) {
     if (!existsSync(path.join(appDirectory, 'dist', 'desktop', 'app.js'))) {
       throw new Error('Embedding requires dist/desktop/app.js; run the Vite build first')
@@ -114,15 +119,28 @@ export async function buildGoHost(
   await writeFile(nativeGeneratedFile, nativeFeatureSource(config?.native?.features ?? []), 'utf-8')
   try {
     await runGo(appDirectory, ['mod', 'tidy'], target)
+    if (windows) {
+      await rm(windowsResource, { force: true })
+      const files = await readdir(appDirectory)
+      if (!files.some((file) => file.endsWith('.syso'))) {
+        const configured = config?.release?.icon?.windows
+        const iconPath = configured
+          ? path.resolve(appDirectory, configured)
+          : fileURLToPath(new URL(/* @vite-ignore */ '../assets/vuedraw.ico', import.meta.url))
+        if (path.extname(iconPath).toLowerCase() !== '.ico') throw new Error('release.icon.windows must reference an .ico file')
+        if (!existsSync(iconPath)) throw new Error(`Release icon does not exist: ${iconPath}`)
+        await writeFile(windowsResource, windowsIconResource(await readFile(iconPath), windowsArchitecture))
+      }
+    }
     const args = ['build']
     if (release) {
-      const windows = target ? target.goos === 'windows' : process.platform === 'win32'
       const linkerFlags = windows ? '-s -w -H=windowsgui' : '-s -w'
       args.push('-trimpath', `-ldflags=${linkerFlags}`)
     }
     args.push('-o', executablePath, '.')
     await runGo(appDirectory, args, target)
   } finally {
+    if (windows) await rm(windowsResource, { force: true })
     await rm(nativeGeneratedFile, { force: true })
     if (embedBundle) await rm(generatedFile, { force: true })
   }

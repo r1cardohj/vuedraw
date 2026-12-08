@@ -10,7 +10,9 @@
     "access": "public"
   },
   "files": [
-    "dist"
+    "dist",
+    "assets/vuedraw.icns",
+    "assets/vuedraw.ico"
   ],
   "type": "module",
   "bin": {

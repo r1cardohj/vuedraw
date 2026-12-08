@@ -45,7 +45,13 @@ it('cross-compiles a Windows host from another platform', async () => {
     )
     const executable = path.join(result.directory, 'node_modules', '.vuedraw', 'windows-host.exe')
     await buildGoHost(result.directory, executable, true, false, { goos: 'windows', goarch: 'amd64' })
-    expect((await readFile(executable)).subarray(0, 2).toString()).toBe('MZ')
+    const executableBytes = await readFile(executable)
+    expect(executableBytes.subarray(0, 2).toString()).toBe('MZ')
+    const icon = await readFile(new URL('../assets/vuedraw.ico', import.meta.url))
+    const imageLength = icon.readUInt32LE(14)
+    const imageOffset = icon.readUInt32LE(18)
+    expect(executableBytes.includes(icon.subarray(imageOffset, imageOffset + imageLength))).toBe(true)
+    expect(existsSync(path.join(result.directory, 'vuedraw_windows_amd64.syso'))).toBe(false)
   } finally {
     await rm(result.directory, { recursive: true, force: true })
   }
