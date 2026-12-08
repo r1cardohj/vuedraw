@@ -33,6 +33,7 @@ export { usePointer, type PointerSnapshot } from './pointer'
 export { onKeydown, type KeydownListener } from './keys'
 export type {
   Accessibility,
+  AccessibilityAction,
   AccessibilityRole,
   HostElement,
   HostFocusEvent,

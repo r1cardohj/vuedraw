@@ -68,6 +68,37 @@ describe('Input', () => {
     app.unmount()
   })
 
+  it('sets values through native accessibility actions and respects disabled', async () => {
+    const host = new TestHost()
+    const value = ref('Ada')
+    const disabled = ref(false)
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h(Input, {
+          modelValue: value.value,
+          disabled: disabled.value,
+          'onUpdate:modelValue': (nextValue: string) => { value.value = nextValue },
+        })
+      },
+    }), host)
+    app.mount()
+    const input = findNativeText(host.frames.at(-1), 'Ada')!
+
+    host.accessibilityAction(input.id, 'setValue', 'Grace')
+    await flushRender()
+    expect(value.value).toBe('Grace')
+    expect(host.frames.at(-1)?.focusedId).toBe(input.id)
+
+    disabled.value = true
+    await flushRender()
+    host.accessibilityAction(input.id, 'setValue', 'Blocked')
+    host.accessibilityAction(input.id, 'focus')
+    await flushRender()
+    expect(value.value).toBe('Grace')
+    expect(host.frames.at(-1)?.focusedId).toBe(0)
+    app.unmount()
+  })
+
   it('selects all and extends selections with modified navigation keys', async () => {
     const host = new TestHost()
     const value = ref('A😀B')

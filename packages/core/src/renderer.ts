@@ -13,13 +13,14 @@ import {
   dispatchKey,
   dispatchNativeLayout,
   dispatchNativePointer,
+  dispatchNativeValue,
   dispatchNativeWheel,
   dispatchTextInput,
   dispatchTransitionEnd,
   dispatchDrag,
   dispatchFocus,
 } from './events'
-import { autoFocusTarget, contains, dialogScope, findFocusable, isFocusable, tabStops } from './focus'
+import { autoFocusTarget, contains, dialogScope, findFocusable, isDisabled, isFocusable, tabStops } from './focus'
 import {
   clearNativeSerializationCache,
   countNativeNodes,
@@ -300,6 +301,19 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   })
   host.setDragEventHandler((id, event) => {
     dispatchDrag(nativeElements.get(id) ?? null, event)
+  })
+  host.setAccessibilityActionHandler((id, action, value) => {
+    const element = nativeElements.get(id)
+    if (!element || isDisabled(element)) return
+    if (action === 'focus') {
+      element.focus?.()
+    } else if (action === 'press') {
+      element.focus?.()
+      dispatchNativePointer(element, { type: 'click', x: 0, y: 0, targetId: id })
+    } else if (action === 'setValue') {
+      element.focus?.()
+      dispatchNativeValue(element, value)
+    }
   })
   const unsubscribeStyles = onStylesChange(() => {
     clearNativeSerializationCache(serializationCache)

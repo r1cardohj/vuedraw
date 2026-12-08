@@ -87,6 +87,14 @@ export function dispatchKey(element: HostElement, event: HostKeyEvent): boolean 
   return false
 }
 
+export function dispatchNativeValue(element: HostElement, value: string): void {
+  let current: HostNode | null = element
+  while (current?.kind === 'element') {
+    if (invokeHandler(current, 'onNativeValue', value)) return
+    current = current.parent
+  }
+}
+
 export function dispatchTextInput(element: HostElement, text: string): void {
   let current: HostNode | null = element
   while (current?.kind === 'element') {

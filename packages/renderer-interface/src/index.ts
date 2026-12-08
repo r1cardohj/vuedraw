@@ -253,6 +253,8 @@ export interface HostFocusEvent {
   targetId?: number
 }
 
+export type AccessibilityAction = 'focus' | 'press' | 'setValue'
+
 export interface RenderHost {
   setPointerHandler(handler: (event: HostPointerEvent) => void): void
   setWheelHandler(handler: (event: HostWheelEvent) => void): void
@@ -264,4 +266,5 @@ export interface RenderHost {
   setLayoutHandler(handler: (id: number, event: LayoutEvent) => void): void
   setTransitionEndHandler(handler: (id: number) => void): void
   setDragEventHandler(handler: (id: number, event: HostDragEvent) => void): void
+  setAccessibilityActionHandler(handler: (id: number, action: AccessibilityAction, value: string) => void): void
 }

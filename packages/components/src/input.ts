@@ -17,6 +17,7 @@ export const Input = defineComponent({
       selectionAnchor: number | null
     }
 
+    const disabled = () => attrs.disabled === true || attrs.disabled === ''
     const value = ref(props.modelValue)
     const cursor = ref(value.value.length)
     const selectionAnchor = ref<number | null>(null)
@@ -105,7 +106,7 @@ export const Input = defineComponent({
     }
 
     function insertText(text: string): void {
-      if (/[\u0000-\u001f\u007f]/.test(text)) return
+      if (disabled() || /[\u0000-\u001f\u007f]/.test(text)) return
       const start = selectionStart()
       const end = selectionEnd()
       const typing = start === end && Array.from(text).length === 1
@@ -117,7 +118,7 @@ export const Input = defineComponent({
     let pointerDragStart: [number, number] = [0, 0]
 
     function pointerDown(event: HostPointerEvent): void {
-      if (event.textOffset === undefined) return
+      if (disabled() || event.textOffset === undefined) return
       coalesceTyping = false
       pointerDragging = true
       pointerDragUnit = Math.min(event.clickCount ?? 1, 3)
@@ -156,6 +157,7 @@ export const Input = defineComponent({
     }
 
     function keyDown(event: HostKeyEvent): void {
+      if (disabled()) return
       const offset = cursor.value
       if (event.ctrlKey || event.metaKey) {
         switch (event.key.toLowerCase()) {
@@ -208,6 +210,10 @@ export const Input = defineComponent({
       }
     }
 
+    function nativeValue(nextValue: string): void {
+      if (!disabled()) update(nextValue, nextValue.length)
+    }
+
     return () => h('input', {
       ...attrs,
       value: value.value,
@@ -216,6 +222,7 @@ export const Input = defineComponent({
       selectionStart: selectionStart(),
       selectionEnd: selectionEnd(),
       onTextinput: insertText,
+      onNativeValue: [attrs.onNativeValue, nativeValue],
       onKeydown: [attrs.onKeydown, keyDown],
       onPointerdown: [attrs.onPointerdown, pointerDown],
       onPointermove: [attrs.onPointermove, pointerMove],

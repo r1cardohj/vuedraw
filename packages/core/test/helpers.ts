@@ -1,4 +1,5 @@
 import type {
+  AccessibilityAction,
   HostElement,
   HostKeyEvent,
   HostNode,
@@ -112,6 +113,7 @@ export class TestHost implements RenderHost {
   private layoutHandler: ((id: number, event: LayoutEvent) => void) | null = null
   private transitionEndHandler: ((id: number) => void) | null = null
   private dragEventHandler: ((id: number, event: HostDragEvent) => void) | null = null
+  private accessibilityActionHandler: ((id: number, action: AccessibilityAction, value: string) => void) | null = null
 
   renderTree(frame: NativeFrameInput): void {
     this.frames.push(frame)
@@ -154,6 +156,14 @@ export class TestHost implements RenderHost {
 
   setDragEventHandler(handler: (id: number, event: HostDragEvent) => void): void {
     this.dragEventHandler = handler
+  }
+
+  setAccessibilityActionHandler(handler: (id: number, action: AccessibilityAction, value: string) => void): void {
+    this.accessibilityActionHandler = handler
+  }
+
+  accessibilityAction(id: number, action: AccessibilityAction, value = ''): void {
+    this.accessibilityActionHandler?.(id, action, value)
   }
 
   dragEvent(id: number, event: HostDragEvent): void {

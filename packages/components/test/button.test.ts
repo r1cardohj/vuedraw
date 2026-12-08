@@ -32,6 +32,25 @@ describe('Button', () => {
     app.unmount()
   })
 
+  it('routes native accessibility actions through focus and click', async () => {
+    const host = new TestHost()
+    const click = vi.fn()
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h(Button, { onClick: click }, { default: () => 'Save' })
+      },
+    }), host)
+    app.mount()
+    const button = host.frames.at(-1)!.roots[0]!
+
+    host.accessibilityAction(button.id, 'focus')
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(button.id)
+    host.accessibilityAction(button.id, 'press')
+    expect(click).toHaveBeenCalledTimes(1)
+    app.unmount()
+  })
+
   it('does not focus or activate while disabled', async () => {
     const host = new TestHost()
     const click = vi.fn()
