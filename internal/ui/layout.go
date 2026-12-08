@@ -996,24 +996,32 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 		}
 		textWidth := 0.0
 		baseline := box.Y + edge.top + size
-		if box.Node.Type == "text" && style.Wrap {
+		var textLayout *text.Layout
+		if box.Node.Type == "text" && (style.Wrap || box.Node.Selectable) {
 			textWidth = math.Max(0, box.Width-edge.left-edge.right)
-			layout := e.measurer.Layout(elementText(box.Node), textWidth, size, fontWeight(style), box.Node.Spans, style.LineHeight)
-			if len(layout.Lines) > 0 {
-				baseline = box.Y + edge.top + float64(layout.Lines[0].Baseline)
+			textLayout = e.measurer.Layout(elementText(box.Node), textWidth, size, fontWeight(style), box.Node.Spans, style.LineHeight)
+			if len(textLayout.Lines) > 0 {
+				baseline = box.Y + edge.top + float64(textLayout.Lines[0].Baseline)
 			}
 		}
 		textClip := intersectClip(parentClip, display.clip)
 		if textClip != nil {
 			focusedInput := box.Node.ID == focusedID && box.Node.Type == "input"
+			selectableText := box.Node.Type == "text" && box.Node.Selectable
 			selectionStart := min(box.Node.SelectionStart, box.Node.SelectionEnd)
 			selectionEnd := max(box.Node.SelectionStart, box.Node.SelectionEnd)
-			hasSelection := focusedInput && selectionStart != selectionEnd
+			hasSelection := (focusedInput || selectableText) && selectionStart != selectionEnd
 			if hasSelection {
-				start := e.measurer.Measure(utf16Prefix(box.Node.Value, selectionStart), size, fontWeight(style), style.LineHeight).Width
-				end := e.measurer.Measure(utf16Prefix(box.Node.Value, selectionEnd), size, fontWeight(style), style.LineHeight).Width
-				caret := e.inputCaret(box)
-				commands = append(commands, Command{Owner: owner, Kind: "rect", X: box.X + edge.left + start - display.offset, Y: caret.Y, Width: end - start, Height: caret.Height, Color: withOpacity("#007aff66", opacity), Clip: textClip})
+				if selectableText && textLayout != nil {
+					for _, rect := range textLayout.Selection(selectionStart, selectionEnd) {
+						commands = append(commands, Command{Owner: owner, Kind: "rect", X: display.x + float64(rect.X), Y: box.Y + edge.top + float64(rect.Y), Width: float64(rect.W), Height: float64(rect.H), Color: withOpacity("#007aff66", opacity), Clip: textClip})
+					}
+				} else if focusedInput {
+					start := e.measurer.Measure(utf16Prefix(box.Node.Value, selectionStart), size, fontWeight(style), style.LineHeight).Width
+					end := e.measurer.Measure(utf16Prefix(box.Node.Value, selectionEnd), size, fontWeight(style), style.LineHeight).Width
+					caret := e.inputCaret(box)
+					commands = append(commands, Command{Owner: owner, Kind: "rect", X: box.X + edge.left + start - display.offset, Y: caret.Y, Width: end - start, Height: caret.Height, Color: withOpacity("#007aff66", opacity), Clip: textClip})
+				}
 			}
 			textBg := bg
 			if overlay := e.buttonOverlay(box.Node.ID); overlay != "" {
@@ -1023,27 +1031,31 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 			selStart, selEnd := 0, 0
 			if hasSelection {
 				selBg = selectionBackground(textBg)
-				selStart = utf16ToRuneIndex(box.Node.Value, selectionStart)
-				selEnd = utf16ToRuneIndex(box.Node.Value, selectionEnd)
+				if selectableText {
+					selStart, selEnd = selectionStart, selectionEnd
+				} else {
+					selStart = utf16ToRuneIndex(box.Node.Value, selectionStart)
+					selEnd = utf16ToRuneIndex(box.Node.Value, selectionEnd)
+				}
 			}
 			hoverSpan := -1
-		if box.Node.ID == e.hoverTextID && box.Node.Spans != "" {
-			var ends []struct {
-				End int `json:"end"`
-			}
-			if json.Unmarshal([]byte(box.Node.Spans), &ends) == nil {
-				from := 0
-				for k, sp := range ends {
-					start := from
-					from = max(sp.End, from)
-					if e.hoverTextRune >= start && e.hoverTextRune < from {
-						hoverSpan = k
-						break
+			if box.Node.ID == e.hoverTextID && box.Node.Spans != "" {
+				var ends []struct {
+					End int `json:"end"`
+				}
+				if json.Unmarshal([]byte(box.Node.Spans), &ends) == nil {
+					from := 0
+					for k, sp := range ends {
+						start := from
+						from = max(sp.End, from)
+						if e.hoverTextRune >= start && e.hoverTextRune < from {
+							hoverSpan = k
+							break
+						}
 					}
 				}
 			}
-		}
-		commands = append(commands, Command{Owner: owner, Kind: "text", Text: display.text, X: display.x, Y: baseline, Width: textWidth, Color: withOpacity(textColor, opacity), FontSize: size, FontWeight: fontWeight(style), LineHeight: style.LineHeight, Spans: box.Node.Spans, HoverSpan: hoverSpan, Opaque: textBg != "" && opacity >= 1, Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
+			commands = append(commands, Command{Owner: owner, Kind: "text", Text: display.text, X: display.x, Y: baseline, Width: textWidth, Color: withOpacity(textColor, opacity), FontSize: size, FontWeight: fontWeight(style), LineHeight: style.LineHeight, Spans: box.Node.Spans, HoverSpan: hoverSpan, Opaque: textBg != "" && opacity >= 1, Background: textBg, SelectionBackground: selBg, SelStart: selStart, SelEnd: selEnd, Clip: textClip})
 			if focusedInput && !hasSelection && e.caretVisible {
 				caret := e.inputCaret(box)
 				commands = append(commands, Command{Owner: owner, Kind: "rect", X: caret.X - display.offset, Y: caret.Y, Width: inputCaretWidth, Height: caret.Height, Color: withOpacity("#007aff", opacity), Radius: 1, Clip: textClip})

@@ -712,6 +712,9 @@ func (host *nativeWindow) pointer(view objc.ID, event objc.ID, eventType string)
 				}
 			}
 			host.app.nativeUI.Pointer(box, eventType, x, y)
+			if eventType == "click" && host.app.nativeUI.ConsumeTextSelectionClick() {
+				return
+			}
 		}
 	}
 	clickCount := objc.Send[int](event, selector("clickCount"))

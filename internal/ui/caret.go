@@ -1,6 +1,14 @@
 package ui
 
 func (e *Engine) SelectedText() string {
+	if box := e.FindBox(e.selectedTextID); box != nil && box.Node.Selectable {
+		start := min(box.Node.SelectionStart, box.Node.SelectionEnd)
+		end := max(box.Node.SelectionStart, box.Node.SelectionEnd)
+		runes := []rune(box.Node.Text)
+		start = max(0, min(start, len(runes)))
+		end = max(start, min(end, len(runes)))
+		return string(runes[start:end])
+	}
 	input := findInput(e.roots, e.focusedID)
 	if input == nil {
 		return ""

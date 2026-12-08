@@ -51,6 +51,7 @@ function sameNodeFields(previous: NativeNodePatch, next: NativeNodePatch): boole
     && previous.cursor === next.cursor
     && previous.selectionStart === next.selectionStart
     && previous.selectionEnd === next.selectionEnd
+    && previous.selectable === next.selectable
     && previous.scrollTop === next.scrollTop
     && previous.layout === next.layout
     && previous.rangeItemHeight === next.rangeItemHeight
@@ -117,6 +118,7 @@ export function serializeNativeFrame(
       cursor: typeof element.props.cursor === 'number' ? element.props.cursor : 0,
       selectionStart: typeof element.props.selectionStart === 'number' ? element.props.selectionStart : 0,
       selectionEnd: typeof element.props.selectionEnd === 'number' ? element.props.selectionEnd : 0,
+      selectable: element.props.selectable === true,
       scrollTop: typeof element.props.scrollTop === 'number' ? element.props.scrollTop : 0,
       style: resolveStyle(element),
       layout: hasHandler(element.props.onLayout),

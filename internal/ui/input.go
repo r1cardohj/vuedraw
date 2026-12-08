@@ -20,6 +20,61 @@ func (e *Engine) pointerTextHover(box *Box, eventType string, x, y float64) {
 	}
 }
 
+func (e *Engine) pointerTextSelection(box *Box, eventType string, x, y float64) {
+	if eventType == "pointerdown" {
+		e.suppressTextClick = false
+		e.textPointerCapture = 0
+		hadSelection := e.selectedTextID != 0
+		e.clearTextSelection()
+		if box == nil || box.Node.Type != "text" || !box.Node.Selectable {
+			if hadSelection {
+				e.notifyChange()
+			}
+			return
+		}
+		offset, ok := e.TextPointerOffset(box, x, y)
+		if !ok {
+			return
+		}
+		e.textPointerCapture = box.Node.ID
+		e.selectedTextID = box.Node.ID
+		box.Node.SelectionStart = offset
+		box.Node.SelectionEnd = offset
+		e.notifyChange()
+		return
+	}
+	if e.textPointerCapture == 0 || (eventType != "pointermove" && eventType != "pointerup") {
+		return
+	}
+	box = e.FindBox(e.textPointerCapture)
+	if box == nil || !box.Node.Selectable {
+		e.textPointerCapture = 0
+		return
+	}
+	if offset, ok := e.TextPointerOffset(box, x, y); ok {
+		box.Node.SelectionEnd = offset
+		e.notifyChange()
+	}
+	if eventType == "pointerup" {
+		e.textPointerCapture = 0
+		e.suppressTextClick = box.Node.SelectionStart != box.Node.SelectionEnd
+	}
+}
+
+func (e *Engine) clearTextSelection() {
+	if box := e.FindBox(e.selectedTextID); box != nil {
+		box.Node.SelectionStart = 0
+		box.Node.SelectionEnd = 0
+	}
+	e.selectedTextID = 0
+}
+
+func (e *Engine) ConsumeTextSelectionClick() bool {
+	suppress := e.suppressTextClick
+	e.suppressTextClick = false
+	return suppress
+}
+
 func (e *Engine) InputPointerOffset(box *Box, eventType string, x, y float64) (int, bool) {
 	if eventType == "pointerdown" {
 		e.inputPointerCapture = 0

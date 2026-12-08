@@ -1,5 +1,19 @@
-import { describe, expect, it } from 'vitest'
-import { inlineContent, type MdNode } from '../src/markdown'
+import { afterEach, describe, expect, it } from 'vitest'
+import { defineComponent, h, nextTick } from '@vue/runtime-core'
+import { createApp } from '@vuedraw/core'
+import { findNativeText, TestHost } from '../../core/test/helpers'
+import { inlineContent, Markdown, type MdNode } from '../src/markdown'
+
+const original = globalThis.__vuedrawNative
+
+afterEach(() => {
+  globalThis.__vuedrawNative = original
+})
+
+async function flush(): Promise<void> {
+  await nextTick()
+  await new Promise<void>((resolve) => { setTimeout(resolve, 0) })
+}
 
 interface Run {
   text: string
@@ -27,6 +41,31 @@ function runs(node: MdNode): Run[] {
   expect(from).toBe(runes.length)
   return out
 }
+
+describe('Markdown', () => {
+  it('makes preview text selectable', async () => {
+    globalThis.__vuedrawNative = {
+      async invoke(method, _value) {
+        if (method === 'markdown.parse') {
+          return JSON.stringify({
+            kind: 'document',
+            children: [{ kind: 'paragraph', children: [{ kind: 'text', text: 'Selectable preview' }] }],
+          })
+        }
+        return '{}'
+      },
+    } as typeof globalThis.__vuedrawNative
+    const host = new TestHost()
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h(Markdown, { source: '# Selectable preview' })
+      },
+    }), host)
+    app.mount()
+    await flush()
+    expect(findNativeText(host.frames.at(-1), 'Selectable preview')?.selectable).toBe(true)
+  })
+})
 
 describe('inlineContent', () => {
   it('keeps plain runs out of the following styled span', () => {

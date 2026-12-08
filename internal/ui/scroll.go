@@ -281,6 +281,7 @@ func (e *Engine) Pointer(box *Box, eventType string, x, y float64) {
 		return
 	}
 	e.pointerButtons(box, eventType)
+	e.pointerTextSelection(box, eventType, x, y)
 	e.pointerTextHover(box, eventType, x, y)
 	if eventType == "pointerdown" && box != nil && box.Scrollbar != nil &&
 		x >= box.Scrollbar.HitX && x <= box.Scrollbar.HitX+box.Scrollbar.HitWidth &&
@@ -375,6 +376,13 @@ func (e *Engine) prune(seen map[int]bool) {
 	if !seen[e.inputPointerCapture] {
 		e.inputPointerCapture = 0
 	}
+	if !seen[e.textPointerCapture] {
+		e.textPointerCapture = 0
+	}
+	if !seen[e.selectedTextID] {
+		e.selectedTextID = 0
+		e.suppressTextClick = false
+	}
 	if !seen[e.hoverTextID] {
 		e.hoverTextID = 0
 	}
@@ -396,4 +404,7 @@ func (e *Engine) Close() {
 	e.transitionEnds = nil
 	e.buttonHoverID = 0
 	e.buttonPressID = 0
+	e.textPointerCapture = 0
+	e.selectedTextID = 0
+	e.suppressTextClick = false
 }

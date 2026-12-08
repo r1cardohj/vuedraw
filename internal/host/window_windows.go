@@ -965,6 +965,9 @@ func (host *nativeWindow) pointerClickCount(eventType string, lParam uintptr, cl
 				}
 			}
 			host.app.nativeUI.Pointer(box, eventType, float64(x), float64(y))
+			if eventType == "click" && host.app.nativeUI.ConsumeTextSelectionClick() {
+				return
+			}
 		}
 	}
 	if _, err := host.app.dispatchPointer(
