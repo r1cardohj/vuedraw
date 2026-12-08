@@ -272,6 +272,32 @@ globalThis.__vuedrawDesktop = {
 	}
 }
 
+func TestWindowsAccessibilityFocusSurvivesWindowDeactivation(t *testing.T) {
+	app := newNativeTestApplication(t)
+	host := &nativeWindow{app: app}
+	renderNativeFixture(t, app, []*ui.Node{{
+		ID: 1, Type: "input", Value: "Ada", Accessibility: &ui.Accessibility{Focusable: true, TabStop: true},
+	}})
+	host.accessibilityRoot()
+	defer host.destroyAccessibility()
+	app.nativeFocusedID = 1
+	app.nativeUI.Render(app.nativeRoots, 1)
+	host.updateAccessibility(app.nativeUI.AccessibilityTree())
+
+	originalDefWindowProc := defWindowProcW
+	defWindowProcW = func(uintptr, uintptr, uintptr, uintptr) uintptr { return 0 }
+	defer func() { defWindowProcW = originalDefWindowProc }()
+	host.windowProc(1, wmActivate, waInactive, 0)
+	if app.nativeFocusedID != 1 || host.accessibility.focus != 1 || !host.accessibility.nodes[1].node.Focused {
+		t.Fatalf("focus cleared on deactivation: native %d, UIA %d", app.nativeFocusedID, host.accessibility.focus)
+	}
+
+	host.windowProc(1, wmActivate, 1, 0)
+	if app.nativeFocusedID != 1 || host.accessibility.focus != 1 || !host.accessibility.nodes[1].node.Focused {
+		t.Fatalf("focus not restored on activation: native %d, UIA %d", app.nativeFocusedID, host.accessibility.focus)
+	}
+}
+
 func TestWindowsTextRangeWordMovement(t *testing.T) {
 	app := newNativeTestApplication(t)
 	host := &nativeWindow{app: app}
