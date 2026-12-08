@@ -15,7 +15,7 @@ VueDraw is an experimental desktop UI framework: Vue SFC + a custom Vue renderer
 
 - **Windows** / **macOS** backends work; **Linux** is a compile stub only.
 - **Browser:** js/wasm host for docs/demos only — not a production web runtime.
-- No accessibility. Expect frequent change.
+- **Accessibility:** keyboard navigation and initial Windows UI Automation / macOS NSAccessibility bridges cover Button, Text, Input, CheckBox, and Dialog. Other components and advanced accessibility features remain incomplete.
 
 ## Requirements
 
