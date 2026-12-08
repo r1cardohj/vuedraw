@@ -18,6 +18,9 @@ const (
 	uiaSimple = iota
 	uiaFragment
 	uiaRoot
+	uiaInvoke
+	uiaToggle
+	uiaValue
 	uiaInterfaceCount
 
 	uiaRootObjectID = -25
@@ -33,6 +36,8 @@ const (
 	uiaIsOffscreenProperty         = 30022
 	uiaFrameworkIDProperty         = 30024
 	uiaFullDescriptionProperty     = 30159
+	uiaValueProperty               = 30045
+	uiaToggleStateProperty         = 30086
 	uiaIsDialogProperty            = 30174
 
 	uiaFocusChangedEvent = 20005
@@ -43,6 +48,7 @@ const (
 
 	uiaSOK                          = 0
 	uiaENoInterface                 = 0x80004002
+	uiaEInvalidOperation            = 0x80131509
 	uiaENotAvailable                = 0x80040201
 	uiaStructureChildrenInvalidated = 2
 )
@@ -103,6 +109,9 @@ var (
 		windowsGUIDFromString("d6dd68d1-86fd-4332-8666-9abedea2d24c"),
 		windowsGUIDFromString("f7063da8-8359-439c-9297-bbc5299a7d87"),
 		windowsGUIDFromString("620ce2a5-ab8f-40a9-86cb-de3c75599b58"),
+		windowsGUIDFromString("54fcb24b-e18e-47a2-b4d3-eccbe77599a2"),
+		windowsGUIDFromString("56d00bd0-c4f4-433c-a836-1a52a57e0892"),
+		windowsGUIDFromString("c7935180-6fb3-4201-b174-7df73adbf64a"),
 	}
 )
 
@@ -203,6 +212,27 @@ func windowsUiaBool(target uintptr, value bool) {
 	if value {
 		*(*int32)(unsafe.Pointer(target)) = 1
 	}
+}
+
+func (e *windowsAccessibilityElement) supports(iface int) bool {
+	switch iface {
+	case uiaSimple, uiaFragment:
+		return true
+	case uiaRoot:
+		return e.root
+	}
+	if e.root {
+		return false
+	}
+	switch iface {
+	case uiaInvoke:
+		return e.node.Role != "checkbox" && e.node.Role != "switch" && accessibilityActionSupported(e.node, "press")
+	case uiaToggle:
+		return (e.node.Role == "checkbox" || e.node.Role == "switch") && accessibilityActionSupported(e.node, "press")
+	case uiaValue:
+		return e.node.Role == "textField" && accessibilityActionSupported(e.node, "setValue")
+	}
+	return false
 }
 
 func windowsUiaBoolVariant(value bool) windowsVariant {
@@ -310,11 +340,33 @@ func (e *windowsAccessibilityElement) property(id int, value *windowsVariant) {
 		*value = windowsUiaBoolVariant(e.node.Offscreen)
 	case uiaIsDialogProperty:
 		*value = windowsUiaBoolVariant(e.node.Role == "dialog")
+	case uiaValueProperty:
+		if e.supports(uiaValue) {
+			stringValue(e.node.Value)
+		}
+	case uiaToggleStateProperty:
+		if e.node.Checked != nil {
+			*value = windowsVariant{VT: uiaVTI4}
+			if *e.node.Checked {
+				value.Val = 1
+			}
+		}
 	}
 }
 
 func windowsUiaFromPointThunk()
 func windowsUiaThunks() uintptr
+
+func windowsUiaPerformAction(this uintptr, action, value string) uintptr {
+	e, result := windowsUiaLive(this)
+	if e == nil {
+		return result
+	}
+	if err := e.tree.host.app.performAccessibilityAction(e.node.ID, action, value); err != nil {
+		return uiaEInvalidOperation
+	}
+	return uiaSOK
+}
 
 func initWindowsAccessibility() {
 	callback := purego.NewCallback
@@ -326,7 +378,7 @@ func initWindowsAccessibility() {
 				return windowsUiaOut(target, e, uiaSimple)
 			}
 			for index, candidate := range uiaIIDs {
-				if id == candidate && (index != uiaRoot || e.root) {
+				if id == candidate && e.supports(index) {
 					return windowsUiaOut(target, e, index)
 				}
 			}
@@ -345,6 +397,22 @@ func initWindowsAccessibility() {
 			return uiaSOK
 		}),
 		callback(func(this, pattern, target uintptr) uintptr {
+			e, result := windowsUiaLive(this)
+			if e == nil {
+				return result
+			}
+			iface := -1
+			switch pattern {
+			case 10000:
+				iface = uiaInvoke
+			case 10015:
+				iface = uiaToggle
+			case 10002:
+				iface = uiaValue
+			}
+			if iface >= 0 && e.supports(iface) {
+				return windowsUiaOut(target, e, iface)
+			}
 			return windowsUiaOut(target, nil, 0)
 		}),
 		callback(func(this, property, target uintptr) uintptr {
@@ -485,6 +553,46 @@ func initWindowsAccessibility() {
 				return result
 			}
 			return windowsUiaOut(target, e.tree.nodes[e.tree.focus], uiaFragment)
+		}),
+	)
+	uiaVtables[uiaInvoke] = vtable(
+		callback(func(this uintptr) uintptr { return windowsUiaPerformAction(this, "press", "") }),
+	)
+	uiaVtables[uiaToggle] = vtable(
+		callback(func(this uintptr) uintptr { return windowsUiaPerformAction(this, "press", "") }),
+		callback(func(this, target uintptr) uintptr {
+			e, result := windowsUiaLive(this)
+			*(*int32)(unsafe.Pointer(target)) = 0
+			if e == nil {
+				return result
+			}
+			if e.node.Checked != nil && *e.node.Checked {
+				*(*int32)(unsafe.Pointer(target)) = 1
+			}
+			return uiaSOK
+		}),
+	)
+	uiaVtables[uiaValue] = vtable(
+		callback(func(this, value uintptr) uintptr {
+			return windowsUiaPerformAction(this, "setValue", windowsUiaString(value))
+		}),
+		callback(func(this, target uintptr) uintptr {
+			e, result := windowsUiaLive(this)
+			*(*uintptr)(unsafe.Pointer(target)) = 0
+			if e == nil {
+				return result
+			}
+			*(*uintptr)(unsafe.Pointer(target)) = windowsUiaBSTR(e.node.Value)
+			return uiaSOK
+		}),
+		callback(func(this, target uintptr) uintptr {
+			e, result := windowsUiaLive(this)
+			windowsUiaBool(target, true)
+			if e == nil {
+				return result
+			}
+			windowsUiaBool(target, e.node.Disabled || !accessibilityActionSupported(e.node, "setValue"))
+			return uiaSOK
 		}),
 	)
 }

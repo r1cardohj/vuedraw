@@ -19,6 +19,66 @@ func windowsAccessibilityProperty(t *testing.T, element uintptr, property int) w
 	return value
 }
 
+func TestWindowsAccessibilityPatterns(t *testing.T) {
+	app, err := newApplicationFromSource("app.js", `
+globalThis.accessibilityCalls = [];
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {},
+  accessibilityAction(id, action, value) { globalThis.accessibilityCalls.push([id, action, value]); }
+};
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := &nativeWindow{app: app}
+	checked := false
+	renderNativeFixture(t, app, []*ui.Node{
+		{ID: 1, Type: "button", Text: "Save", Accessibility: &ui.Accessibility{Focusable: true, TabStop: true}},
+		{ID: 2, Type: "view", Accessibility: &ui.Accessibility{Role: "checkbox", Label: "Terms", Checked: &checked, Focusable: true, TabStop: true}},
+		{ID: 3, Type: "input", Value: "Ada", Accessibility: &ui.Accessibility{Label: "Name", Focusable: true, TabStop: true}},
+	})
+	host.accessibilityRoot()
+	defer host.destroyAccessibility()
+
+	invoke := windowsAccessibilityQuery(host.accessibility.nodes[1].pointer(uiaSimple), &uiaIIDs[uiaInvoke])
+	if invoke == 0 {
+		t.Fatal("button has no Invoke pattern")
+	}
+	if hr := windowsAccessibilityComCall(invoke, 3); int32(uint32(hr)) < 0 {
+		t.Fatalf("Invoke failed: %#x", hr)
+	}
+
+	toggle := windowsAccessibilityQuery(host.accessibility.nodes[2].pointer(uiaSimple), &uiaIIDs[uiaToggle])
+	if toggle == 0 {
+		t.Fatal("checkbox has no Toggle pattern")
+	}
+	var state int32
+	if hr := windowsAccessibilityComCall(toggle, 4, uintptr(unsafe.Pointer(&state))); int32(uint32(hr)) < 0 || state != 0 {
+		t.Fatalf("ToggleState = %d, hr %#x", state, hr)
+	}
+	if hr := windowsAccessibilityComCall(toggle, 3); int32(uint32(hr)) < 0 {
+		t.Fatalf("Toggle failed: %#x", hr)
+	}
+
+	value := windowsAccessibilityQuery(host.accessibility.nodes[3].pointer(uiaSimple), &uiaIIDs[uiaValue])
+	if value == 0 {
+		t.Fatal("input has no Value pattern")
+	}
+	var text uintptr
+	if hr := windowsAccessibilityComCall(value, 4, uintptr(unsafe.Pointer(&text))); int32(uint32(hr)) < 0 || windowsUiaString(text) != "Ada" {
+		t.Fatalf("Value = %q, hr %#x", windowsUiaString(text), hr)
+	}
+	next := windowsUiaBSTR("Grace")
+	if hr := windowsAccessibilityComCall(value, 3, next); int32(uint32(hr)) < 0 {
+		t.Fatalf("SetValue failed: %#x", hr)
+	}
+
+	calls := app.js.Get("accessibilityCalls").ToObject(app.js)
+	if calls.Get("length").ToInteger() != 3 || calls.Get("2").ToObject(app.js).Get("2").String() != "Grace" {
+		t.Fatalf("calls = %v", calls)
+	}
+}
+
 func TestWindowsAccessibilityTree(t *testing.T) {
 	app := newNativeTestApplication(t)
 	host := &nativeWindow{app: app}
