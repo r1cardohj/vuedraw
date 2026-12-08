@@ -86,8 +86,13 @@ globalThis.__vuedrawDesktop = {
 		properties = append(properties, property)
 	}
 	defer func() { windowsUiaPropertyChanged = originalNotify }()
+	var events []int
+	originalEvent := windowsUiaAutomationEvent
+	windowsUiaAutomationEvent = func(_ uintptr, event int) { events = append(events, event) }
+	defer func() { windowsUiaAutomationEvent = originalEvent }()
 	app.nativeRoots[0].Text = "Save document"
 	app.nativeRoots[2].Value = "Grace"
+	app.nativeRoots[2].SelectionEnd = 2
 	*app.nativeRoots[1].Accessibility.Checked = true
 	app.nativeUI.Render(app.nativeRoots, 0)
 	host.updateAccessibility(app.nativeUI.AccessibilityTree())
@@ -96,10 +101,19 @@ globalThis.__vuedrawDesktop = {
 			t.Fatalf("property %d not reported; changes = %v", want, properties)
 		}
 	}
+	for _, want := range []int{uiaTextChangedEvent, uiaTextSelectionChangedEvent} {
+		if !slices.Contains(events, want) {
+			t.Fatalf("event %d not reported; events = %v", want, events)
+		}
+	}
 	count := len(properties)
+	eventCount := len(events)
 	host.updateAccessibility(app.nativeUI.AccessibilityTree())
 	if len(properties) != count {
 		t.Fatalf("unchanged tree reported properties %v", properties[count:])
+	}
+	if len(events) != eventCount {
+		t.Fatalf("unchanged tree reported events %v", events[eventCount:])
 	}
 }
 

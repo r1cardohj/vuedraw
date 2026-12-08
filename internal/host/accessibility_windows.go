@@ -41,7 +41,9 @@ const (
 	uiaToggleStateProperty         = 30086
 	uiaIsDialogProperty            = 30174
 
-	uiaFocusChangedEvent = 20005
+	uiaFocusChangedEvent         = 20005
+	uiaTextSelectionChangedEvent = 20014
+	uiaTextChangedEvent          = 20015
 
 	uiaVTI4   = 3
 	uiaVTBSTR = 8
@@ -76,6 +78,9 @@ var (
 
 	windowsUiaPropertyChanged = func(provider uintptr, property int, before, after *windowsVariant) {
 		uiaRaiseAutomationPropertyChangedEvent.Call(provider, uintptr(property), uintptr(unsafe.Pointer(before)), uintptr(unsafe.Pointer(after)))
+	}
+	windowsUiaAutomationEvent = func(provider uintptr, event int) {
+		uiaRaiseAutomationEvent.Call(provider, uintptr(event))
 	}
 )
 
@@ -299,6 +304,14 @@ func (e *windowsAccessibilityElement) notifyChanges(previous ui.AccessibleNode) 
 	}
 	if e.supports(uiaValue) && previous.Value != current.Value {
 		changed(uiaValueProperty, windowsUiaStringVariant(previous.Value), windowsUiaStringVariant(current.Value))
+	}
+	if e.supports(uiaText) {
+		if previous.Value != current.Value {
+			windowsUiaAutomationEvent(e.pointer(uiaSimple), uiaTextChangedEvent)
+		}
+		if previous.SelectionStart != current.SelectionStart || previous.SelectionEnd != current.SelectionEnd {
+			windowsUiaAutomationEvent(e.pointer(uiaSimple), uiaTextSelectionChangedEvent)
+		}
 	}
 	if e.supports(uiaToggle) {
 		before, after := int32(0), int32(0)
@@ -729,7 +742,7 @@ func (tree *windowsAccessibility) update(snapshot ui.AccessibilityTree) {
 	tree.shaped = true
 	tree.focus = snapshot.FocusedID
 	if previousFocus != tree.focus && tree.nodes[tree.focus] != nil {
-		uiaRaiseAutomationEvent.Call(tree.nodes[tree.focus].pointer(uiaSimple), uiaFocusChangedEvent)
+		windowsUiaAutomationEvent(tree.nodes[tree.focus].pointer(uiaSimple), uiaFocusChangedEvent)
 	}
 }
 
