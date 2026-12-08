@@ -496,6 +496,15 @@ export const TextArea = defineComponent({
       if (!disabled()) update(nextValue, nextValue.length)
     }
 
+    function nativeSelection(selection: { start: number; end: number }): void {
+      if (disabled()) return
+      coalesceTyping = false
+      goalX.value = -1
+      const offset = (raw: number) => Number.isFinite(raw) ? Math.max(0, Math.min(value.value.length, Math.trunc(raw))) : 0
+      selectionAnchor.value = offset(selection.start)
+      cursor.value = offset(selection.end)
+    }
+
     return () => h('textarea', {
       ...attrs,
       value: value.value,
@@ -505,6 +514,7 @@ export const TextArea = defineComponent({
       selectionEnd: selectionEnd(),
       onTextinput: insertText,
       onNativeValue: [attrs.onNativeValue, nativeValue],
+      onNativeSelection: [attrs.onNativeSelection, nativeSelection],
       onKeydown: [attrs.onKeydown, keyDown],
       onPointerdown: [attrs.onPointerdown, pointerDown],
       onPointermove: [attrs.onPointermove, pointerMove],

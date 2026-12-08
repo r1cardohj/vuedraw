@@ -13,6 +13,7 @@ import {
   dispatchKey,
   dispatchNativeLayout,
   dispatchNativePointer,
+  dispatchNativeSelection,
   dispatchNativeValue,
   dispatchNativeWheel,
   dispatchTextInput,
@@ -313,6 +314,10 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
     } else if (action === 'setValue') {
       element.focus?.()
       dispatchNativeValue(element, value)
+    } else if (action === 'selectText') {
+      const selection = JSON.parse(value) as { start: number; end: number }
+      element.focus?.()
+      dispatchNativeSelection(element, selection)
     }
   })
   const unsubscribeStyles = onStylesChange(() => {

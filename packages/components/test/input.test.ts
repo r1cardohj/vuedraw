@@ -99,6 +99,27 @@ describe('Input', () => {
     app.unmount()
   })
 
+  it('applies native text selections including surrogate pairs', async () => {
+    const host = new TestHost()
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h(Input, { modelValue: 'A😀B' })
+      },
+    }), host)
+    app.mount()
+    const input = findNativeText(host.frames.at(-1), 'A😀B')!
+
+    host.accessibilityAction(input.id, 'selectText', JSON.stringify({ start: 1, end: 3 }))
+    await flushRender()
+    expect(findNativeNode(host.frames.at(-1), input.id)).toMatchObject({
+      cursor: 3,
+      selectionStart: 1,
+      selectionEnd: 3,
+    })
+    expect(host.frames.at(-1)?.focusedId).toBe(input.id)
+    app.unmount()
+  })
+
   it('selects all and extends selections with modified navigation keys', async () => {
     const host = new TestHost()
     const value = ref('A😀B')

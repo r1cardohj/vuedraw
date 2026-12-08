@@ -55,7 +55,7 @@ func TestAccessibilityTreeDerivesNamesHierarchyAndActions(t *testing.T) {
 	if input == nil || input.ParentID != 3 || input.Role != "textField" || input.Label != "Display name" || input.Value != "Ada" || input.Placeholder != "Name" || !input.Focused {
 		t.Fatalf("input = %+v", input)
 	}
-	if input.SelectionStart != 1 || input.SelectionEnd != 3 || !reflect.DeepEqual(input.Actions, []string{"focus", "setValue"}) {
+	if input.SelectionStart != 1 || input.SelectionEnd != 3 || !reflect.DeepEqual(input.Actions, []string{"focus", "setValue", "selectText"}) {
 		t.Fatalf("input selection/actions = %+v", input)
 	}
 	if input.Bounds.Width != 200 || input.Bounds.Height != 40 {

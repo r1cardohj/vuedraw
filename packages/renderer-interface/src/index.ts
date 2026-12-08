@@ -253,7 +253,7 @@ export interface HostFocusEvent {
   targetId?: number
 }
 
-export type AccessibilityAction = 'focus' | 'press' | 'setValue'
+export type AccessibilityAction = 'focus' | 'press' | 'setValue' | 'selectText'
 
 export interface RenderHost {
   setPointerHandler(handler: (event: HostPointerEvent) => void): void

@@ -89,7 +89,7 @@ func accessibilityActions(node AccessibleNode) []string {
 	case "button", "checkbox", "switch", "link":
 		actions = append(actions, "press")
 	case "textField":
-		actions = append(actions, "setValue")
+		actions = append(actions, "setValue", "selectText")
 	}
 	return actions
 }

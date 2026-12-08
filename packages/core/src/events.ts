@@ -95,6 +95,14 @@ export function dispatchNativeValue(element: HostElement, value: string): void {
   }
 }
 
+export function dispatchNativeSelection(element: HostElement, selection: { start: number; end: number }): void {
+  let current: HostNode | null = element
+  while (current?.kind === 'element') {
+    if (invokeHandler(current, 'onNativeSelection', selection)) return
+    current = current.parent
+  }
+}
+
 export function dispatchTextInput(element: HostElement, text: string): void {
   let current: HostNode | null = element
   while (current?.kind === 'element') {
