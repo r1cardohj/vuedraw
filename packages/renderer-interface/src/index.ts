@@ -98,6 +98,8 @@ export interface HostElement {
   props: Record<string, unknown>
   children: HostNode[]
   parent: HostElement | null
+  focus?: () => void
+  blur?: () => void
 }
 
 export interface HostText {

@@ -69,6 +69,22 @@ export function dialogScope(root: HostElement): HostElement | null {
   return dialog
 }
 
+export function autoFocusTarget(root: HostElement): HostElement | null {
+  const scope = dialogScope(root) ?? root
+  const visit = (element: HostElement): HostElement | null => {
+    if (booleanProp(element.props.autoFocus) === true || booleanProp(element.props.autofocus) === true) return element
+    for (const child of element.children) {
+      if (child.kind !== 'element') continue
+      const target = visit(child)
+      if (target) return target
+    }
+    return null
+  }
+  return scope === root
+    ? root.children.reduce<HostElement | null>((found, child) => found ?? (child.kind === 'element' ? visit(child) : null), null)
+    : visit(scope)
+}
+
 export function tabStops(root: HostElement): HostElement[] {
   const stops: HostElement[] = []
   const visit = (element: HostElement) => {

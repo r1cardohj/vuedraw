@@ -19,7 +19,7 @@ import {
   dispatchDrag,
   dispatchFocus,
 } from './events'
-import { contains, dialogScope, findFocusable, isFocusable, tabStops } from './focus'
+import { autoFocusTarget, contains, dialogScope, findFocusable, isFocusable, tabStops } from './focus'
 import {
   clearNativeSerializationCache,
   countNativeNodes,
@@ -52,11 +52,13 @@ function isAttached(root: HostElement, element: HostElement): boolean {
 function createVueRenderer(
   invalidate: (element?: HostElement) => void,
   forget: (element: HostElement) => void,
+  focus: (element: HostElement) => void,
+  blur: (element: HostElement) => void,
 ) {
   return createRenderer<HostNode, HostElement>({
   createElement(type): HostElement {
     invalidate()
-    return {
+    const element: HostElement = {
       id: nextHostElementID++,
       kind: 'element',
       type,
@@ -64,6 +66,9 @@ function createVueRenderer(
       children: [],
       parent: null,
     }
+    element.focus = () => { focus(element) }
+    element.blur = () => { blur(element) }
+    return element
   },
   createText(text): HostText {
     return { kind: 'text', text, parent: null }
@@ -143,6 +148,7 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   let forceFullTree = true
   const nativeElements = new Map<number, HostElement>()
   const serializationCache = createNativeSerializationCache()
+  const autoFocused = new WeakSet<HostElement>()
 
   const setFocused = (next: HostElement | null, visible: boolean) => {
     const nextVisible = next !== null && visible
@@ -159,6 +165,13 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
     if (previous) dispatchFocus(previous, 'blur')
     if (focused) dispatchFocus(focused, 'focus')
     invalidate()
+  }
+
+  const requestFocus = (element: HostElement): boolean => {
+    if (!mounted || !isAttached(root, element) || !isFocusable(element)) return false
+    if (activeDialog && !contains(activeDialog, element)) return false
+    setFocused(element, focusVisible)
+    return true
   }
 
   const moveFocus = (backwards: boolean) => {
@@ -191,6 +204,10 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
       }
     } else if (activeDialog && (!focused || !contains(activeDialog, focused))) {
       setFocused(tabStops(root)[0] ?? findFocusable(activeDialog), focusVisible)
+    }
+    const autoFocus = autoFocusTarget(root)
+    if (autoFocus && !autoFocused.has(autoFocus) && requestFocus(autoFocus)) {
+      autoFocused.add(autoFocus)
     }
     if (focused && (!isAttached(root, focused) || !isFocusable(focused))) {
       focused = null
@@ -232,7 +249,14 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
       if (child.kind === 'element') forget(child)
     }
   }
-  const vueApp = createVueRenderer(invalidate, forget).createApp(component)
+  const vueApp = createVueRenderer(
+    invalidate,
+    forget,
+    (element) => { requestFocus(element) },
+    (element) => {
+      if (focused === element) setFocused(null, focusVisible)
+    },
+  ).createApp(component)
   const mount = vueApp.mount.bind(vueApp)
   const app = vueApp as VuedrawApp
 

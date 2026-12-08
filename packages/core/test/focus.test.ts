@@ -1,5 +1,6 @@
 import { defineComponent, h, nextTick } from '@vue/runtime-core'
 import { ref } from '@vue/reactivity'
+import type { HostElement } from '@vuedraw/renderer-interface'
 import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/renderer'
 import { findNativeText, findNativeType, TestHost } from './helpers'
@@ -129,6 +130,62 @@ describe('keyboard focus', () => {
     open.value = false
     await flushRender()
     expect(host.frames.at(-1)?.focusedId).toBe(outside)
+    app.unmount()
+  })
+
+  it('focuses an autoFocus element once without stealing later navigation', async () => {
+    const host = new TestHost()
+    const revision = ref(0)
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h('view', { revision: revision.value }, [
+          h('input', { placeholder: 'Automatic', autoFocus: true }),
+          h('button', 'Later'),
+        ])
+      },
+    }), host)
+    app.mount()
+    await flushRender()
+
+    const automatic = findNativeText(host.frames.at(-1), 'Automatic')!.id
+    const later = findNativeText(host.frames.at(-1), 'Later')!.id
+    expect(host.frames.at(-1)?.focusedId).toBe(automatic)
+
+    host.keyDown('Tab')
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(later)
+    revision.value += 1
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(later)
+    app.unmount()
+  })
+
+  it('supports programmatic focus and blur through host element refs', async () => {
+    const host = new TestHost()
+    let first: HostElement | null = null
+    let second: HostElement | null = null
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h('view', [
+          h('button', { ref: (value) => { first = value as unknown as HostElement } }, 'First'),
+          h('button', { ref: (value) => { second = value as unknown as HostElement } }, 'Second'),
+        ])
+      },
+    }), host)
+    app.mount()
+    await flushRender()
+
+    second!.focus!()
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(findNativeText(host.frames.at(-1), 'Second')!.id)
+
+    first!.focus!()
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(findNativeText(host.frames.at(-1), 'First')!.id)
+
+    first!.blur!()
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(0)
     app.unmount()
   })
 
