@@ -106,8 +106,11 @@ type renderer struct {
 	canvasParsed    map[int]*canvasPayload
 	canvasSource    map[int]string
 	canvasGPU       bool
-	scratch         canvasScratch
-	canvasMask      []byte
+	// presentCanvasOps leaves kind "canvas" (+ payload) for the browser
+	// presenter to replay, instead of rasterizing to a host image cache.
+	presentCanvasOps bool
+	scratch          canvasScratch
+	canvasMask       []byte
 }
 
 type measurementKey struct {

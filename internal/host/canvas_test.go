@@ -203,6 +203,28 @@ func TestPrepareCanvases(t *testing.T) {
 	}
 }
 
+func TestPrepareCanvasesKeepsPayloadForPresenter(t *testing.T) {
+	r := canvasTestRenderer(t)
+	r.presentCanvasOps = true
+	source := canvasTestJSON(canvasTestPayload(4, 4, 1,
+		canvasOp{Op: "fillRect", X: 0, Y: 0, W: 4, H: 4, Color: "#ff0000", Alpha: 1, TF: [6]float64{1, 0, 0, 1, 0, 0}},
+	))
+	commands := []renderCommand{{Kind: "canvas", Owner: 9, Canvas: source, X: 1, Y: 2, Width: 4, Height: 4}}
+	r.prepareCanvases(commands)
+	if commands[0].Kind != "canvas" || commands[0].Canvas != source || commands[0].Src != "" {
+		t.Fatalf("presenter path rewrote canvas: %+v", commands[0])
+	}
+	if _, ok := cachedImage("canvas:9"); ok {
+		t.Fatal("presenter path should not rasterize into the image cache")
+	}
+
+	commands = []renderCommand{{Kind: "canvas", Owner: 9, Canvas: ""}}
+	r.prepareCanvases(commands)
+	if commands[0].Kind != "" {
+		t.Fatalf("empty payload should drop the command, got %+v", commands[0])
+	}
+}
+
 func TestCanvasGPUEligibleSplit(t *testing.T) {
 	r := canvasTestRenderer(t)
 	r.canvasGPU = true
