@@ -997,7 +997,8 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 		textWidth := 0.0
 		baseline := box.Y + edge.top + size
 		var textLayout *text.Layout
-		if box.Node.Type == "text" && (style.Wrap || box.Node.Selectable) {
+		textSelected := box.Node.Type == "text" && box.Node.SelectionStart != box.Node.SelectionEnd
+		if box.Node.Type == "text" && (style.Wrap || selectionEnabled(box.Node) || textSelected) {
 			textWidth = math.Max(0, box.Width-edge.left-edge.right)
 			textLayout = e.measurer.Layout(elementText(box.Node), textWidth, size, fontWeight(style), box.Node.Spans, style.LineHeight)
 			if len(textLayout.Lines) > 0 {
@@ -1007,7 +1008,7 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 		textClip := intersectClip(parentClip, display.clip)
 		if textClip != nil {
 			focusedInput := box.Node.ID == focusedID && box.Node.Type == "input"
-			selectableText := box.Node.Type == "text" && box.Node.Selectable
+			selectableText := box.Node.Type == "text" && (selectionEnabled(box.Node) || textSelected)
 			selectionStart := min(box.Node.SelectionStart, box.Node.SelectionEnd)
 			selectionEnd := max(box.Node.SelectionStart, box.Node.SelectionEnd)
 			hasSelection := (focusedInput || selectableText) && selectionStart != selectionEnd

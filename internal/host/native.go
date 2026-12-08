@@ -114,7 +114,7 @@ type nativeNodePatch struct {
 	Cursor          int             `json:"cursor"`
 	SelectionStart  int             `json:"selectionStart"`
 	SelectionEnd    int             `json:"selectionEnd"`
-	Selectable      bool            `json:"selectable"`
+	Selectable      *bool           `json:"selectable"`
 	ScrollTop       float64         `json:"scrollTop"`
 	Style           ui.Style        `json:"style"`
 	Layout          bool            `json:"layout"`

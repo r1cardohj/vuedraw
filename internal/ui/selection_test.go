@@ -2,10 +2,12 @@ package ui
 
 import "testing"
 
+func selectionFlag(value bool) *bool { return &value }
+
 func TestSelectableTextPointerSelection(t *testing.T) {
 	engine := NewEngine(testMeasurer{})
 	text := &Node{
-		ID: 1, Type: "text", Text: "A😀B", Selectable: true,
+		ID: 1, Type: "text", Text: "A😀B", Selectable: selectionFlag(true),
 		Style: Style{Width: 200.0, Height: 30.0, FontSize: 16, Wrap: true},
 	}
 	roots := []*Node{text}
@@ -53,7 +55,7 @@ func TestSelectableTextPointerSelection(t *testing.T) {
 
 func TestSelectableTextBackwardSelectionAndClear(t *testing.T) {
 	engine := NewEngine(testMeasurer{})
-	text := &Node{ID: 1, Type: "text", Text: "select me", Selectable: true, Style: Style{Width: 200.0, Height: 30.0, FontSize: 16, Wrap: true}}
+	text := &Node{ID: 1, Type: "text", Text: "select me", Selectable: selectionFlag(true), Style: Style{Width: 200.0, Height: 30.0, FontSize: 16, Wrap: true}}
 	other := &Node{ID: 2, Type: "text", Text: "ordinary", Style: Style{Width: 200.0, Height: 30.0, FontSize: 16}}
 	roots := []*Node{&Node{ID: 3, Type: "view", Style: Style{Width: 200.0, Height: 60.0}, Children: []*Node{text, other}}}
 	engine.Render(roots, 0)
@@ -75,7 +77,7 @@ func TestSelectableTextBackwardSelectionAndClear(t *testing.T) {
 func TestSelectableTextMultilineHighlight(t *testing.T) {
 	engine := NewEngine(testMeasurer{})
 	text := &Node{
-		ID: 1, Type: "text", Text: "hello\nworld", Selectable: true,
+		ID: 1, Type: "text", Text: "hello\nworld", Selectable: selectionFlag(true),
 		SelectionStart: 2, SelectionEnd: 9,
 		Style: Style{Width: 200.0, FontSize: 16, Wrap: true},
 	}
@@ -103,5 +105,108 @@ func TestOrdinaryTextIsNotSelectable(t *testing.T) {
 	}
 	if engine.ConsumeTextSelectionClick() {
 		t.Fatal("ordinary text suppressed a click")
+	}
+}
+
+func TestContainerTextSelectionAcrossNodes(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	first := &Node{ID: 1, Type: "text", Text: "first", Style: Style{Width: 200.0, FontSize: 16, Wrap: true}}
+	second := &Node{ID: 2, Type: "text", Text: "second", Style: Style{Width: 200.0, FontSize: 16, Wrap: true}}
+	third := &Node{ID: 3, Type: "text", Text: "third", Style: Style{Width: 200.0, FontSize: 16, Wrap: true}}
+	root := &Node{ID: 4, Type: "view", Selectable: selectionFlag(true), Style: Style{Width: 200.0, Height: 100.0}, Children: []*Node{first, second, third}}
+	roots := []*Node{root}
+	engine.Render(roots, 0)
+	startX, startY := textBoxCoordinate(engine, 1, 16)
+	endX, endY := textBoxCoordinate(engine, 2, 24)
+	engine.Pointer(engine.HitTest(startX, startY), "pointerdown", startX, startY)
+	engine.Pointer(nil, "pointermove", endX, endY)
+	frame := engine.Render(roots, 0)
+
+	if got := engine.SelectedText(); got != "rst\nsec" {
+		t.Fatalf("cross-node selected text = %q, want rst\\nsec", got)
+	}
+	if first.SelectionStart != 2 || first.SelectionEnd != 5 || second.SelectionStart != 0 || second.SelectionEnd != 3 {
+		t.Fatalf("cross-node ranges = first [%d, %d), second [%d, %d)", first.SelectionStart, first.SelectionEnd, second.SelectionStart, second.SelectionEnd)
+	}
+	if third.SelectionStart != 0 || third.SelectionEnd != 0 {
+		t.Fatalf("unselected third node = [%d, %d)", third.SelectionStart, third.SelectionEnd)
+	}
+	var highlights int
+	for _, command := range frame.Commands {
+		if command.Kind == "rect" && command.Color == "#007aff66" {
+			highlights++
+		}
+	}
+	if highlights != 2 {
+		t.Fatalf("cross-node highlights = %d, want 2", highlights)
+	}
+
+	engine.Pointer(nil, "pointerup", endX, endY)
+	engine.Pointer(engine.HitTest(endX, endY), "pointerdown", endX, endY)
+	startX, startY = textBoxCoordinate(engine, 1, 16)
+	engine.Pointer(nil, "pointermove", startX, startY)
+	if got := engine.SelectedText(); got != "rst\nsec" {
+		t.Fatalf("backward cross-node selected text = %q, want rst\\nsec", got)
+	}
+}
+
+func textBoxCoordinate(engine *Engine, id int, x float64) (float64, float64) {
+	box := engine.FindBox(id)
+	return box.X + x, box.Y + 1
+}
+
+func TestContainerSelectionHonorsOptOutAndNestedScopes(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	included := &Node{ID: 1, Type: "text", Text: "include", Style: Style{Width: 200.0, FontSize: 16, Wrap: true}}
+	excluded := &Node{ID: 2, Type: "text", Text: "excluded", Selectable: selectionFlag(false), Style: Style{Width: 200.0, FontSize: 16, Wrap: true}}
+	nestedText := &Node{ID: 3, Type: "text", Text: "nested", Style: Style{Width: 200.0, FontSize: 16, Wrap: true}}
+	nested := &Node{ID: 4, Type: "view", Selectable: selectionFlag(true), Children: []*Node{nestedText}}
+	after := &Node{ID: 5, Type: "text", Text: "after", Style: Style{Width: 200.0, FontSize: 16, Wrap: true}}
+	root := &Node{ID: 6, Type: "view", Selectable: selectionFlag(true), Style: Style{Width: 200.0, Height: 150.0}, Children: []*Node{included, excluded, nested, after}}
+	engine.Render([]*Node{root}, 0)
+	startX, startY := textBoxCoordinate(engine, 1, 0)
+	endX, endY := textBoxCoordinate(engine, 5, 40)
+	engine.Pointer(engine.HitTest(startX, startY), "pointerdown", startX, startY)
+	engine.Pointer(nil, "pointermove", endX, endY)
+	if got := engine.SelectedText(); got != "include\nafter" {
+		t.Fatalf("scoped selected text = %q, want include\\nafter", got)
+	}
+	if excluded.SelectionStart != 0 || excluded.SelectionEnd != 0 || nestedText.SelectionStart != 0 || nestedText.SelectionEnd != 0 {
+		t.Fatal("excluded or nested text joined the outer selection")
+	}
+
+	startX, startY = textBoxCoordinate(engine, 3, 0)
+	endX, endY = textBoxCoordinate(engine, 3, 24)
+	engine.Pointer(engine.HitTest(startX, startY), "pointerdown", startX, startY)
+	engine.Pointer(nil, "pointermove", endX, endY)
+	if got := engine.SelectedText(); got != "nes" {
+		t.Fatalf("nested selected text = %q, want nes", got)
+	}
+	if included.SelectionStart != 0 || included.SelectionEnd != 0 || after.SelectionStart != 0 || after.SelectionEnd != 0 {
+		t.Fatal("nested selection retained the outer selection")
+	}
+}
+
+func TestTextSelectionClearsWhenContentChanges(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	first := &Node{ID: 1, Type: "text", Text: "first", Style: Style{Width: 200.0, FontSize: 16, Wrap: true}}
+	second := &Node{ID: 2, Type: "text", Text: "second", Style: Style{Width: 200.0, FontSize: 16, Wrap: true}}
+	root := &Node{ID: 3, Type: "view", Selectable: selectionFlag(true), Children: []*Node{first, second}}
+	roots := []*Node{root}
+	engine.Render(roots, 0)
+	startX, startY := textBoxCoordinate(engine, 1, 0)
+	endX, endY := textBoxCoordinate(engine, 2, 24)
+	engine.Pointer(engine.HitTest(startX, startY), "pointerdown", startX, startY)
+	engine.Pointer(nil, "pointermove", endX, endY)
+	if got := engine.SelectedText(); got != "first\nsec" {
+		t.Fatalf("initial selected text = %q", got)
+	}
+	first.Text = "changed"
+	engine.Render(roots, 0)
+	if got := engine.SelectedText(); got != "" {
+		t.Fatalf("changed content retained selection %q", got)
+	}
+	if first.SelectionStart != 0 || first.SelectionEnd != 0 || second.SelectionStart != 0 || second.SelectionEnd != 0 {
+		t.Fatal("changed content retained selection ranges")
 	}
 }

@@ -39,6 +39,21 @@ func TestClassifyUpsertPaintVersusLayout(t *testing.T) {
 	}
 }
 
+func TestClassifyUpsertComparableSelectableFlags(t *testing.T) {
+	existingFlag, patchFlag := true, true
+	existing := &ui.Node{ID: 1, Type: "view", Selectable: &existingFlag}
+	patch := nativeNodePatch{ID: 1, Type: "view", Selectable: &patchFlag}
+	layoutDirty, paintDirty := classifyUpsert(existing, patch)
+	if layoutDirty || paintDirty {
+		t.Fatalf("equal selectable flags: layout=%v paint=%v", layoutDirty, paintDirty)
+	}
+	patchFlag = false
+	_, paintDirty = classifyUpsert(existing, patch)
+	if !paintDirty {
+		t.Fatal("selectable change should be paint dirty")
+	}
+}
+
 func TestClassifyUpsertNewNodeIsLayoutDirty(t *testing.T) {
 	layoutDirty, paintDirty := classifyUpsert(nil, nativeNodePatch{ID: 9, Type: "view"})
 	if !layoutDirty || !paintDirty {

@@ -83,7 +83,7 @@ type Node struct {
 	Cursor          int     `json:"cursor"`
 	SelectionStart  int     `json:"selectionStart"`
 	SelectionEnd    int     `json:"selectionEnd"`
-	Selectable      bool    `json:"selectable"`
+	Selectable      *bool   `json:"selectable"`
 	ScrollTop       float64 `json:"scrollTop"`
 	Style           Style   `json:"style"`
 	Layout          bool    `json:"layout"`
@@ -199,7 +199,10 @@ type Engine struct {
 	pointerCapture      int
 	inputPointerCapture int
 	textPointerCapture  int
-	selectedTextID      int
+	selectedTextScope   int
+	textSelectionAnchor textSelectionPoint
+	textSelectionCaret  textSelectionPoint
+	textSelectionShown  []textSelectionSnapshot
 	suppressTextClick   bool
 	boxes               []*Box
 	states              map[int]*scrollState

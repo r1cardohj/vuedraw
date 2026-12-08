@@ -23,7 +23,7 @@ function node(
     cursor = 0,
     selectionStart = 0,
     selectionEnd = 0,
-    selectable = false,
+    selectable = null,
     scrollTop = 0,
     style = {},
     layout = false,

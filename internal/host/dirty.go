@@ -108,7 +108,7 @@ func classifyUpsert(existing *ui.Node, patch nativeNodePatch) (layoutDirty, pain
 		existing.Cursor != patch.Cursor ||
 		existing.SelectionStart != patch.SelectionStart ||
 		existing.SelectionEnd != patch.SelectionEnd ||
-		existing.Selectable != patch.Selectable ||
+		!sameAny(existing.Selectable, patch.Selectable) ||
 		!paintStyleEqual(existing.Style, patch.Style) {
 		paintDirty = true
 	}

@@ -1,13 +1,18 @@
 package ui
 
+import "strings"
+
 func (e *Engine) SelectedText() string {
-	if box := e.FindBox(e.selectedTextID); box != nil && box.Node.Selectable {
-		start := min(box.Node.SelectionStart, box.Node.SelectionEnd)
-		end := max(box.Node.SelectionStart, box.Node.SelectionEnd)
-		runes := []rune(box.Node.Text)
-		start = max(0, min(start, len(runes)))
-		end = max(start, min(end, len(runes)))
-		return string(runes[start:end])
+	if parts := e.textSelectionParts(); len(parts) > 0 {
+		var selected strings.Builder
+		for index, part := range parts {
+			if index > 0 {
+				selected.WriteByte('\n')
+			}
+			runes := []rune(part.box.Node.Text)
+			selected.WriteString(string(runes[part.start:part.end]))
+		}
+		return selected.String()
 	}
 	input := findInput(e.roots, e.focusedID)
 	if input == nil {
