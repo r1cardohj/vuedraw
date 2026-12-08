@@ -142,6 +142,7 @@ export function countNativeNodes(frame: NativeFrameInput): number {
 export function serializeNativeFrame(
   root: HostElement,
   focused: HostElement | null,
+  focusVisible: HostElement | null,
   elements: Map<number, HostElement>,
   cache?: NativeSerializationCache,
 ): NativeFrameInput {
@@ -191,6 +192,7 @@ export function serializeNativeFrame(
   return {
     roots: root.children.flatMap((child) => child.kind === 'element' ? [serialize(child)] : []),
     focusedId: focused?.id ?? 0,
+    focusVisibleId: focusVisible?.id ?? 0,
   }
 }
 
@@ -246,10 +248,19 @@ export function diffNativeFrame(previous: NativeFrameInput, next: NativeFrameInp
     && removes.length === 0
     && Object.keys(children).length === 0
     && previous.focusedId === next.focusedId
+    && (previous.focusVisibleId ?? 0) === (next.focusVisibleId ?? 0)
   ) {
     return null
   }
-  return { focusedId: next.focusedId, upserts, children, removes }
+  return {
+    focusedId: next.focusedId,
+    ...((previous.focusVisibleId ?? 0) !== (next.focusVisibleId ?? 0)
+      ? { focusVisibleId: next.focusVisibleId ?? 0 }
+      : {}),
+    upserts,
+    children,
+    removes,
+  }
 }
 
 /** Whether a patch is large enough that a full renderTree is cheaper. */
@@ -306,8 +317,10 @@ export function applyNativeTreePatch(frame: NativeFrameInput, patch: NativeTreeP
     ? patchedRoots
     : frame.roots.map((root) => root.id).filter((id) => nodes.has(id))
 
+  const focusVisibleId = patch.focusVisibleId ?? frame.focusVisibleId
   return {
     focusedId: patch.focusedId,
+    ...(focusVisibleId === undefined ? {} : { focusVisibleId }),
     roots: bind(0, rootIds),
   }
 }

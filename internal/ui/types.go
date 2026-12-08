@@ -210,6 +210,7 @@ type Engine struct {
 	viewport            Size
 	roots               []*Node
 	focusedID           int
+	focusVisibleID      int
 	pointerCapture      int
 	inputPointerCapture int
 	textPointerCapture  int
@@ -291,6 +292,10 @@ func (e *Engine) SetReduceMotion(value bool) {
 
 func (e *Engine) ReduceMotion() bool {
 	return e.reduceMotion
+}
+
+func (e *Engine) SetFocusVisible(id int) {
+	e.focusVisibleID = id
 }
 
 func (e *Engine) Boxes() []*Box {

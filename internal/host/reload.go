@@ -84,6 +84,7 @@ func (app *application) reloadFromSource(source string) error {
 	app.nativeNodes = fresh.nativeNodes
 	app.nativeEnabled = fresh.nativeEnabled
 	app.nativeFocusedID = fresh.nativeFocusedID
+	app.nativeFocusVisibleID = fresh.nativeFocusVisibleID
 	app.nativeLayouts = fresh.nativeLayouts
 	app.canvasPayloads = fresh.canvasPayloads
 	app.nativeFeatures = fresh.nativeFeatures

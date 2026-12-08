@@ -135,16 +135,25 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   let mounted = false
   let scheduled = false
   let focused: HostElement | null = null
+  let focusVisible = false
   let captured: HostElement | null = null
   let lastFrame: NativeFrameInput | null = null
   let forceFullTree = true
   const nativeElements = new Map<number, HostElement>()
   const serializationCache = createNativeSerializationCache()
 
-  const setFocused = (next: HostElement | null) => {
-    if (focused === next) return
+  const setFocused = (next: HostElement | null, visible: boolean) => {
+    const nextVisible = next !== null && visible
+    if (focused === next) {
+      if (focusVisible !== nextVisible) {
+        focusVisible = nextVisible
+        invalidate()
+      }
+      return
+    }
     const previous = focused
     focused = next
+    focusVisible = nextVisible
     if (previous) dispatchFocus(previous, 'blur')
     if (focused) dispatchFocus(focused, 'focus')
     invalidate()
@@ -153,20 +162,23 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   const moveFocus = (backwards: boolean) => {
     const stops = tabStops(root)
     if (stops.length === 0) {
-      setFocused(null)
+      setFocused(null, false)
       return
     }
     const current = focused ? stops.indexOf(focused) : -1
     const offset = backwards ? -1 : 1
     const start = current < 0 ? (backwards ? 0 : -1) : current
-    setFocused(stops[(start + offset + stops.length) % stops.length] ?? null)
+    setFocused(stops[(start + offset + stops.length) % stops.length] ?? null, true)
   }
 
   const render = () => {
     if (!mounted) return
-    if (focused && (!isAttached(root, focused) || !isFocusable(focused))) focused = null
+    if (focused && (!isAttached(root, focused) || !isFocusable(focused))) {
+      focused = null
+      focusVisible = false
+    }
     if (captured && !isAttached(root, captured)) captured = null
-    const frame = serializeNativeFrame(root, focused, nativeElements, serializationCache)
+    const frame = serializeNativeFrame(root, focused, focusVisible ? focused : null, nativeElements, serializationCache)
     if (forceFullTree || !lastFrame) {
       host.renderTree(frame)
       forceFullTree = false
@@ -214,7 +226,7 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
     updatePointer(event, path)
     if (event.type === 'pointerdown') {
       captured = target
-      setFocused(findFocusable(captured))
+      setFocused(findFocusable(captured), false)
     }
     if (captured && !isAttached(root, captured)) captured = null
     dispatchNativePointer(captured ?? target, event)

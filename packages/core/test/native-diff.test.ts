@@ -204,6 +204,21 @@ describe('diffNativeFrame', () => {
     })
   })
 
+  it('patches focus-visible changes independently of focus', () => {
+    const previous = frame([node(1, 'button', { text: 'Save' })], 1)
+    const next = frame([node(1, 'button', { text: 'Save' })], 1)
+    next.focusVisibleId = 1
+    const patch = diffNativeFrame(previous, next)
+    expect(patch).toEqual({
+      focusedId: 1,
+      focusVisibleId: 1,
+      upserts: [],
+      children: {},
+      removes: [],
+    })
+    expect(applyNativeTreePatch(previous, patch!)).toEqual(next)
+  })
+
   it('upserts new nodes and root children', () => {
     const previous = frame([node(1, 'text', { text: 'A' })])
     const next = frame([

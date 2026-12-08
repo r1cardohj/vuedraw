@@ -1093,6 +1093,13 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 	for _, child := range box.Children {
 		commands = append(commands, e.commands(child, focusedID, childClip, childClipped, bg, opacity)...)
 	}
+	if box.Node.ID == e.focusVisibleID {
+		commands = append(commands, Command{
+			Owner: owner, Kind: "rect", X: box.X - 2, Y: box.Y - 2, Width: box.Width + 4, Height: box.Height + 4,
+			Color: "#00000000", Radius: style.BorderRadius + 2,
+			BorderWidth: 2, BorderWidths: [4]float64{2, 2, 2, 2}, BorderColor: withOpacity("#2563eb", opacity), Clip: parentClip,
+		})
+	}
 	if box.Scrollbar != nil {
 		bar := box.Scrollbar
 		commands = append(commands, Command{Owner: owner, Kind: "rect", X: bar.X, Y: bar.ThumbY, Width: bar.Width, Height: bar.ThumbHeight, Color: withOpacity(bar.Color, opacity), Radius: bar.Width / 2, Clip: parentClip})

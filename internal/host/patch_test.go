@@ -200,7 +200,7 @@ func TestPatchNativeTreeFocusOnlyIsPaint(t *testing.T) {
 	}
 	x, y, w, h := before.X, before.Y, before.Width, before.Height
 	patchNativeFixture(t, app, nativeTreePatch{
-		FocusedID: 1,
+		FocusedID: 1, FocusVisibleID: 1,
 		Upserts:   nil,
 		Children:  map[string][]int{},
 	})
@@ -213,6 +213,9 @@ func TestPatchNativeTreeFocusOnlyIsPaint(t *testing.T) {
 	}
 	if app.nativeFocusedID != 1 {
 		t.Fatalf("focusedId = %d", app.nativeFocusedID)
+	}
+	if app.nativeFocusVisibleID != 1 {
+		t.Fatalf("focusVisibleId = %d", app.nativeFocusVisibleID)
 	}
 }
 

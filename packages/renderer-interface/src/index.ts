@@ -189,6 +189,7 @@ export interface AttachConfig {
 export interface NativeFrameInput {
   roots: NativeNode[]
   focusedId: number
+  focusVisibleId?: number
 }
 
 /** Flat node payload for patchTree; children are rebinding separately. */
@@ -196,6 +197,7 @@ export type NativeNodePatch = Omit<NativeNode, 'children'>
 
 export interface NativeTreePatch {
   focusedId: number
+  focusVisibleId?: number
   upserts: NativeNodePatch[]
   /** parentId -> ordered child ids; "0" means the frame roots. */
   children: Record<string, number[]>

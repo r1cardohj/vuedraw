@@ -30,6 +30,7 @@ describe('keyboard focus', () => {
     host.keyDown('Tab')
     await flushRender()
     expect(host.frames.at(-1)?.focusedId).toBe(first)
+    expect(host.frames.at(-1)?.focusVisibleId).toBe(first)
 
     host.keyDown('Tab')
     await flushRender()
@@ -71,6 +72,7 @@ describe('keyboard focus', () => {
     host.pointer('pointerdown', 0, 0, custom)
     await flushRender()
     expect(host.frames.at(-1)?.focusedId).toBe(custom)
+    expect(host.frames.at(-1)?.focusVisibleId).toBe(0)
     expect(events).toEqual(['focus:custom'])
 
     host.pointer('pointerdown', 0, 0, input)

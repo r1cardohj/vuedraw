@@ -67,6 +67,7 @@ type application struct {
 	nativeNodes           map[int]*ui.Node
 	nativeEnabled         bool
 	nativeFocusedID       int
+	nativeFocusVisibleID  int
 	nativeLayouts         map[int]nativeLayoutSignature
 	nativeAnimationFrames map[int]func(float64)
 	timerCallbacks        map[int]goja.Callable
