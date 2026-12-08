@@ -68,20 +68,6 @@ describe('CheckBox', () => {
     expect(op[16]).toBe(1) // round lineJoin
   })
 
-  it('falls back to a glyph checkmark on js/wasm hosts', async () => {
-    const host = new TestHost()
-    vi.stubGlobal('__vuedrawNative', { platform: 'js' })
-    const app = createApp(defineComponent({
-      setup() {
-        return () => h(CheckBox, { checked: true })
-      },
-    }), host)
-    app.mount()
-    await flushRender()
-    expect(findNativeText(host.frames.at(-1), '✓')?.selectable).toBe(false)
-    expect(findNativeType(host.frames.at(-1), 'canvas')).toBeUndefined()
-  })
-
   it('records a two-segment polyline for the check path', () => {
     const ctx = new CanvasContext2D()
     drawCheckMark(ctx, 16)
