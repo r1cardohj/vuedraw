@@ -3,6 +3,7 @@
 package host
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 	"unsafe"
@@ -155,5 +156,104 @@ func TestWindowsAccessibilityTree(t *testing.T) {
 	hr = windowsAccessibilityComCall(rootProvider, 4, uintptr(unsafe.Pointer(&focused)))
 	if int32(uint32(hr)) < 0 || focused == 0 || uiaElementOf(focused).node.ID != 2 {
 		t.Fatalf("GetFocus = %x, hr %#x", focused, hr)
+	}
+}
+
+func TestWindowsAccessibilityTextPattern(t *testing.T) {
+	app, err := newApplicationFromSource("app.js", `
+globalThis.accessibilityCalls = [];
+globalThis.__vuedrawDesktop = {
+  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {},
+  accessibilityAction(id, action, value) { globalThis.accessibilityCalls.push([id, action, value]); }
+};
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := &nativeWindow{app: app}
+	renderNativeFixture(t, app, []*ui.Node{{
+		ID: 1, Type: "input", Value: "A😀B", Style: ui.Style{Width: 100.0, Height: 30.0, FontSize: 16},
+		Accessibility: &ui.Accessibility{Label: "Name", Focusable: true, TabStop: true},
+	}})
+	host.accessibilityRoot()
+	defer host.destroyAccessibility()
+	provider := windowsAccessibilityQuery(host.accessibility.nodes[1].pointer(uiaSimple), &uiaIIDs[uiaText])
+	if provider == 0 {
+		t.Fatal("input has no Text pattern")
+	}
+
+	var document uintptr
+	if hr := windowsAccessibilityComCall(provider, 7, uintptr(unsafe.Pointer(&document))); int32(uint32(hr)) < 0 || document == 0 {
+		t.Fatalf("DocumentRange failed: %#x", hr)
+	}
+	readRange := func(r uintptr) string {
+		var text uintptr
+		hr := windowsAccessibilityComCall(r, 12, uintptr(^uint32(0)), uintptr(unsafe.Pointer(&text)))
+		if int32(uint32(hr)) < 0 {
+			t.Fatalf("GetText failed: %#x", hr)
+		}
+		return windowsUiaString(text)
+	}
+	if got := readRange(document); got != "A😀B" {
+		t.Fatalf("document text = %q", got)
+	}
+
+	var moved int32
+	hr := windowsAccessibilityComCall(document, 14, 0, 0, 1, uintptr(unsafe.Pointer(&moved)))
+	if int32(uint32(hr)) < 0 || moved != 1 {
+		t.Fatalf("move start = %d, hr %#x", moved, hr)
+	}
+	hr = windowsAccessibilityComCall(document, 14, 1, 0, ^uintptr(0), uintptr(unsafe.Pointer(&moved)))
+	if int32(uint32(hr)) < 0 || moved != -1 {
+		t.Fatalf("move end = %d, hr %#x", moved, hr)
+	}
+	if got := readRange(document); got != "😀" {
+		t.Fatalf("selected text = %q, want emoji", got)
+	}
+	if hr := windowsAccessibilityComCall(document, 16); int32(uint32(hr)) < 0 {
+		t.Fatalf("Select failed: %#x", hr)
+	}
+	calls := app.js.Get("accessibilityCalls").ToObject(app.js)
+	selection := calls.Get("0").ToObject(app.js)
+	var selected struct {
+		Start int `json:"start"`
+		End   int `json:"end"`
+	}
+	if err := json.Unmarshal([]byte(selection.Get("2").String()), &selected); err != nil {
+		t.Fatal(err)
+	}
+	if selection.Get("1").String() != "selectText" || selected.Start != 1 || selected.End != 3 {
+		t.Fatalf("selection action = %v", selection)
+	}
+
+	if hr := windowsAccessibilityComCall(document, 6, 6); int32(uint32(hr)) < 0 {
+		t.Fatalf("ExpandToEnclosingUnit failed: %#x", hr)
+	}
+	needle := windowsUiaBSTR("B")
+	var found uintptr
+	hr = windowsAccessibilityComCall(document, 8, needle, 0, 0, uintptr(unsafe.Pointer(&found)))
+	if int32(uint32(hr)) < 0 || found == 0 || readRange(found) != "B" {
+		t.Fatalf("FindText = %q, hr %#x", readRange(found), hr)
+	}
+	var rectangles uintptr
+	if hr := windowsAccessibilityComCall(found, 10, uintptr(unsafe.Pointer(&rectangles))); int32(uint32(hr)) < 0 || rectangles == 0 {
+		t.Fatalf("GetBoundingRectangles failed: %#x", hr)
+	}
+
+	app.nativeRoots[0].SelectionStart = 1
+	app.nativeRoots[0].SelectionEnd = 3
+	app.nativeUI.Render(app.nativeRoots, 1)
+	host.updateAccessibility(app.nativeUI.AccessibilityTree())
+	var selections uintptr
+	if hr := windowsAccessibilityComCall(provider, 3, uintptr(unsafe.Pointer(&selections))); int32(uint32(hr)) < 0 || selections == 0 {
+		t.Fatalf("GetSelection failed: %#x", hr)
+	}
+	index := int32(0)
+	var selectedRange uintptr
+	if hr, _, _ := uiaSafeArrayGetElement.Call(selections, uintptr(unsafe.Pointer(&index)), uintptr(unsafe.Pointer(&selectedRange))); int32(uint32(hr)) < 0 || selectedRange == 0 {
+		t.Fatalf("selection range failed: %#x", hr)
+	}
+	if got := readRange(selectedRange); got != "😀" {
+		t.Fatalf("current selection = %q, want emoji", got)
 	}
 }

@@ -21,6 +21,7 @@ const (
 	uiaInvoke
 	uiaToggle
 	uiaValue
+	uiaText
 	uiaInterfaceCount
 
 	uiaRootObjectID = -25
@@ -118,6 +119,7 @@ var (
 		windowsGUIDFromString("54fcb24b-e18e-47a2-b4d3-eccbe77599a2"),
 		windowsGUIDFromString("56d00bd0-c4f4-433c-a836-1a52a57e0892"),
 		windowsGUIDFromString("c7935180-6fb3-4201-b174-7df73adbf64a"),
+		windowsGUIDFromString("3589c92c-63f3-4367-99bb-ada653b77cf2"),
 	}
 )
 
@@ -237,6 +239,8 @@ func (e *windowsAccessibilityElement) supports(iface int) bool {
 		return (e.node.Role == "checkbox" || e.node.Role == "switch") && accessibilityActionSupported(e.node, "press")
 	case uiaValue:
 		return e.node.Role == "textField" && accessibilityActionSupported(e.node, "setValue")
+	case uiaText:
+		return e.node.Role == "textField" && !e.node.Multiline && accessibilityActionSupported(e.node, "selectText")
 	}
 	return false
 }
@@ -317,8 +321,7 @@ func (e *windowsAccessibilityElement) runtimeID() []int32 {
 	return []int32{3, int32(e.node.ID)}
 }
 
-func (e *windowsAccessibilityElement) screenRect() windowsUiaRect {
-	bounds := e.node.Bounds
+func (e *windowsAccessibilityElement) screenBounds(bounds ui.ClipRect) windowsUiaRect {
 	rect := windowsUiaRect{Left: bounds.X, Top: bounds.Y, Width: bounds.Width, Height: bounds.Height}
 	if clientToScreen == nil || e.tree.host.hwnd == 0 {
 		return rect
@@ -328,6 +331,10 @@ func (e *windowsAccessibilityElement) screenRect() windowsUiaRect {
 	rect.Left += float64(origin.X)
 	rect.Top += float64(origin.Y)
 	return rect
+}
+
+func (e *windowsAccessibilityElement) screenRect() windowsUiaRect {
+	return e.screenBounds(e.node.Bounds)
 }
 
 func windowsControlType(role string) int32 {
@@ -461,6 +468,8 @@ func initWindowsAccessibility() {
 				iface = uiaToggle
 			case 10002:
 				iface = uiaValue
+			case 10014:
+				iface = uiaText
 			}
 			if iface >= 0 && e.supports(iface) {
 				return windowsUiaOut(target, e, iface)
@@ -607,6 +616,7 @@ func initWindowsAccessibility() {
 			return windowsUiaOut(target, e.tree.nodes[e.tree.focus], uiaFragment)
 		}),
 	)
+	initWindowsTextProvider()
 	uiaVtables[uiaInvoke] = vtable(
 		callback(func(this uintptr) uintptr { return windowsUiaPerformAction(this, "press", "") }),
 	)
@@ -624,6 +634,7 @@ func initWindowsAccessibility() {
 			return uiaSOK
 		}),
 	)
+	uiaVtables[uiaText] = vtable(windowsTextProviderMethods()...)
 	uiaVtables[uiaValue] = vtable(
 		callback(func(this, value uintptr) uintptr {
 			return windowsUiaPerformAction(this, "setValue", windowsUiaString(value))
