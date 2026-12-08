@@ -184,6 +184,32 @@ it('downloads NSIS on request and retries with the cached compiler', async () =>
   expect(output).toBe(path.join(directory, 'dist', 'release', 'sample-app-1.2.3-windows-x64-setup.exe'))
 })
 
+it('reuses a downloaded NSIS compiler without requiring the flag again', async () => {
+  const { directory, executable } = await temporaryApplication()
+  const makensis = path.join(directory, 'node_modules', '.vuedraw', 'tools', 'nsis-3.11', 'Bin', 'makensis.exe')
+  await mkdir(path.dirname(makensis), { recursive: true })
+  await writeFile(makensis, 'cached compiler')
+  const commands: string[][] = []
+  const download = vi.fn(async () => '')
+  const output = await packageApplication({
+    appDirectory: directory,
+    appName: 'sample-app',
+    version: '1.2.3',
+    executablePath: executable,
+    platform: 'win32',
+    hostPlatform: 'win32',
+    downloadNsis: download,
+    async runCommand(command, args) {
+      if (command === 'makensis') throw new MissingCommandError('makensis was not found')
+      commands.push([command, ...args])
+    },
+  })
+  expect(commands).toHaveLength(1)
+  expect(commands[0]?.[0]).toBe(makensis)
+  expect(download).not.toHaveBeenCalled()
+  expect(output).toBe(path.join(directory, 'dist', 'release', 'sample-app-1.2.3-windows-x64-setup.exe'))
+})
+
 it('does not download the Windows NSIS distribution on another host', async () => {
   const { directory, executable } = await temporaryApplication()
   const download = vi.fn(async () => '')

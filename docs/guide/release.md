@@ -41,7 +41,7 @@ If the release output says that the Windows installer was skipped because `maken
 npm run release -- --install-nsis
 ```
 
-This downloads a pinned, checksum-verified NSIS distribution into the application's `node_modules/.vuedraw/tools` cache when `makensis` is missing, then creates the Windows installer. Subsequent releases reuse the cached tool. Automatic download is available only on Windows hosts and does not change the system `PATH`.
+This downloads a pinned, checksum-verified NSIS distribution into the application's `node_modules/.vuedraw/tools` cache when `makensis` is missing, then creates the Windows installer. Subsequent releases reuse the cached tool automatically, even without `--install-nsis`. Automatic download is available only on Windows hosts and does not change the system `PATH`.
 :::
 
 ## Application configuration
