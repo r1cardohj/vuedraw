@@ -32,13 +32,17 @@ Supported targets:
 Every target contains a standalone executable. Platform-specific packaging follows the available host tools:
 
 - **macOS:** targets produce a `.app` on every host. A compressed `.dmg` with an Applications shortcut is produced only on macOS; other hosts print a note and skip the disk image.
-- **Windows:** targets produce an NSIS `-setup.exe` installer on any host with `makensis` on `PATH`. The installer provides Start Menu and desktop shortcuts, an uninstaller, and per-user installation under `LOCALAPPDATA`. If NSIS is unavailable, the executable is kept and the installer is skipped with a note. On Windows, pass `--install-nsis` to download a pinned, checksum-verified NSIS distribution into the application's `node_modules/.vuedraw/tools` cache when `makensis` is missing:
+- **Windows:** targets produce an NSIS `-setup.exe` installer on any host with `makensis` on `PATH`. The installer provides Start Menu and desktop shortcuts, an uninstaller, and per-user installation under `LOCALAPPDATA`. If NSIS is unavailable, the executable is kept and the installer is skipped with a note. On macOS, install NSIS with `brew install makensis`.
 
-  ```bash
-  vuedraw release --install-nsis
-  ```
+::: tip Missing NSIS on Windows?
+If the release output says that the Windows installer was skipped because `makensis` is unavailable, rerun the release with automatic NSIS installation:
 
-  Automatic download is available only on Windows hosts and does not change the system `PATH`. Alternatively, install NSIS manually; on macOS, use `brew install makensis`.
+```bash
+npm run release -- --install-nsis
+```
+
+This downloads a pinned, checksum-verified NSIS distribution into the application's `node_modules/.vuedraw/tools` cache when `makensis` is missing, then creates the Windows installer. Subsequent releases reuse the cached tool. Automatic download is available only on Windows hosts and does not change the system `PATH`.
+:::
 
 ## Application configuration
 
