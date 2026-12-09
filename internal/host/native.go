@@ -280,6 +280,8 @@ func (app *application) renderNative() error {
 	dragPaint := app.nativeUI.TakeDragPaint()
 	if dragPaint {
 		frame = app.nativeUI.ReposeDrag()
+	} else if !app.layoutDirty && !app.paintOnly {
+		frame = app.nativeUI.RenderScroll()
 	} else if app.paintOnly && !app.layoutDirty {
 		frame = app.nativeUI.RenderPaint(app.nativeRoots, app.nativeFocusedID)
 	} else if app.layoutDirty && len(app.dirtyIDs) > 0 {
