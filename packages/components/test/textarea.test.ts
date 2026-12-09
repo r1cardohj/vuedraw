@@ -2,7 +2,7 @@ import { defineComponent, h, nextTick } from '@vue/runtime-core'
 import { describe, expect, it } from 'vitest'
 import { createApp, ref } from '@vuedraw/core'
 import { findNativeType, nativeText, TestHost } from '../../core/test/helpers'
-import { TextArea } from '../src/textarea'
+import { TextArea, type TextAreaExpose } from '../src/textarea'
 
 async function flushRender(): Promise<void> {
   await nextTick()
@@ -12,10 +12,12 @@ async function flushRender(): Promise<void> {
 function mountArea(initial = '') {
   const host = new TestHost()
   const value = ref(initial)
+  const areaRef = ref<TextAreaExpose | null>(null)
   const app = createApp(defineComponent({
     setup() {
       return () => h('view', { style: { width: 300, height: 200 } }, [
         h(TextArea, {
+          ref: areaRef,
           modelValue: value.value,
           'onUpdate:modelValue': (next: string) => { value.value = next },
           placeholder: 'Write markdown',
@@ -25,7 +27,7 @@ function mountArea(initial = '') {
     },
   }), host)
   app.mount()
-  return { host, value }
+  return { host, value, areaRef }
 }
 
 async function focus(host: TestHost): Promise<number> {
@@ -126,5 +128,55 @@ describe('TextArea', () => {
     host.keyDown('z', { ctrlKey: true })
     await flushRender()
     expect(value.value).toBe('a\nb')
+  })
+
+  it('exposes get/set selection and cursor offsets', async () => {
+    const { host, areaRef } = mountArea('hello world')
+    await focus(host)
+    const area = areaRef.value!
+    expect(area.getSelection()).toEqual({ start: 11, end: 11 })
+
+    area.setSelection(0, 5)
+    await flushRender()
+    const selected = findNativeType(host.frames.at(-1), 'textarea')!
+    expect(selected.selectionStart).toBe(0)
+    expect(selected.selectionEnd).toBe(5)
+    expect(area.getSelection()).toEqual({ start: 0, end: 5 })
+
+    area.setCursor(6)
+    await flushRender()
+    const collapsed = findNativeType(host.frames.at(-1), 'textarea')!
+    expect(collapsed.cursor).toBe(6)
+    expect(collapsed.selectionStart).toBe(6)
+    expect(collapsed.selectionEnd).toBe(6)
+    expect(area.getSelection()).toEqual({ start: 6, end: 6 })
+
+    area.setSelection(100, -3)
+    await flushRender()
+    expect(area.getSelection()).toEqual({ start: 0, end: 11 })
+  })
+
+  it('setValueAndSelection wraps a range without jumping the caret to the end', async () => {
+    const { host, value, areaRef } = mountArea('say hello')
+    await focus(host)
+    const area = areaRef.value!
+    area.setSelection(4, 9)
+    await flushRender()
+
+    const { start, end } = area.getSelection()
+    const wrapped = `${value.value.slice(0, start)}**${value.value.slice(start, end)}**${value.value.slice(end)}`
+    area.setValueAndSelection(wrapped, start, start + (end - start) + 4)
+    await flushRender()
+
+    expect(value.value).toBe('say **hello**')
+    const native = findNativeType(host.frames.at(-1), 'textarea')!
+    expect(native.selectionStart).toBe(4)
+    expect(native.selectionEnd).toBe(13)
+    expect(area.getSelection()).toEqual({ start: 4, end: 13 })
+
+    host.keyDown('z', { ctrlKey: true })
+    await flushRender()
+    expect(value.value).toBe('say hello')
+    expect(area.getSelection()).toEqual({ start: 4, end: 9 })
   })
 })
