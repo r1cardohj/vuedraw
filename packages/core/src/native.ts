@@ -1,4 +1,6 @@
 import type {
+  Accessibility,
+  AccessibilityRole,
   HostElement,
   NativeFrameInput,
   NativeNode,
@@ -7,6 +9,7 @@ import type {
   Style,
 } from '@vuedraw/renderer-interface'
 import { resolveStyle } from './styles'
+import { interactionProp, isFocusable } from './focus'
 
 /** Springs a draggable element's offset to a programmatic target (native). */
 export function dragTo(id: number, x: number, y: number): void {
@@ -23,6 +26,42 @@ export function resolveSelectable(value: unknown): boolean | null {
   if (typeof value === 'boolean') return value
   if (value === '') return true
   return null
+}
+
+function implicitRole(type: string): AccessibilityRole | undefined {
+  switch (type) {
+    case 'text': return 'text'
+    case 'button': return 'button'
+    case 'input':
+    case 'textarea': return 'textField'
+    case 'image': return 'image'
+    case 'scrollview': return 'scroll'
+  }
+  return undefined
+}
+
+function resolveAccessibility(element: HostElement): Accessibility | undefined {
+  const value = element.props.accessibility
+  const metadata = typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Accessibility
+    : undefined
+  const role = metadata?.role ?? implicitRole(element.type)
+  const disabled = interactionProp(element, 'disabled')
+  const focusable = interactionProp(element, 'focusable')
+  const tabStop = interactionProp(element, 'tabStop')
+  if (!metadata && !role && disabled === null && focusable === null && tabStop === null) return undefined
+  return {
+    role,
+    label: metadata?.label,
+    description: metadata?.description,
+    value: metadata?.value,
+    hidden: metadata?.hidden,
+    disabled: disabled ?? false,
+    checked: metadata?.checked,
+    expanded: metadata?.expanded,
+    focusable: isFocusable(element),
+    tabStop: tabStop ?? true,
+  }
 }
 
 function toPatch(node: NativeNode): NativeNodePatch {
@@ -52,6 +91,7 @@ function sameNodeFields(previous: NativeNodePatch, next: NativeNodePatch): boole
     && previous.selectionStart === next.selectionStart
     && previous.selectionEnd === next.selectionEnd
     && previous.selectable === next.selectable
+    && sameOptional(previous.accessibility, next.accessibility)
     && previous.scrollTop === next.scrollTop
     && previous.layout === next.layout
     && previous.rangeItemHeight === next.rangeItemHeight
@@ -102,6 +142,7 @@ export function countNativeNodes(frame: NativeFrameInput): number {
 export function serializeNativeFrame(
   root: HostElement,
   focused: HostElement | null,
+  focusVisible: HostElement | null,
   elements: Map<number, HostElement>,
   cache?: NativeSerializationCache,
 ): NativeFrameInput {
@@ -135,6 +176,7 @@ export function serializeNativeFrame(
       selectionStart: typeof element.props.selectionStart === 'number' ? element.props.selectionStart : 0,
       selectionEnd: typeof element.props.selectionEnd === 'number' ? element.props.selectionEnd : 0,
       selectable: resolveSelectable(element.props.selectable),
+      accessibility: resolveAccessibility(element),
       scrollTop: typeof element.props.scrollTop === 'number' ? element.props.scrollTop : 0,
       style: resolveStyle(element),
       layout: hasHandler(element.props.onLayout),
@@ -150,6 +192,7 @@ export function serializeNativeFrame(
   return {
     roots: root.children.flatMap((child) => child.kind === 'element' ? [serialize(child)] : []),
     focusedId: focused?.id ?? 0,
+    focusVisibleId: focusVisible?.id ?? 0,
   }
 }
 
@@ -205,10 +248,19 @@ export function diffNativeFrame(previous: NativeFrameInput, next: NativeFrameInp
     && removes.length === 0
     && Object.keys(children).length === 0
     && previous.focusedId === next.focusedId
+    && (previous.focusVisibleId ?? 0) === (next.focusVisibleId ?? 0)
   ) {
     return null
   }
-  return { focusedId: next.focusedId, upserts, children, removes }
+  return {
+    focusedId: next.focusedId,
+    ...((previous.focusVisibleId ?? 0) !== (next.focusVisibleId ?? 0)
+      ? { focusVisibleId: next.focusVisibleId ?? 0 }
+      : {}),
+    upserts,
+    children,
+    removes,
+  }
 }
 
 /** Whether a patch is large enough that a full renderTree is cheaper. */
@@ -265,8 +317,10 @@ export function applyNativeTreePatch(frame: NativeFrameInput, patch: NativeTreeP
     ? patchedRoots
     : frame.roots.map((root) => root.id).filter((id) => nodes.has(id))
 
+  const focusVisibleId = patch.focusVisibleId ?? frame.focusVisibleId
   return {
     focusedId: patch.focusedId,
+    ...(focusVisibleId === undefined ? {} : { focusVisibleId }),
     roots: bind(0, rootIds),
   }
 }

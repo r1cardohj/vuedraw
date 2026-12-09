@@ -27,6 +27,7 @@ function node(
     selectionStart = 0,
     selectionEnd = 0,
     selectable = null,
+    accessibility,
     scrollTop = 0,
     style = {},
     layout = false,
@@ -48,6 +49,7 @@ function node(
     selectionStart,
     selectionEnd,
     selectable,
+    accessibility,
     scrollTop,
     style,
     layout,
@@ -79,8 +81,8 @@ describe('serializeNativeFrame', () => {
     const root = host(0, 'root', {}, [tree])
     const cache = createNativeSerializationCache()
     const elements = new Map<number, HostElement>()
-    expect(serializeNativeFrame(root, null, elements, cache).roots[0]?.text).toBe('hello world')
-    expect(serializeNativeFrame(root, null, elements, cache).roots[0]?.text).toBe('hello world')
+    expect(serializeNativeFrame(root, null, null, elements, cache).roots[0]?.text).toBe('hello world')
+    expect(serializeNativeFrame(root, null, null, elements, cache).roots[0]?.text).toBe('hello world')
   })
 
   it('reuses clean subtrees and rebuilds only dirty paths', () => {
@@ -90,13 +92,13 @@ describe('serializeNativeFrame', () => {
     const root = host(0, 'root', {}, [tree])
     const cache = createNativeSerializationCache()
     const elements = new Map<number, HostElement>()
-    const first = serializeNativeFrame(root, null, elements, cache)
-    const second = serializeNativeFrame(root, null, elements, cache)
+    const first = serializeNativeFrame(root, null, null, elements, cache)
+    const second = serializeNativeFrame(root, null, null, elements, cache)
     expect(second.roots[0]).toBe(first.roots[0])
 
     left.props.value = 'changed'
     markNativeSerializationDirty(cache, left)
-    const third = serializeNativeFrame(root, null, elements, cache)
+    const third = serializeNativeFrame(root, null, null, elements, cache)
     expect(third.roots[0]).not.toBe(second.roots[0])
     expect(third.roots[0]!.children[0]).not.toBe(second.roots[0]!.children[0])
     expect(third.roots[0]!.children[1]).toBe(second.roots[0]!.children[1])
@@ -122,6 +124,21 @@ describe('diffNativeFrame', () => {
       children: {},
       removes: [],
     })
+  })
+
+  it('upserts accessibility changes', () => {
+    const previous = frame([node(1, 'button', {
+      text: 'Save', accessibility: { role: 'button', label: 'Save' },
+    })])
+    const next = frame([node(1, 'button', {
+      text: 'Save', accessibility: { role: 'button', label: 'Save document' },
+    })])
+    expect(diffNativeFrame(previous, next)?.upserts).toEqual([
+      expect.objectContaining({
+        id: 1,
+        accessibility: expect.objectContaining({ label: 'Save document' }),
+      }),
+    ])
   })
 
   it('upserts style changes', () => {
@@ -185,6 +202,21 @@ describe('diffNativeFrame', () => {
       children: {},
       removes: [],
     })
+  })
+
+  it('patches focus-visible changes independently of focus', () => {
+    const previous = frame([node(1, 'button', { text: 'Save' })], 1)
+    const next = frame([node(1, 'button', { text: 'Save' })], 1)
+    next.focusVisibleId = 1
+    const patch = diffNativeFrame(previous, next)
+    expect(patch).toEqual({
+      focusedId: 1,
+      focusVisibleId: 1,
+      upserts: [],
+      children: {},
+      removes: [],
+    })
+    expect(applyNativeTreePatch(previous, patch!)).toEqual(next)
   })
 
   it('upserts new nodes and root children', () => {

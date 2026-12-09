@@ -73,12 +73,17 @@ export const Button = defineComponent({
   inheritAttrs: false,
   emits: ['click'],
   setup(_, { attrs, emit, slots }) {
+    const disabled = () => attrs.disabled === true || attrs.disabled === ''
+    const click = (event: unknown) => {
+      if (!disabled()) emit('click', event)
+    }
+    const keyDown = (event: { key: string }) => {
+      if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') click(event)
+    }
     return () => h('button', {
       ...attrs,
-      onClick: (event: unknown) => {
-        if (attrs.disabled === true || attrs.disabled === '') return
-        emit('click', event)
-      },
+      onClick: click,
+      onKeydown: [attrs.onKeydown, keyDown],
     }, slots.default?.())
   },
 })

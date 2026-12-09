@@ -1,5 +1,6 @@
 import type {
   HostElement,
+  HostFocusEvent,
   HostKeyEvent,
   HostNode,
   HostPointerEvent,
@@ -33,13 +34,8 @@ function pointerHandlerName(type: HostPointerEvent['type']): string {
   }
 }
 
-export function findFocusable(element: HostElement | null): HostElement | null {
-  let current = element
-  while (current) {
-    if (current.type === 'input' || current.type === 'textarea') return current
-    current = current.parent
-  }
-  return null
+export function dispatchFocus(element: HostElement, type: HostFocusEvent['type']): void {
+  invokeHandler(element, type === 'focus' ? 'onFocus' : 'onBlur', { type, targetId: element.id })
 }
 
 export function dispatchNativePointer(element: HostElement | null, event: HostPointerEvent): void {
@@ -89,6 +85,22 @@ export function dispatchKey(element: HostElement, event: HostKeyEvent): boolean 
     current = current.parent
   }
   return false
+}
+
+export function dispatchNativeValue(element: HostElement, value: string): void {
+  let current: HostNode | null = element
+  while (current?.kind === 'element') {
+    if (invokeHandler(current, 'onNativeValue', value)) return
+    current = current.parent
+  }
+}
+
+export function dispatchNativeSelection(element: HostElement, selection: { start: number; end: number }): void {
+  let current: HostNode | null = element
+  while (current?.kind === 'element') {
+    if (invokeHandler(current, 'onNativeSelection', selection)) return
+    current = current.parent
+  }
 }
 
 export function dispatchTextInput(element: HostElement, text: string): void {

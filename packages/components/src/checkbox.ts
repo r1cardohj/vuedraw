@@ -57,7 +57,21 @@ export const CheckBox = defineComponent({
         ;(attrs.onClick as ((e: unknown) => void) | undefined)?.(event)
         toggle()
       }
-      return h('view', { ...attrs, style, onClick: click }, fill)
+      const keyDown = (event: { key: string }): void => {
+        if (event.key === ' ' || event.key === 'Spacebar') click(event)
+      }
+      const accessibility = typeof attrs.accessibility === 'object' && attrs.accessibility !== null && !Array.isArray(attrs.accessibility)
+        ? attrs.accessibility as Record<string, unknown>
+        : {}
+      return h('view', {
+        ...attrs,
+        style,
+        disabled: props.disabled,
+        focusable: attrs.focusable ?? true,
+        accessibility: { role: 'checkbox', checked: props.checked, ...accessibility },
+        onClick: click,
+        onKeydown: [attrs.onKeydown, keyDown],
+      }, fill)
     }
   },
 })

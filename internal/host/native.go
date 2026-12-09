@@ -84,8 +84,9 @@ func (app *application) markDirtyID(id int) {
 
 func (app *application) renderNativeTree(source string) error {
 	var input struct {
-		Roots     []*ui.Node `json:"roots"`
-		FocusedID int        `json:"focusedId"`
+		Roots          []*ui.Node `json:"roots"`
+		FocusedID      int        `json:"focusedId"`
+		FocusVisibleID int        `json:"focusVisibleId"`
 	}
 	if err := json.Unmarshal([]byte(source), &input); err != nil {
 		return fmt.Errorf("parse native UI tree: %w", err)
@@ -93,6 +94,7 @@ func (app *application) renderNativeTree(source string) error {
 	app.nativeEnabled = true
 	app.nativeRoots = input.Roots
 	app.nativeFocusedID = input.FocusedID
+	app.nativeFocusVisibleID = input.FocusVisibleID
 	app.layoutDirty = true
 	app.paintOnly = false
 	app.dirtyIDs = nil
@@ -115,6 +117,7 @@ type nativeNodePatch struct {
 	SelectionStart  int             `json:"selectionStart"`
 	SelectionEnd    int             `json:"selectionEnd"`
 	Selectable      *bool           `json:"selectable"`
+	Accessibility   *ui.Accessibility `json:"accessibility"`
 	ScrollTop       float64         `json:"scrollTop"`
 	Style           ui.Style        `json:"style"`
 	Layout          bool            `json:"layout"`
@@ -125,7 +128,8 @@ type nativeNodePatch struct {
 }
 
 type nativeTreePatch struct {
-	FocusedID int                `json:"focusedId"`
+	FocusedID      int            `json:"focusedId"`
+	FocusVisibleID int            `json:"focusVisibleId"`
 	Upserts   []nativeNodePatch  `json:"upserts"`
 	Children  map[string][]int   `json:"children"`
 	Removes   []int              `json:"removes"`
@@ -181,6 +185,7 @@ func (app *application) applyNativeUpsert(patch nativeNodePatch) {
 	node.SelectionStart = patch.SelectionStart
 	node.SelectionEnd = patch.SelectionEnd
 	node.Selectable = patch.Selectable
+	node.Accessibility = patch.Accessibility
 	node.ScrollTop = patch.ScrollTop
 	node.Style = patch.Style
 	node.Layout = patch.Layout
@@ -237,7 +242,7 @@ func (app *application) patchNativeTree(source string) error {
 	if len(patch.Children) > 0 || len(patch.Removes) > 0 {
 		app.layoutDirty = true
 	}
-	if patch.FocusedID != app.nativeFocusedID {
+	if patch.FocusedID != app.nativeFocusedID || patch.FocusVisibleID != app.nativeFocusVisibleID {
 		app.paintOnly = true
 	}
 	for _, upsert := range patch.Upserts {
@@ -266,6 +271,7 @@ func (app *application) patchNativeTree(source string) error {
 		app.dirtyIDs = nil
 	}
 	app.nativeFocusedID = patch.FocusedID
+	app.nativeFocusVisibleID = patch.FocusVisibleID
 	app.pruneCanvasPayloads()
 	app.applyCanvasPayloads()
 	return app.renderNative()
@@ -276,6 +282,7 @@ func (app *application) renderNative() error {
 		return nil
 	}
 	app.nativeUI.SetViewport(ui.Size(app.renderer.viewport))
+	app.nativeUI.SetFocusVisible(app.nativeFocusVisibleID)
 	var frame ui.Frame
 	dragPaint := app.nativeUI.TakeDragPaint()
 	if dragPaint {
@@ -331,6 +338,9 @@ func (app *application) renderNative() error {
 				return err
 			}
 		}
+	}
+	if surface, ok := app.nativeSurface.(accessibilitySurface); ok {
+		surface.updateAccessibility(app.nativeUI.AccessibilityTree())
 	}
 	drags := app.nativeUI.TakeDragEvents()
 	if app.dragEvent != nil {

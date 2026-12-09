@@ -13,12 +13,15 @@ import {
   dispatchKey,
   dispatchNativeLayout,
   dispatchNativePointer,
+  dispatchNativeSelection,
+  dispatchNativeValue,
   dispatchNativeWheel,
   dispatchTextInput,
   dispatchTransitionEnd,
   dispatchDrag,
-  findFocusable,
+  dispatchFocus,
 } from './events'
+import { autoFocusTarget, contains, dialogScope, findFocusable, isDisabled, isFocusable, tabStops } from './focus'
 import {
   clearNativeSerializationCache,
   countNativeNodes,
@@ -51,11 +54,13 @@ function isAttached(root: HostElement, element: HostElement): boolean {
 function createVueRenderer(
   invalidate: (element?: HostElement) => void,
   forget: (element: HostElement) => void,
+  focus: (element: HostElement) => void,
+  blur: (element: HostElement) => void,
 ) {
   return createRenderer<HostNode, HostElement>({
   createElement(type): HostElement {
     invalidate()
-    return {
+    const element: HostElement = {
       id: nextHostElementID++,
       kind: 'element',
       type,
@@ -63,6 +68,9 @@ function createVueRenderer(
       children: [],
       parent: null,
     }
+    element.focus = () => { focus(element) }
+    element.blur = () => { blur(element) }
+    return element
   },
   createText(text): HostText {
     return { kind: 'text', text, parent: null }
@@ -134,17 +142,81 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   let mounted = false
   let scheduled = false
   let focused: HostElement | null = null
+  let focusVisible = false
+  let activeDialog: HostElement | null = null
+  let focusBeforeDialog: HostElement | null = null
   let captured: HostElement | null = null
   let lastFrame: NativeFrameInput | null = null
   let forceFullTree = true
   const nativeElements = new Map<number, HostElement>()
   const serializationCache = createNativeSerializationCache()
+  const autoFocused = new WeakSet<HostElement>()
+
+  const setFocused = (next: HostElement | null, visible: boolean) => {
+    const nextVisible = next !== null && visible
+    if (focused === next) {
+      if (focusVisible !== nextVisible) {
+        focusVisible = nextVisible
+        invalidate()
+      }
+      return
+    }
+    const previous = focused
+    focused = next
+    focusVisible = nextVisible
+    if (previous) dispatchFocus(previous, 'blur')
+    if (focused) dispatchFocus(focused, 'focus')
+    invalidate()
+  }
+
+  const requestFocus = (element: HostElement): boolean => {
+    if (!mounted || !isAttached(root, element) || !isFocusable(element)) return false
+    if (activeDialog && !contains(activeDialog, element)) return false
+    setFocused(element, focusVisible)
+    return true
+  }
+
+  const moveFocus = (backwards: boolean) => {
+    const stops = tabStops(root)
+    if (stops.length === 0) {
+      setFocused(null, false)
+      return
+    }
+    const current = focused ? stops.indexOf(focused) : -1
+    const offset = backwards ? -1 : 1
+    const start = current < 0 ? (backwards ? 0 : -1) : current
+    setFocused(stops[(start + offset + stops.length) % stops.length] ?? null, true)
+  }
 
   const render = () => {
     if (!mounted) return
-    if (focused && !isAttached(root, focused)) focused = null
+    const nextDialog = dialogScope(root)
+    if (nextDialog !== activeDialog) {
+      if (nextDialog) {
+        if (!activeDialog) focusBeforeDialog = focused
+        activeDialog = nextDialog
+        setFocused(tabStops(root)[0] ?? findFocusable(nextDialog), focusVisible)
+      } else {
+        activeDialog = null
+        const restore = focusBeforeDialog && isAttached(root, focusBeforeDialog) && isFocusable(focusBeforeDialog)
+          ? focusBeforeDialog
+          : null
+        focusBeforeDialog = null
+        setFocused(restore, focusVisible)
+      }
+    } else if (activeDialog && (!focused || !contains(activeDialog, focused))) {
+      setFocused(tabStops(root)[0] ?? findFocusable(activeDialog), focusVisible)
+    }
+    const autoFocus = autoFocusTarget(root)
+    if (autoFocus && !autoFocused.has(autoFocus) && requestFocus(autoFocus)) {
+      autoFocused.add(autoFocus)
+    }
+    if (focused && (!isAttached(root, focused) || !isFocusable(focused))) {
+      focused = null
+      focusVisible = false
+    }
     if (captured && !isAttached(root, captured)) captured = null
-    const frame = serializeNativeFrame(root, focused, nativeElements, serializationCache)
+    const frame = serializeNativeFrame(root, focused, focusVisible ? focused : null, nativeElements, serializationCache)
     if (forceFullTree || !lastFrame) {
       host.renderTree(frame)
       forceFullTree = false
@@ -179,7 +251,14 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
       if (child.kind === 'element') forget(child)
     }
   }
-  const vueApp = createVueRenderer(invalidate, forget).createApp(component)
+  const vueApp = createVueRenderer(
+    invalidate,
+    forget,
+    (element) => { requestFocus(element) },
+    (element) => {
+      if (focused === element) setFocused(null, focusVisible)
+    },
+  ).createApp(component)
   const mount = vueApp.mount.bind(vueApp)
   const app = vueApp as VuedrawApp
 
@@ -192,8 +271,9 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
     updatePointer(event, path)
     if (event.type === 'pointerdown') {
       captured = target
-      focused = findFocusable(captured)
-      invalidate()
+      if (!activeDialog || contains(activeDialog, target)) {
+        setFocused(findFocusable(captured), false)
+      }
     }
     if (captured && !isAttached(root, captured)) captured = null
     dispatchNativePointer(captured ?? target, event)
@@ -203,6 +283,16 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
     dispatchNativeWheel(nativeElements.get(event.targetId ?? 0) ?? null, event)
   })
   host.setKeyHandler((event) => {
+    if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey) {
+      // TextArea soft-indent (markdown) consumes Tab; other controls use focus traversal.
+      // Cannot dispatchKey-first for all nodes: any onKeydown would swallow Tab (invokeHandler).
+      if (focused?.type === 'textarea' && !isDisabled(focused)) {
+        dispatchKey(focused, event)
+        return
+      }
+      moveFocus(event.shiftKey)
+      return
+    }
     if (focused && dispatchKey(focused, event)) return
     dispatchGlobalKey(event)
   })
@@ -218,6 +308,23 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   })
   host.setDragEventHandler((id, event) => {
     dispatchDrag(nativeElements.get(id) ?? null, event)
+  })
+  host.setAccessibilityActionHandler((id, action, value) => {
+    const element = nativeElements.get(id)
+    if (!element || isDisabled(element)) return
+    if (action === 'focus') {
+      element.focus?.()
+    } else if (action === 'press') {
+      element.focus?.()
+      dispatchNativePointer(element, { type: 'click', x: 0, y: 0, targetId: id })
+    } else if (action === 'setValue') {
+      element.focus?.()
+      dispatchNativeValue(element, value)
+    } else if (action === 'selectText') {
+      const selection = JSON.parse(value) as { start: number; end: number }
+      element.focus?.()
+      dispatchNativeSelection(element, selection)
+    }
   })
   const unsubscribeStyles = onStylesChange(() => {
     clearNativeSerializationCache(serializationCache)

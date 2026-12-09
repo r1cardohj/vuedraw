@@ -56,6 +56,7 @@ type nativeWindow struct {
 	closed         bool
 	menuState      *darwinMenuState
 	trayController *darwinTrayController
+	accessibility  *darwinAccessibility
 }
 
 var darwinAppDelegate objc.ID
@@ -98,6 +99,12 @@ func registerCocoaClasses() error {
 				{Cmd: selector("characterIndexForPoint:"), Fn: cocoaCharacterIndex},
 				{Cmd: selector("firstRectForCharacterRange:actualRange:"), Fn: cocoaFirstRect},
 				{Cmd: selector("doCommandBySelector:"), Fn: cocoaDoCommand},
+				{Cmd: selector("isAccessibilityElement"), Fn: cocoaAccessibilityViewElement},
+				{Cmd: selector("accessibilityRole"), Fn: cocoaAccessibilityViewRole},
+				{Cmd: selector("accessibilityChildren"), Fn: cocoaAccessibilityChildren},
+				{Cmd: selector("accessibilityChildrenInNavigationOrder"), Fn: cocoaAccessibilityChildren},
+				{Cmd: selector("accessibilityFocusedUIElement"), Fn: cocoaAccessibilityFocusedUIElement},
+				{Cmd: selector("accessibilityHitTest:"), Fn: cocoaAccessibilityHitTest},
 			},
 		)
 		if err != nil {
@@ -454,6 +461,7 @@ func (host *nativeWindow) close() {
 	host.frameDirty = false
 	host.app.cancelAnimationFrames()
 	host.app.cancelTimers()
+	host.destroyAccessibility()
 	host.app.nativeUI.Close()
 	if host.gpu != nil {
 		host.gpu.close()

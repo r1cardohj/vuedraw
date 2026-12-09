@@ -7,6 +7,7 @@
         v-model="draft"
         class="task-input"
         placeholder="What needs to be done?"
+        :accessibility="{ label: 'New task' }"
         @enter="addTodo"
       />
       <Button class="add" @click="addTodo">Add</Button>
@@ -14,9 +15,18 @@
     <VirtualList class="list" :items="todos" :item-height="68" :item-key="todoKey">
       <template #default="{ item: todo }">
         <View class="todo-row">
-          <CheckBox v-model:checked="todo.done" />
+          <CheckBox
+            v-model:checked="todo.done"
+            :accessibility="{ label: `Mark ${todo.text} as completed` }"
+          />
           <Text :class="todo.done ? 'todo-text done' : 'todo-text'">{{ todo.text }}</Text>
-          <Button class="delete" @click="removeTodo(todo.id)">Delete</Button>
+          <Button
+            class="delete"
+            :accessibility="{ label: `Delete ${todo.text}` }"
+            @click="removeTodo(todo.id)"
+          >
+            Delete
+          </Button>
         </View>
       </template>
       <template #empty>

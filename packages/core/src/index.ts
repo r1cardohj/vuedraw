@@ -32,7 +32,11 @@ export { usePresence, type Presence, type PresenceStage } from './presence'
 export { usePointer, type PointerSnapshot } from './pointer'
 export { onKeydown, type KeydownListener } from './keys'
 export type {
+  Accessibility,
+  AccessibilityAction,
+  AccessibilityRole,
   HostElement,
+  HostFocusEvent,
   HostKeyEvent,
   HostPointerEvent,
   HostWheelEvent,

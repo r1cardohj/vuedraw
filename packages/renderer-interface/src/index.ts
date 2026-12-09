@@ -98,6 +98,8 @@ export interface HostElement {
   props: Record<string, unknown>
   children: HostNode[]
   parent: HostElement | null
+  focus?: () => void
+  blur?: () => void
 }
 
 export interface HostText {
@@ -137,6 +139,21 @@ export interface HostDragEvent {
   vy: number
 }
 
+export type AccessibilityRole = 'group' | 'text' | 'button' | 'checkbox' | 'switch' | 'textField' | 'dialog' | 'image' | 'link' | 'scroll'
+
+export interface Accessibility {
+  role?: AccessibilityRole
+  label?: string
+  description?: string
+  value?: string
+  hidden?: boolean
+  disabled?: boolean
+  checked?: boolean
+  expanded?: boolean
+  focusable?: boolean
+  tabStop?: boolean
+}
+
 export interface NativeNode {
   id: number
   type: string
@@ -150,6 +167,7 @@ export interface NativeNode {
   selectionStart: number
   selectionEnd: number
   selectable: boolean | null
+  accessibility?: Accessibility
   scrollTop: number
   style: Style
   layout: boolean
@@ -173,6 +191,7 @@ export interface AttachConfig {
 export interface NativeFrameInput {
   roots: NativeNode[]
   focusedId: number
+  focusVisibleId?: number
 }
 
 /** Flat node payload for patchTree; children are rebinding separately. */
@@ -180,6 +199,7 @@ export type NativeNodePatch = Omit<NativeNode, 'children'>
 
 export interface NativeTreePatch {
   focusedId: number
+  focusVisibleId?: number
   upserts: NativeNodePatch[]
   /** parentId -> ordered child ids; "0" means the frame roots. */
   children: Record<string, number[]>
@@ -228,6 +248,13 @@ export interface HostKeyEvent {
   shiftKey: boolean
 }
 
+export interface HostFocusEvent {
+  type: 'focus' | 'blur'
+  targetId?: number
+}
+
+export type AccessibilityAction = 'focus' | 'press' | 'setValue' | 'selectText'
+
 export interface RenderHost {
   setPointerHandler(handler: (event: HostPointerEvent) => void): void
   setWheelHandler(handler: (event: HostWheelEvent) => void): void
@@ -239,4 +266,5 @@ export interface RenderHost {
   setLayoutHandler(handler: (id: number, event: LayoutEvent) => void): void
   setTransitionEndHandler(handler: (id: number) => void): void
   setDragEventHandler(handler: (id: number, event: HostDragEvent) => void): void
+  setAccessibilityActionHandler(handler: (id: number, action: AccessibilityAction, value: string) => void): void
 }

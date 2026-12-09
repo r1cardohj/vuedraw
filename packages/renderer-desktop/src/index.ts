@@ -1,4 +1,5 @@
 import type {
+  AccessibilityAction,
   HostKeyEvent,
   HostPointerEvent,
   HostWheelEvent,
@@ -34,6 +35,7 @@ declare global {
     layout(id: number, event: string): void
     transitionEnd(id: number): void
     dragEvent(id: number, event: string): void
+    accessibilityAction(id: number, action: AccessibilityAction, value: string): void
   }
 }
 
@@ -46,6 +48,7 @@ class DesktopHost implements RenderHost {
   private layoutHandler: ((id: number, event: LayoutEvent) => void) | null = null
   private transitionEndHandler: ((id: number) => void) | null = null
   private dragEventHandler: ((id: number, event: HostDragEvent) => void) | null = null
+  private accessibilityActionHandler: ((id: number, action: AccessibilityAction, value: string) => void) | null = null
 
   setPointerHandler(handler: (event: HostPointerEvent) => void): void {
     this.pointerHandler = handler
@@ -87,6 +90,10 @@ class DesktopHost implements RenderHost {
     this.dragEventHandler = handler
   }
 
+  setAccessibilityActionHandler(handler: (id: number, action: AccessibilityAction, value: string) => void): void {
+    this.accessibilityActionHandler = handler
+  }
+
   dispatchPointer(type: HostPointerEvent['type'], x: number, y: number, targetId?: number, textOffset?: number, clickCount?: number): void {
     this.pointerHandler?.({
       type,
@@ -124,6 +131,10 @@ class DesktopHost implements RenderHost {
 
   dragEvent(id: number, event: string): void {
     this.dragEventHandler?.(id, JSON.parse(event) as HostDragEvent)
+  }
+
+  accessibilityAction(id: number, action: AccessibilityAction, value: string): void {
+    this.accessibilityActionHandler?.(id, action, value)
   }
 }
 
@@ -179,6 +190,7 @@ export function createDesktopHost(): RenderHost {
     layout: (id, event) => host.layout(id, event),
     transitionEnd: (id) => host.transitionEnd(id),
     dragEvent: (id, event) => host.dragEvent(id, event),
+    accessibilityAction: (id, action, value) => host.accessibilityAction(id, action, value),
   }
   globalThis.console = {
     log: (...values: unknown[]) => globalThis.__vuedrawNative.log('log', values.join(' ')),

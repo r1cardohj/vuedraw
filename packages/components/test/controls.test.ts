@@ -38,6 +38,38 @@ afterEach(() => {
 })
 
 describe('CheckBox', () => {
+  it('exposes checkbox semantics and toggles with Space', async () => {
+    const host = new TestHost()
+    const checked = ref(false)
+    const change = vi.fn()
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h(CheckBox, {
+          checked: checked.value,
+          'onUpdate:checked': (value: boolean) => { checked.value = value },
+          onChange: change,
+          accessibility: { label: 'Accept terms' },
+        })
+      },
+    }), host)
+    app.mount()
+
+    const checkbox = host.frames.at(-1)!.roots[0]!
+    expect(checkbox.accessibility).toMatchObject({
+      role: 'checkbox', label: 'Accept terms', checked: false, focusable: true,
+    })
+    host.keyDown('Tab')
+    await flushRender()
+    expect(host.frames.at(-1)?.focusedId).toBe(checkbox.id)
+
+    host.keyDown(' ')
+    await flushRender()
+    expect(checked.value).toBe(true)
+    expect(change).toHaveBeenCalledWith(true)
+    expect(host.frames.at(-1)?.roots[0]?.accessibility).toMatchObject({ checked: true })
+    app.unmount()
+  })
+
   it('draws a round-cap vector checkmark instead of a Unicode glyph', async () => {
     const host = new TestHost()
     vi.stubGlobal('__vuedrawNative', {

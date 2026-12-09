@@ -33,6 +33,7 @@ type application struct {
 	layout                goja.Callable
 	transitionEnd         goja.Callable
 	dragEvent             goja.Callable
+	accessibilityAction   goja.Callable
 	menuClick             goja.Callable
 	renderer              *renderer
 	invalidate            func()
@@ -67,6 +68,7 @@ type application struct {
 	nativeNodes           map[int]*ui.Node
 	nativeEnabled         bool
 	nativeFocusedID       int
+	nativeFocusVisibleID  int
 	nativeLayouts         map[int]nativeLayoutSignature
 	nativeAnimationFrames map[int]func(float64)
 	timerCallbacks        map[int]goja.Callable
@@ -512,6 +514,7 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	app.layout, _ = goja.AssertFunction(desktop.Get("layout"))
 	app.transitionEnd, _ = goja.AssertFunction(desktop.Get("transitionEnd"))
 	app.dragEvent, _ = goja.AssertFunction(desktop.Get("dragEvent"))
+	app.accessibilityAction, _ = goja.AssertFunction(desktop.Get("accessibilityAction"))
 	app.menuClick, _ = goja.AssertFunction(desktop.Get("menuClick"))
 	if app.nativeEnabled {
 		return app.renderNative()

@@ -19,8 +19,22 @@ export const Dialog = defineComponent({
   setup(props, { emit }) {
     const { present, stage, settle } = usePresence(() => props.modelValue)
     const close = () => emit('update:modelValue', false)
+    const keyDown = (event: { key: string }, action?: () => void) => {
+      if (event.key === 'Escape') {
+        emit('cancel')
+        close()
+      } else if (action && (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar')) {
+        action()
+      }
+    }
+    // Keep a flex `view` chrome (not host `button`): buttons are text leaves, so
+    // alignItems/justifyContent never center a label, and default white ink made
+    // Cancel invisible. Focusable + role=button preserve keyboard/AT without
+    // that paint path.
     const button = (label: string, background: string, color: string, onClick: () => void): VNode =>
       h('view', {
+        focusable: true,
+        accessibility: { role: 'button', label },
         style: {
           flexGrow: 1,
           height: 30,
@@ -30,6 +44,7 @@ export const Dialog = defineComponent({
           justifyContent: 'center',
         },
         onClick,
+        onKeydown: (event: { key: string }) => { keyDown(event, onClick) },
       }, [h('text', { style: { fontSize: 13, fontWeight: 600, color } }, label)])
     return (): VNode | null => {
       if (!present.value) return null
@@ -68,6 +83,14 @@ export const Dialog = defineComponent({
           },
         }, [
           h('view', {
+            focusable: true,
+            tabStop: false,
+            accessibility: {
+              role: 'dialog',
+              label: props.title,
+              description: props.message,
+            },
+            onKeydown: (event: { key: string }) => { keyDown(event) },
             style: {
               pointerEvents: 'auto',
               width: 300,

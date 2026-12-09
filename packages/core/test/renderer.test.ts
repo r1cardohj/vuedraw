@@ -128,6 +128,48 @@ describe('createApp', () => {
     app.unmount()
   })
 
+  it('serializes implicit and custom accessibility metadata', () => {
+    const host = new TestHost()
+    const component = defineComponent({
+      setup() {
+        return () => h('view', [
+          h('button', 'Save'),
+          h('input', { placeholder: 'Name' }),
+          h('view', {
+            focusable: true,
+            tabStop: false,
+            accessibility: {
+              role: 'checkbox',
+              label: 'Accept terms',
+              description: 'Required to continue',
+              checked: false,
+            },
+          }),
+        ])
+      },
+    })
+    const app = createApp(component, host)
+    app.mount()
+
+    const root = host.frames.at(-1)?.roots[0]
+    expect(root?.accessibility).toBeUndefined()
+    expect(root?.children[0]?.accessibility).toMatchObject({
+      role: 'button', focusable: true, tabStop: true,
+    })
+    expect(root?.children[1]?.accessibility).toMatchObject({
+      role: 'textField', focusable: true,
+    })
+    expect(root?.children[2]?.accessibility).toMatchObject({
+      role: 'checkbox',
+      label: 'Accept terms',
+      description: 'Required to continue',
+      checked: false,
+      focusable: true,
+      tabStop: false,
+    })
+    app.unmount()
+  })
+
   it('connects native clicks to component handlers and redraws after resizing', async () => {
     const host = new TestHost()
     const count = ref(0)

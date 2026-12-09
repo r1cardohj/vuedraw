@@ -19,6 +19,7 @@ import (
 
 const (
 	wmDestroy                  = 0x0002
+	wmGetObject                = 0x003d
 	wmSize                     = 0x0005
 	wmGetMinMaxInfo            = 0x0024
 	wmPaint                    = 0x000f
@@ -99,6 +100,7 @@ var (
 	getCapture               func() uintptr
 	setFocus                 func(uintptr) uintptr
 	getWindowRect            func(uintptr, *nativeRect) int32
+	clientToScreen           func(uintptr, *nativePoint) int32
 	screenToClient           func(uintptr, *nativePoint) int32
 	invalidateRect           func(uintptr, uintptr, int32) int32
 	beginPaint               func(uintptr, *nativePaint) uintptr
@@ -258,6 +260,7 @@ type nativeWindow struct {
 	frameDirty     bool
 	frameScheduled bool
 	menuState      *windowsMenuState
+	accessibility  *windowsAccessibility
 }
 
 var (
@@ -687,6 +690,7 @@ func registerNativeFunctions() error {
 		{"user32", &getCapture, "GetCapture"},
 		{"user32", &setFocus, "SetFocus"},
 		{"user32", &getWindowRect, "GetWindowRect"},
+		{"user32", &clientToScreen, "ClientToScreen"},
 		{"user32", &screenToClient, "ScreenToClient"},
 		{"user32", &invalidateRect, "InvalidateRect"},
 		{"user32", &beginPaint, "BeginPaint"},
@@ -1126,6 +1130,11 @@ func (host *nativeWindow) wheel(hwnd uintptr, wParam, lParam uintptr) {
 
 func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lParam uintptr) uintptr {
 	switch message {
+	case wmGetObject:
+		if result, ok := host.getAccessibilityObject(wParam, lParam); ok {
+			return result
+		}
+		return defWindowProcW(hwnd, message, wParam, lParam)
 	case wmGetMinMaxInfo:
 		// WM_GETMINMAXINFO supplies lParam as a MINMAXINFO pointer.
 		info := (*nativeMinMaxInfo)(unsafe.Add(unsafe.Pointer(nil), lParam))
@@ -1382,6 +1391,7 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 		return 0
 	case wmDestroy:
 		windowsHosts.Delete(hwnd)
+		host.destroyAccessibility()
 		host.hwnd = 0
 		if host.primary {
 			if host.app.nativeTray != nil {
