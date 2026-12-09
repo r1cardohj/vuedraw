@@ -90,7 +90,7 @@ func classifyUpsert(existing *ui.Node, patch nativeNodePatch) (layoutDirty, pain
 	}
 	if existing.Type != patch.Type ||
 		existing.Src != patch.Src ||
-		existing.Text != patch.Text ||
+		(patch.Type == "text" || patch.Type == "button") && existing.Text != patch.Text ||
 		existing.Value != patch.Value ||
 		existing.Placeholder != patch.Placeholder ||
 		existing.Spans != patch.Spans ||

@@ -29,13 +29,17 @@ func TestClassifyUpsertPaintVersusLayout(t *testing.T) {
 		t.Fatal("width change should be layout dirty")
 	}
 
-	text := nativeNodePatch{
-		ID: 1, Type: "view", Text: "Yo",
-		Style: existing.Style,
-	}
-	layoutDirty, _ = classifyUpsert(existing, text)
+	textExisting := &ui.Node{ID: 1, Type: "text", Text: "Hi", Style: existing.Style}
+	text := nativeNodePatch{ID: 1, Type: "text", Text: "Yo", Style: existing.Style}
+	layoutDirty, _ = classifyUpsert(textExisting, text)
 	if !layoutDirty {
 		t.Fatal("text change should be layout dirty")
+	}
+
+	aggregate := nativeNodePatch{ID: 1, Type: "view", Text: "Yo", Style: existing.Style}
+	layoutDirty, paintDirty = classifyUpsert(existing, aggregate)
+	if layoutDirty || paintDirty {
+		t.Fatalf("view aggregate text should not dirty rendering: layout=%v paint=%v", layoutDirty, paintDirty)
 	}
 }
 

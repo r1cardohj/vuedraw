@@ -1,6 +1,5 @@
 import type {
   HostElement,
-  HostNode,
   NativeFrameInput,
   NativeNode,
   NativeNodePatch,
@@ -13,12 +12,6 @@ import { resolveStyle } from './styles'
 export function dragTo(id: number, x: number, y: number): void {
   const bridge = (globalThis as { __vuedrawNative?: { dragTo?(id: number, x: number, y: number): void } }).__vuedrawNative
   bridge?.dragTo?.(id, x, y)
-}
-
-function text(node: HostNode): string {
-  if (node.kind === 'text') return node.text
-  if (node.kind === 'comment') return ''
-  return node.children.map(text).join('')
 }
 
 function hasHandler(value: unknown): boolean {
@@ -119,12 +112,22 @@ export function serializeNativeFrame(
     const version = cache?.versions.get(element) ?? 0
     const cached = cache?.nodes.get(element)
     if (cached?.version === version) return cached.node
+    const children: NativeNode[] = []
+    let content = ''
+    for (const child of element.children) {
+      if (child.kind === 'text') content += child.text
+      else if (child.kind === 'element') {
+        const serialized = serialize(child)
+        children.push(serialized)
+        content += serialized.text
+      }
+    }
     const node: NativeNode = {
       id,
       type: element.type,
       src: typeof element.props.src === 'string' ? element.props.src : '',
       canvas: typeof element.props.canvas === 'string' ? element.props.canvas : '',
-      text: text(element),
+      text: content,
       value: typeof element.props.value === 'string' ? element.props.value : '',
       placeholder: typeof element.props.placeholder === 'string' ? element.props.placeholder : '',
       spans: typeof element.props.spans === 'string' ? element.props.spans : '',
@@ -139,7 +142,7 @@ export function serializeNativeFrame(
       rangeOverscan: typeof element.props.rangeOverscan === 'number' ? element.props.rangeOverscan : 0,
       drag: (element.props.drag ?? undefined) as NativeNode['drag'],
       attach: (element.props.attach ?? undefined) as NativeNode['attach'],
-      children: element.children.flatMap((child) => child.kind === 'element' ? [serialize(child)] : []),
+      children,
     }
     cache?.nodes.set(element, { version, node })
     return node

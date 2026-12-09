@@ -70,6 +70,19 @@ function host(id: number, type: string, props: Record<string, unknown> = {}, chi
 }
 
 describe('serializeNativeFrame', () => {
+  it('preserves aggregate text order with cached children', () => {
+    const nested = host(2, 'text')
+    nested.children = [{ kind: 'text', text: 'world', parent: nested }]
+    const tree = host(1, 'view', {}, [nested])
+    tree.children.unshift({ kind: 'text', text: 'hello ', parent: tree })
+    tree.children.push({ kind: 'comment', text: 'ignored', parent: tree })
+    const root = host(0, 'root', {}, [tree])
+    const cache = createNativeSerializationCache()
+    const elements = new Map<number, HostElement>()
+    expect(serializeNativeFrame(root, null, elements, cache).roots[0]?.text).toBe('hello world')
+    expect(serializeNativeFrame(root, null, elements, cache).roots[0]?.text).toBe('hello world')
+  })
+
   it('reuses clean subtrees and rebuilds only dirty paths', () => {
     const left = host(2, 'input', { value: 'A' })
     const right = host(3, 'input', { value: 'B' })
