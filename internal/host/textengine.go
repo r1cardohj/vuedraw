@@ -161,6 +161,12 @@ func (r *renderer) drawTextNative(target *image.RGBA, command renderCommand) {
 	}
 }
 
+func textLineVisible(line *text.Line, offsetY, top, bottom float64) bool {
+	lineTop := offsetY + float64(line.Y)
+	lineBottom := lineTop + float64(line.Height)
+	return lineBottom > top && lineTop < bottom
+}
+
 func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand) {
 	params := text.Params{Text: command.Text, Style: textStyle(command.FontSize, command.FontWeight, command.LineHeight), KeepSpaces: true}
 	if command.Width > 0 {
@@ -179,6 +185,9 @@ func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand)
 	offsetY := command.Y - float64(layout.Lines[0].Baseline)
 	for i := range layout.Lines {
 		line := &layout.Lines[i]
+		if !textLineVisible(line, offsetY, float64(bounds.Min.Y), float64(bounds.Max.Y)) {
+			continue
+		}
 		for _, box := range spanBoxCommands(command, line, spans, offsetY) {
 			drawRect(target, box)
 		}

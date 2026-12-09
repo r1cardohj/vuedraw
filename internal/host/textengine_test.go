@@ -11,6 +11,27 @@ import (
 	"github.com/r1cardohj/vuedraw/internal/text"
 )
 
+func TestTextLineVisible(t *testing.T) {
+	line := &text.Line{Y: 20, Height: 20}
+	for _, test := range []struct {
+		name        string
+		top, bottom float64
+		want        bool
+	}{
+		{name: "inside", top: 0, bottom: 600, want: true},
+		{name: "above", top: 0, bottom: 120, want: false},
+		{name: "below", top: 140, bottom: 200, want: false},
+		{name: "overlap above", top: 0, bottom: 121, want: true},
+		{name: "overlap below", top: 139, bottom: 200, want: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := textLineVisible(line, 100, test.top, test.bottom); got != test.want {
+				t.Fatalf("textLineVisible() = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
 func TestGraphemeBoundaries(t *testing.T) {
 	tests := []struct {
 		value string

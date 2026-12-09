@@ -783,8 +783,16 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 	spans := text.DecodeSpans(params.Spans)
 	js := jsonSpansOf(command.Spans)
 	offsetY := command.Y - float64(layout.Lines[0].Baseline)
+	clipTop, clipBottom := 0.0, gpu.renderer.viewport.Height
+	if command.Clip != nil {
+		clipTop = command.Clip.Y
+		clipBottom = command.Clip.Y + command.Clip.Height
+	}
 	for li := range layout.Lines {
 		line := &layout.Lines[li]
+		if !textLineVisible(line, offsetY, clipTop, clipBottom) {
+			continue
+		}
 		for _, box := range spanBoxCommands(command, line, spans, offsetY) {
 			vertices = append(vertices, quadVertices(box, 0, 0, 1, 1, box.Radius)...)
 			ranges = appendDrawRange(ranges, int32(len(vertices)-6), 0, command.Clip)
