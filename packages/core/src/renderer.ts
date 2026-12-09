@@ -20,8 +20,11 @@ import {
   findFocusable,
 } from './events'
 import {
+  clearNativeSerializationCache,
   countNativeNodes,
+  createNativeSerializationCache,
   diffNativeFrame,
+  markNativeSerializationDirty,
   serializeNativeFrame,
   shouldFallbackToFullTree,
 } from './native'
@@ -45,7 +48,10 @@ function isAttached(root: HostElement, element: HostElement): boolean {
   return current === root
 }
 
-function createVueRenderer(invalidate: () => void) {
+function createVueRenderer(
+  invalidate: (element?: HostElement) => void,
+  forget: (element: HostElement) => void,
+) {
   return createRenderer<HostNode, HostElement>({
   createElement(type): HostElement {
     invalidate()
@@ -66,15 +72,18 @@ function createVueRenderer(invalidate: () => void) {
   },
   setText(node, text) {
     if (node.kind === 'text') node.text = text
-    invalidate()
+    invalidate(node.parent ?? undefined)
   },
   setElementText(element, text) {
-    element.children.forEach((child) => { child.parent = null })
+    element.children.forEach((child) => {
+      if (child.kind === 'element') forget(child)
+      child.parent = null
+    })
     element.children = []
     if (text) {
       element.children.push({ kind: 'text', text, parent: element })
     }
-    invalidate()
+    invalidate(element)
   },
   insert(child, parent, anchor) {
     detach(child)
@@ -82,11 +91,13 @@ function createVueRenderer(invalidate: () => void) {
     if (anchorIndex >= 0) parent.children.splice(anchorIndex, 0, child)
     else parent.children.push(child)
     child.parent = parent
-    invalidate()
+    invalidate(parent)
   },
   remove(child) {
+    const parent = child.parent
+    if (child.kind === 'element') forget(child)
     detach(child)
-    invalidate()
+    invalidate(parent ?? undefined)
   },
   parentNode(node) {
     return node.parent
@@ -99,7 +110,7 @@ function createVueRenderer(invalidate: () => void) {
   patchProp(element, key, _previousValue, nextValue) {
     if (nextValue == null) delete element.props[key]
     else element.props[key] = nextValue
-    invalidate()
+    invalidate(element)
   },
   setScopeId(element, id) {
     element.props[id] = ''
@@ -127,12 +138,13 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   let lastFrame: NativeFrameInput | null = null
   let forceFullTree = true
   const nativeElements = new Map<number, HostElement>()
+  const serializationCache = createNativeSerializationCache()
 
   const render = () => {
     if (!mounted) return
     if (focused && !isAttached(root, focused)) focused = null
     if (captured && !isAttached(root, captured)) captured = null
-    const frame = serializeNativeFrame(root, focused, nativeElements)
+    const frame = serializeNativeFrame(root, focused, nativeElements, serializationCache)
     if (forceFullTree || !lastFrame) {
       host.renderTree(frame)
       forceFullTree = false
@@ -151,7 +163,8 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
     lastFrame = frame
   }
 
-  const invalidate = () => {
+  const invalidate = (element?: HostElement) => {
+    if (element) markNativeSerializationDirty(serializationCache, element)
     if (scheduled) return
     scheduled = true
     queueMicrotask(() => {
@@ -160,7 +173,13 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
     })
   }
 
-  const vueApp = createVueRenderer(invalidate).createApp(component)
+  const forget = (element: HostElement): void => {
+    nativeElements.delete(element.id ?? 0)
+    for (const child of element.children) {
+      if (child.kind === 'element') forget(child)
+    }
+  }
+  const vueApp = createVueRenderer(invalidate, forget).createApp(component)
   const mount = vueApp.mount.bind(vueApp)
   const app = vueApp as VuedrawApp
 
@@ -200,7 +219,10 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   host.setDragEventHandler((id, event) => {
     dispatchDrag(nativeElements.get(id) ?? null, event)
   })
-  const unsubscribeStyles = onStylesChange(invalidate)
+  const unsubscribeStyles = onStylesChange(() => {
+    clearNativeSerializationCache(serializationCache)
+    invalidate()
+  })
 
   app.mount = () => {
     const instance = mount(root)

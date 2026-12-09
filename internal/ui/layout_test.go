@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/r1cardohj/vuedraw/internal/text"
@@ -84,6 +85,22 @@ func (s *testScheduler) advance(timestamp float64) {
 	}
 }
 
+type countingMeasurer struct {
+	testMeasurer
+	measures int
+	layouts  int
+}
+
+func (m *countingMeasurer) Measure(content string, size float64, weight any, lineHeight float64) Size {
+	m.measures++
+	return m.testMeasurer.Measure(content, size, weight, lineHeight)
+}
+
+func (m *countingMeasurer) Layout(content string, width float64, size float64, weight any, spans string, lineHeight float64) *text.Layout {
+	m.layouts++
+	return m.testMeasurer.Layout(content, width, size, weight, spans, lineHeight)
+}
+
 func number(value float64) *float64 { return &value }
 
 func scrollFixture() *Node {
@@ -107,6 +124,69 @@ func TestFlexLayout(t *testing.T) {
 	first, second := frame.Boxes[0].Children[0], frame.Boxes[0].Children[1]
 	if first.X != 0 || first.Y != 40 || second.X != 50 || second.Y != 35 {
 		t.Fatalf("unexpected flex positions: %+v %+v", first, second)
+	}
+}
+
+func TestRenderScrollReusesLayoutAndPaintsNewContent(t *testing.T) {
+	measurer := &countingMeasurer{}
+	engine := NewEngine(measurer)
+	root := scrollFixture()
+	for i, child := range root.Children {
+		child.Children = []*Node{{ID: 20 + i, Type: "text", Text: "row", Style: Style{FontSize: 16}}}
+	}
+	engine.Render([]*Node{root}, 0)
+	measures, layouts := measurer.measures, measurer.layouts
+
+	engine.WheelImmediate(engine.FindBox(2), 30)
+	frame := engine.RenderScroll()
+	if measurer.measures != measures || measurer.layouts != layouts {
+		t.Fatalf("scroll remeasured text: measures %d -> %d, layouts %d -> %d", measures, measurer.measures, layouts, measurer.layouts)
+	}
+	if got := frame.Boxes[0].ScrollTop; got != 30 {
+		t.Fatalf("scroll top = %v, want 30", got)
+	}
+	if got := frame.Boxes[0].Children[2].Y; got != 30 {
+		t.Fatalf("new row y = %v, want 30", got)
+	}
+	foundNewRow := false
+	for _, command := range frame.Commands {
+		if command.Owner == 4 && command.Kind == "rect" {
+			foundNewRow = true
+		}
+	}
+	if !foundNewRow {
+		t.Fatal("row entering the viewport was not painted")
+	}
+	want := engine.Render([]*Node{root}, 0)
+	if !reflect.DeepEqual(frame.Commands, want.Commands) {
+		t.Fatalf("scroll commands differ from full render\ngot:  %#v\nwant: %#v", frame.Commands, want.Commands)
+	}
+}
+
+func TestRenderScrollNestedMatchesFullRender(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	nested := &Node{ID: 2, Type: "scrollview", Style: Style{Width: 100.0, Height: 30.0, OverflowY: "scroll"}, Children: []*Node{
+		{ID: 4, Type: "view", Style: Style{Width: 100.0, Height: 30.0, BackgroundColor: "#100000"}},
+		{ID: 5, Type: "view", Style: Style{Width: 100.0, Height: 30.0, BackgroundColor: "#200000"}},
+		{ID: 6, Type: "view", Style: Style{Width: 100.0, Height: 30.0, BackgroundColor: "#300000"}},
+	}}
+	root := &Node{ID: 1, Type: "scrollview", Style: Style{Width: 100.0, Height: 50.0, OverflowY: "scroll"}, Children: []*Node{
+		nested,
+		{ID: 3, Type: "view", Style: Style{Width: 100.0, Height: 60.0}},
+	}}
+	engine.Render([]*Node{root}, 0)
+	engine.WheelImmediate(engine.FindBox(1), 20)
+	engine.WheelImmediate(engine.FindBox(2), 20)
+	frame := engine.RenderScroll()
+	if got := engine.FindBox(2).Y; got != -20 {
+		t.Fatalf("nested scroll y = %v, want -20", got)
+	}
+	if got := engine.FindBox(4).Y; got != -40 {
+		t.Fatalf("nested content y = %v, want -40", got)
+	}
+	want := engine.Render([]*Node{root}, 0)
+	if !reflect.DeepEqual(frame.Commands, want.Commands) {
+		t.Fatalf("nested scroll commands differ from full render\ngot:  %#v\nwant: %#v", frame.Commands, want.Commands)
 	}
 }
 

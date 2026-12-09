@@ -105,6 +105,29 @@ describe('createApp', () => {
     app.unmount()
   })
 
+  it('keeps click handlers addressable inside unchanged subtrees', async () => {
+    const host = new TestHost()
+    const count = ref(0)
+    const ticks = ref(0)
+    const component = defineComponent({
+      setup() {
+        return () => h('view', [
+          h('button', { onClick: () => { count.value += 1 } }, 'increment'),
+          h('text', String(ticks.value)),
+        ])
+      },
+    })
+    const app = createApp(component, host)
+    app.mount()
+    const button = findNativeText(host.frames.at(-1), 'increment')!
+    ticks.value += 1
+    await flushRender()
+    host.clickElement(button.id)
+    await flushRender()
+    expect(count.value).toBe(1)
+    app.unmount()
+  })
+
   it('connects native clicks to component handlers and redraws after resizing', async () => {
     const host = new TestHost()
     const count = ref(0)

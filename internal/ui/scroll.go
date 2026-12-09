@@ -211,6 +211,56 @@ func (e *Engine) notifyChange() {
 	}
 }
 
+// RenderScroll reuses the retained layout when only scroll positions changed.
+// Commands are rebuilt so content entering the viewport is painted.
+func (e *Engine) RenderScroll() Frame {
+	if len(e.lastBoxes) == 0 || e.viewport != e.laidOutViewport || e.transitionsInFlight() {
+		return e.Render(e.roots, e.focusedID)
+	}
+	boxes := e.lastBoxes
+	changed := false
+	var repose func(*Box)
+	repose = func(box *Box) {
+		state := e.states[box.Node.ID]
+		if state != nil && box.Node.Style.OverflowY == "scroll" && box.ScrollTop != state.current {
+			delta := box.ScrollTop - state.current
+			for _, child := range box.Children {
+				shiftBox(child, 0, delta)
+			}
+			box.ScrollTop = state.current
+			box.Scrollbar = e.resolveScrollbar(box)
+			changed = true
+		}
+		for _, child := range box.Children {
+			repose(child)
+		}
+	}
+	for _, box := range boxes {
+		repose(box)
+	}
+	if !changed {
+		return e.Render(e.roots, e.focusedID)
+	}
+	e.syncCaret(e.roots, e.focusedID)
+	e.reattach(boxes)
+	commands := []Command{}
+	for _, box := range boxes {
+		commands = append(commands, e.commands(box, e.focusedID, nil, false, "", 1)...)
+	}
+	var caret *Caret
+	if e.focusedID != 0 {
+		if box := findBox(boxes, e.focusedID); box != nil && isInputNode(box.Node) {
+			value := e.inputCaret(box)
+			caret = &value
+		}
+	}
+	e.boxes = boxes
+	e.lastBoxes = boxes
+	e.lastCommands = commands
+	e.lastCaret = caret
+	return Frame{Viewport: e.viewport, Boxes: boxes, Commands: commands, Caret: caret}
+}
+
 func (e *Engine) Wheel(box *Box, deltaY float64) {
 	if deltaY == 0 {
 		return

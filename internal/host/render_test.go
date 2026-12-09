@@ -1,10 +1,12 @@
 package host
 
 import (
+	"bytes"
 	"encoding/json"
 	"image"
 	"image/color"
 	"image/draw"
+	"math"
 	"testing"
 )
 
@@ -185,6 +187,61 @@ func TestDrawRectPerCornerRadii(t *testing.T) {
 	for _, p := range [][2]int{{19, 0}, {0, 19}, {19, 19}, {10, 10}} {
 		if !filled(p[0], p[1]) {
 			t.Fatalf("square corner or interior unpainted at %v", p)
+		}
+	}
+}
+
+func TestDrawRoundedRectMatchesPixelCoverage(t *testing.T) {
+	commands := []renderCommand{
+		{Kind: "rect", X: 1, Y: 2, Width: 35, Height: 30, Color: "#ff0000", Radius: 6},
+		{Kind: "rect", X: 2.2, Y: 3.1, Width: 30.7, Height: 25.4, Color: "#11223388", Radii: [4]float64{2, 4, 6, 8}},
+		{Kind: "rect", X: 4, Y: 5, Width: 8, Height: 10, Color: "#00ff00", Radius: 8},
+		{Kind: "rect", X: 2, Y: 3, Width: 32, Height: 28, Color: "#0000ff", Radii: [4]float64{8, 2, 6, 4}, Clip: &clipRect{X: 5, Y: 6, Width: 20, Height: 15}},
+	}
+	for i, command := range commands {
+		got := image.NewRGBA(image.Rect(0, 0, 48, 48))
+		want := image.NewRGBA(image.Rect(0, 0, 48, 48))
+		drawRect(got, command)
+		bounds := image.Rect(
+			int(command.X), int(command.Y),
+			int(math.Ceil(command.X+command.Width)), int(math.Ceil(command.Y+command.Height)),
+		).Intersect(clipBounds(want, command.Clip))
+		clr := parseColor(command.Color)
+		radii := command.Radii
+		if radii == ([4]float64{}) {
+			radii = [4]float64{command.Radius, command.Radius, command.Radius, command.Radius}
+		}
+		centerX := command.X + command.Width/2
+		centerY := command.Y + command.Height/2
+		limit := math.Min(command.Width, command.Height) / 2
+		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+			for x := bounds.Min.X; x < bounds.Max.X; x++ {
+				dx := float64(x) + 0.5 - centerX
+				dy := float64(y) + 0.5 - centerY
+				radius := radii[0]
+				if dx >= 0 {
+					radius = radii[1]
+				}
+				if dy >= 0 {
+					if dx >= 0 {
+						radius = radii[3]
+					} else {
+						radius = radii[2]
+					}
+				}
+				radius = math.Min(radius, limit)
+				if alpha := coverage(dx, dy, command.Width/2, command.Height/2, radius); alpha > 0 {
+					blendPixel(want, x, y, clr, alpha)
+				}
+			}
+		}
+		if !bytes.Equal(got.Pix, want.Pix) {
+			for offset := range got.Pix {
+				if got.Pix[offset] != want.Pix[offset] {
+					pixel := offset / 4
+					t.Fatalf("command %d differs at (%d,%d) channel %d: got %d want %d", i, pixel%48, pixel/48, offset%4, got.Pix[offset], want.Pix[offset])
+				}
+			}
 		}
 	}
 }

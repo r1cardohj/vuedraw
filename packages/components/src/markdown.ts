@@ -7,6 +7,7 @@ import { openURL } from './link'
 
 export interface MdNode {
   kind: string
+  signature?: string
   text?: string
   level?: number
   language?: string
@@ -58,12 +59,13 @@ interface InlineStyle {
 
 // Spans are contiguous [previous end, end) runs in the text engine, so
 // every run, plain ones included, must close a span.
-function walkInline(node: MdNode, out: { text: string; spans: InlineSpan[] }, style: InlineStyle): void {
+function walkInline(node: MdNode, out: { text: string; spans: InlineSpan[]; runes: number }, style: InlineStyle): void {
   if (node.kind === 'text' || node.kind === 'softBreak' || node.kind === 'hardBreak') {
     const piece = node.kind === 'text' ? node.text ?? '' : node.kind === 'softBreak' ? ' ' : '\n'
     if (piece === '') return
     out.text += piece
-    out.spans.push({ end: Array.from(out.text).length, ...style })
+    out.runes += Array.from(piece).length
+    out.spans.push({ end: out.runes, ...style })
     return
   }
   if (node.kind === 'taskCheckBox') return
@@ -83,7 +85,8 @@ function walkInline(node: MdNode, out: { text: string; spans: InlineSpan[] }, st
     next.url = node.url
     if (node.kind === 'autoLink') {
       out.text += node.url ?? ''
-      out.spans.push({ end: Array.from(out.text).length, ...next })
+      out.runes += Array.from(node.url ?? '').length
+      out.spans.push({ end: out.runes, ...next })
       return
     }
   }
@@ -91,13 +94,14 @@ function walkInline(node: MdNode, out: { text: string; spans: InlineSpan[] }, st
 }
 
 export function inlineContent(node: MdNode): { text: string; spans: InlineSpan[] } {
-  const out = { text: '', spans: [] as InlineSpan[] }
+  const out = { text: '', spans: [] as InlineSpan[], runes: 0 }
   if (node.text) {
     out.text += node.text
-    out.spans.push({ end: Array.from(out.text).length })
+    out.runes = Array.from(node.text).length
+    out.spans.push({ end: out.runes })
   }
   for (const child of node.children ?? []) walkInline(child, out, {})
-  return out
+  return { text: out.text, spans: out.spans }
 }
 
 function spansProp(spans: InlineSpan[]): string | undefined {
@@ -216,11 +220,16 @@ function alignCross(alignment?: string): string | undefined {
   return undefined
 }
 
+function sameMarkdownNode(left: MdNode, right: MdNode): boolean {
+  if (left === right) return true
+  if (left.signature && right.signature) return left.signature === right.signature
+  return JSON.stringify(left) === JSON.stringify(right)
+}
+
 function renderBlock(node: MdNode, key: number | string): VNode {
-  const children = (node.children ?? []).map((child, index) => renderBlock(child, index))
   switch (node.kind) {
     case 'document':
-      return h('view', { key, style: { gap: 12 } }, children)
+      return h('view', { key, style: { gap: 12 } }, (node.children ?? []).map((child, index) => renderBlock(child, index)))
     case 'heading': {
       const sizes = [28, 24, 20, 18, 16, 15]
       const size = sizes[Math.min(Math.max(node.level ?? 1, 1), 6) - 1]
@@ -240,12 +249,14 @@ function renderBlock(node: MdNode, key: number | string): VNode {
       return h(CodeBlock, { key, node })
     case 'image':
       return h(ImageBlock, { key, node })
-    case 'blockquote':
+    case 'blockquote': {
+      const children = (node.children ?? []).map((child, index) => renderBlock(child, index))
       return h('view', { key, style: { flexDirection: 'row', gap: 8 } }, [
         h('view', { style: { width: 3, backgroundColor: '#d1d5db', flexShrink: 0 } }),
         h('view', { style: { gap: 12, flexGrow: 1 } }, children.map((child) =>
           h('view', { style: { color: '#6b7280' } }, [child]))),
       ])
+    }
     case 'list':
       return h('view', { key, style: { gap: 4, paddingLeft: 16 } }, (node.children ?? []).map((item, index) => {
         const inline = inlineContent(item)
@@ -291,9 +302,11 @@ function renderBlock(node: MdNode, key: number | string): VNode {
     case 'htmlBlock':
     case 'rawHTML':
       return h('text', { key, style: { fontSize: 14, color: '#6b7280' } }, node.text ?? '')
-    default:
+    default: {
+      const children = (node.children ?? []).map((child, index) => renderBlock(child, index))
       if (children.length > 0) return h('view', { key, style: { gap: 12 } }, children)
       return h('text', { key }, inlineText(node))
+    }
   }
 }
 
@@ -306,6 +319,11 @@ export const Markdown = defineComponent({
   setup(props) {
     loadTaskTextLift()
     const blocks = ref<MdNode[]>([])
+    let renderedBlocks: MdNode[] | undefined
+    let renderedChildren: VNode[] = []
+    let renderedRoot: VNode | undefined
+    let renderedSelectable: boolean | undefined
+    let renderedLift = 0
     let sequence = 0
     let pending = false
     let lastEdit = 0
@@ -336,6 +354,27 @@ export const Markdown = defineComponent({
         runParse()
       }
     }, { immediate: true })
-    return () => h('view', { selectable: props.selectable, style: { gap: 12 } }, blocks.value.map((block, index) => renderBlock(block, index)))
+    return () => {
+      const lift = taskTextLift.value
+      let rebuilt = false
+      if (renderedBlocks !== blocks.value || renderedLift !== lift) {
+        const reuse = renderedBlocks !== undefined && renderedLift === lift
+        renderedChildren = blocks.value.map((block, index) => {
+          const previous = renderedBlocks?.[index]
+          if (reuse && previous && sameMarkdownNode(previous, block) && renderedChildren[index]) {
+            return renderedChildren[index]
+          }
+          return renderBlock(block, index)
+        })
+        renderedBlocks = blocks.value
+        renderedLift = lift
+        rebuilt = true
+      }
+      if (rebuilt || !renderedRoot || renderedSelectable !== props.selectable) {
+        renderedRoot = h('view', { selectable: props.selectable, style: { gap: 12 } }, renderedChildren)
+        renderedSelectable = props.selectable
+      }
+      return renderedRoot
+    }
   },
 })
