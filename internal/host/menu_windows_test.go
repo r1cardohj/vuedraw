@@ -18,8 +18,11 @@ func TestWindowsMenuPaletteLightDefaults(t *testing.T) {
 	if p.system {
 		t.Skip("high contrast on")
 	}
-	if p.back != menuColorBack || p.hover != menuColorHover {
+	if p.back != menuColorBack || p.hover != menuColorHover || p.hoverText != menuColorHoverText {
 		t.Fatalf("unexpected palette: %+v", p)
+	}
+	if p.hover == 0x00F0F0F0 {
+		t.Fatal("hover should be macOS-style blue, not Typora grey")
 	}
 	if p.secondary == p.text {
 		t.Fatal("shortcuts should use a muted secondary color")

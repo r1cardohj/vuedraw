@@ -83,10 +83,12 @@ const (
 	menuHoverRadius     = 4
 )
 
-// Light Fluent / Typora palette as COLORREF (0x00BBGGRR).
+// Light Fluent / Typora chrome palette as COLORREF (0x00BBGGRR).
+// Hover uses macOS-style system selection blue (#007AFF), not Typora grey.
 const (
 	menuColorBack      uint32 = 0x00F9F9F9
-	menuColorHover     uint32 = 0x00F0F0F0
+	menuColorHover     uint32 = 0x00FF7A00 // #007AFF
+	menuColorHoverText uint32 = 0x00FFFFFF
 	menuColorText      uint32 = 0x001A1A1A
 	menuColorSecondary uint32 = 0x005F5F5F
 	menuColorDisabled  uint32 = 0x009F9F9F
@@ -176,8 +178,8 @@ type windowsMenuItemData struct {
 }
 
 type menuPaintPalette struct {
-	back, hover, text, secondary, disabled, separator, border uint32
-	system                                                    bool
+	back, hover, hoverText, text, secondary, disabled, separator, border uint32
+	system                                                               bool
 }
 
 var (
@@ -312,6 +314,7 @@ func windowsMenuPalette() menuPaintPalette {
 		return menuPaintPalette{
 			back:      getSysColor(colorMenu),
 			hover:     getSysColor(colorHighlight),
+			hoverText: getSysColor(colorHighlightText),
 			text:      getSysColor(colorMenuText),
 			secondary: getSysColor(colorMenuText),
 			disabled:  getSysColor(colorGrayText),
@@ -323,6 +326,7 @@ func windowsMenuPalette() menuPaintPalette {
 	return menuPaintPalette{
 		back:      menuColorBack,
 		hover:     menuColorHover,
+		hoverText: menuColorHoverText,
 		text:      menuColorText,
 		secondary: menuColorSecondary,
 		disabled:  menuColorDisabled,
@@ -696,9 +700,10 @@ func drawWindowsMenuItem(info *drawItemStruct, data *windowsMenuItemData) {
 
 	fore := p.text
 	secondary := p.secondary
-	if selected && p.system && !disabled {
-		fore = getSysColor(colorHighlightText)
-		secondary = fore
+	if selected && !disabled {
+		// macOS-style blue selection: white label + shortcut on the hover plate.
+		fore = p.hoverText
+		secondary = p.hoverText
 	}
 	if disabled {
 		fore = p.disabled
