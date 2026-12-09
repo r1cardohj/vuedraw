@@ -28,3 +28,5 @@ await setApplicationMenu([
 ```
 
 Under multi-window Model A, the menu stays process-wide on the **primary** window — secondary runtimes ignore `setApplicationMenu`.
+
+On Windows, popup menus stay native (`HMENU` / owner-draw) and are painted in a Typora-like style: soft DWM shadow, rounded corners, left labels with right-aligned shortcuts, grey hover rows, muted disabled text, and separators with side margins. macOS keeps the system `NSMenu` look.

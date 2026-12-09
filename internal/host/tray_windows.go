@@ -228,7 +228,10 @@ func (t *windowsTrayController) showContextMenu() {
 	var point nativePoint
 	getCursorPos(&point)
 	setForegroundWindow(t.host.hwnd)
+	// TrackPopupMenu runs a menu loop; chrome hooks also arm via WM_ENTERMENULOOP.
+	startWindowsMenuChrome()
 	cmd := trackPopupMenu(t.menu, tpmRightButton|tpmReturnCmd, point.X, point.Y, 0, t.host.hwnd, 0)
+	stopWindowsMenuChrome()
 	postMessageW(t.host.hwnd, wmNull, 0, 0)
 	if cmd == 0 {
 		return
