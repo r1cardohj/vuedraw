@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import type { NativeFrameInput, NativeNode, Style } from '@vuedraw/renderer-interface'
+import type { HostElement, NativeFrameInput, NativeNode, Style } from '@vuedraw/renderer-interface'
 import {
   applyNativeTreePatch,
   countNativeNodes,
+  createNativeSerializationCache,
   diffNativeFrame,
+  markNativeSerializationDirty,
+  serializeNativeFrame,
   shouldFallbackToFullTree,
 } from '../src/native'
 
@@ -60,6 +63,36 @@ function frame(roots: NativeNode[], focusedId = 0): NativeFrameInput {
   return { roots, focusedId }
 }
 
+function host(id: number, type: string, props: Record<string, unknown> = {}, children: HostElement[] = []): HostElement {
+  const element: HostElement = { id, kind: 'element', type, props, children, parent: null }
+  for (const child of children) child.parent = element
+  return element
+}
+
+describe('serializeNativeFrame', () => {
+  it('reuses clean subtrees and rebuilds only dirty paths', () => {
+    const left = host(2, 'input', { value: 'A' })
+    const right = host(3, 'input', { value: 'B' })
+    const tree = host(1, 'view', {}, [left, right])
+    const root = host(0, 'root', {}, [tree])
+    const cache = createNativeSerializationCache()
+    const elements = new Map<number, HostElement>()
+    const first = serializeNativeFrame(root, null, elements, cache)
+    const second = serializeNativeFrame(root, null, elements, cache)
+    expect(second.roots[0]).toBe(first.roots[0])
+
+    left.props.value = 'changed'
+    markNativeSerializationDirty(cache, left)
+    const third = serializeNativeFrame(root, null, elements, cache)
+    expect(third.roots[0]).not.toBe(second.roots[0])
+    expect(third.roots[0].children[0]).not.toBe(second.roots[0].children[0])
+    expect(third.roots[0].children[1]).toBe(second.roots[0].children[1])
+    expect(diffNativeFrame(second, third)?.upserts).toEqual([
+      expect.objectContaining({ id: 2, value: 'changed' }),
+    ])
+  })
+})
+
 describe('diffNativeFrame', () => {
   it('returns null when frames are identical', () => {
     const previous = frame([node(1, 'text', { text: 'Hi' })])
@@ -114,6 +147,19 @@ describe('diffNativeFrame', () => {
       upserts: [],
       children: { '1': [2] },
       removes: [3],
+    })
+  })
+
+  it('removes every node in a deleted subtree', () => {
+    const previous = frame([node(1, 'view', {
+      children: [node(2, 'view', { children: [node(3, 'text', { text: 'Gone' })] })],
+    })])
+    const next = frame([node(1, 'view')])
+    expect(diffNativeFrame(previous, next)).toEqual({
+      focusedId: 0,
+      upserts: [],
+      children: { '1': [] },
+      removes: [2, 3],
     })
   })
 

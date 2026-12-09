@@ -76,22 +76,24 @@ function sameChildIds(previous: number[], next: number[]): boolean {
   return true
 }
 
-interface FrameIndex {
-  nodes: Map<number, NativeNodePatch>
-  children: Map<number, number[]>
+export interface NativeSerializationCache {
+  versions: WeakMap<HostElement, number>
+  nodes: WeakMap<HostElement, { version: number, node: NativeNode }>
 }
 
-function indexFrame(frame: NativeFrameInput): FrameIndex {
-  const nodes = new Map<number, NativeNodePatch>()
-  const children = new Map<number, number[]>()
-  children.set(0, frame.roots.map((root) => root.id))
-  const visit = (node: NativeNode) => {
-    nodes.set(node.id, toPatch(node))
-    children.set(node.id, node.children.map((child) => child.id))
-    node.children.forEach(visit)
+export function createNativeSerializationCache(): NativeSerializationCache {
+  return { versions: new WeakMap(), nodes: new WeakMap() }
+}
+
+export function markNativeSerializationDirty(cache: NativeSerializationCache, element: HostElement): void {
+  for (let current: HostElement | null = element; current; current = current.parent) {
+    cache.versions.set(current, (cache.versions.get(current) ?? 0) + 1)
   }
-  frame.roots.forEach(visit)
-  return { nodes, children }
+}
+
+export function clearNativeSerializationCache(cache: NativeSerializationCache): void {
+  cache.versions = new WeakMap()
+  cache.nodes = new WeakMap()
 }
 
 export function countNativeNodes(frame: NativeFrameInput): number {
@@ -108,17 +110,21 @@ export function serializeNativeFrame(
   root: HostElement,
   focused: HostElement | null,
   elements: Map<number, HostElement>,
+  cache?: NativeSerializationCache,
 ): NativeFrameInput {
   elements.clear()
   const serialize = (element: HostElement): NativeNode => {
     const id = element.id ?? 0
     elements.set(id, element)
-    return {
+    const version = cache?.versions.get(element) ?? 0
+    const cached = cache?.nodes.get(element)
+    if (cached?.version === version) return cached.node
+    const node: NativeNode = {
       id,
       type: element.type,
       src: typeof element.props.src === 'string' ? element.props.src : '',
       canvas: typeof element.props.canvas === 'string' ? element.props.canvas : '',
-      text: text(element),
+      text: element.type === 'text' || element.type === 'button' ? text(element) : '',
       value: typeof element.props.value === 'string' ? element.props.value : '',
       placeholder: typeof element.props.placeholder === 'string' ? element.props.placeholder : '',
       spans: typeof element.props.spans === 'string' ? element.props.spans : '',
@@ -135,6 +141,8 @@ export function serializeNativeFrame(
       attach: (element.props.attach ?? undefined) as NativeNode['attach'],
       children: element.children.flatMap((child) => child.kind === 'element' ? [serialize(child)] : []),
     }
+    cache?.nodes.set(element, { version, node })
+    return node
   }
   return {
     roots: root.children.flatMap((child) => child.kind === 'element' ? [serialize(child)] : []),
@@ -144,33 +152,47 @@ export function serializeNativeFrame(
 
 /** Diff two frames into a patch, or null when nothing changed. */
 export function diffNativeFrame(previous: NativeFrameInput, next: NativeFrameInput): NativeTreePatch | null {
-  const before = indexFrame(previous)
-  const after = indexFrame(next)
   const upserts: NativeNodePatch[] = []
   const removes: number[] = []
   const children: Record<string, number[]> = {}
 
-  for (const [id, node] of after.nodes) {
-    const prior = before.nodes.get(id)
-    if (!prior || !sameNodeFields(prior, node)) upserts.push(node)
+  const removeTree = (node: NativeNode): void => {
+    removes.push(node.id)
+    node.children.forEach(removeTree)
   }
-  for (const id of before.nodes.keys()) {
-    if (!after.nodes.has(id)) removes.push(id)
+  const insertTree = (node: NativeNode): void => {
+    upserts.push(toPatch(node))
+    if (node.children.length > 0) children[String(node.id)] = node.children.map((child) => child.id)
+    node.children.forEach(insertTree)
   }
-  for (const [parentId, childIds] of after.children) {
-    const prior = before.children.get(parentId)
-    if (!prior || !sameChildIds(prior, childIds)) {
-      // Upserts create nodes with empty children; skip the redundant rebind.
-      if (!prior && childIds.length === 0 && !before.nodes.has(parentId)) continue
-      children[String(parentId)] = childIds
+  const visit = (prior: NativeNode, node: NativeNode): void => {
+    if (prior === node) return
+    if (!sameNodeFields(prior, node)) upserts.push(toPatch(node))
+    const previousChildren = new Map(prior.children.map((child) => [child.id, child]))
+    const nextIDs = node.children.map((child) => child.id)
+    if (!sameChildIds(prior.children.map((child) => child.id), nextIDs)) {
+      children[String(node.id)] = nextIDs
+    }
+    for (const child of node.children) {
+      const previousChild = previousChildren.get(child.id)
+      if (previousChild) visit(previousChild, child)
+      else insertTree(child)
+    }
+    for (const child of prior.children) {
+      if (!node.children.some((nextChild) => nextChild.id === child.id)) removeTree(child)
     }
   }
-  // Parents that disappeared still need no children entry; removes cover them.
-  // If a surviving parent lost all tracked children vs missing map entry:
-  for (const [parentId, childIds] of before.children) {
-    if (!after.children.has(parentId) && after.nodes.has(parentId)) {
-      if (!sameChildIds(childIds, [])) children[String(parentId)] = []
-    }
+
+  const previousRoots = new Map(previous.roots.map((root) => [root.id, root]))
+  const nextRootIDs = next.roots.map((root) => root.id)
+  if (!sameChildIds(previous.roots.map((root) => root.id), nextRootIDs)) children['0'] = nextRootIDs
+  for (const root of next.roots) {
+    const previousRoot = previousRoots.get(root.id)
+    if (previousRoot) visit(previousRoot, root)
+    else insertTree(root)
+  }
+  for (const root of previous.roots) {
+    if (!next.roots.some((nextRoot) => nextRoot.id === root.id)) removeTree(root)
   }
 
   if (
