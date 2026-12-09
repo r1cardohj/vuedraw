@@ -284,6 +284,12 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
   })
   host.setKeyHandler((event) => {
     if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey) {
+      // TextArea soft-indent (markdown) consumes Tab; other controls use focus traversal.
+      // Cannot dispatchKey-first for all nodes: any onKeydown would swallow Tab (invokeHandler).
+      if (focused?.type === 'textarea' && !isDisabled(focused)) {
+        dispatchKey(focused, event)
+        return
+      }
       moveFocus(event.shiftKey)
       return
     }
