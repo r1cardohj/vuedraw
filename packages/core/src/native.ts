@@ -112,7 +112,7 @@ export function serializeNativeFrame(
   elements: Map<number, HostElement>,
   cache?: NativeSerializationCache,
 ): NativeFrameInput {
-  elements.clear()
+  if (!cache) elements.clear()
   const serialize = (element: HostElement): NativeNode => {
     const id = element.id ?? 0
     elements.set(id, element)
@@ -124,7 +124,7 @@ export function serializeNativeFrame(
       type: element.type,
       src: typeof element.props.src === 'string' ? element.props.src : '',
       canvas: typeof element.props.canvas === 'string' ? element.props.canvas : '',
-      text: element.type === 'text' || element.type === 'button' ? text(element) : '',
+      text: text(element),
       value: typeof element.props.value === 'string' ? element.props.value : '',
       placeholder: typeof element.props.placeholder === 'string' ? element.props.placeholder : '',
       spans: typeof element.props.spans === 'string' ? element.props.spans : '',

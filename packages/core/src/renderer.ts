@@ -48,7 +48,10 @@ function isAttached(root: HostElement, element: HostElement): boolean {
   return current === root
 }
 
-function createVueRenderer(invalidate: (element?: HostElement) => void) {
+function createVueRenderer(
+  invalidate: (element?: HostElement) => void,
+  forget: (element: HostElement) => void,
+) {
   return createRenderer<HostNode, HostElement>({
   createElement(type): HostElement {
     invalidate()
@@ -72,7 +75,10 @@ function createVueRenderer(invalidate: (element?: HostElement) => void) {
     invalidate(node.parent ?? undefined)
   },
   setElementText(element, text) {
-    element.children.forEach((child) => { child.parent = null })
+    element.children.forEach((child) => {
+      if (child.kind === 'element') forget(child)
+      child.parent = null
+    })
     element.children = []
     if (text) {
       element.children.push({ kind: 'text', text, parent: element })
@@ -89,6 +95,7 @@ function createVueRenderer(invalidate: (element?: HostElement) => void) {
   },
   remove(child) {
     const parent = child.parent
+    if (child.kind === 'element') forget(child)
     detach(child)
     invalidate(parent ?? undefined)
   },
@@ -166,7 +173,13 @@ export function createApp(component: Component, host: RenderHost): VuedrawApp {
     })
   }
 
-  const vueApp = createVueRenderer(invalidate).createApp(component)
+  const forget = (element: HostElement): void => {
+    nativeElements.delete(element.id ?? 0)
+    for (const child of element.children) {
+      if (child.kind === 'element') forget(child)
+    }
+  }
+  const vueApp = createVueRenderer(invalidate, forget).createApp(component)
   const mount = vueApp.mount.bind(vueApp)
   const app = vueApp as VuedrawApp
 

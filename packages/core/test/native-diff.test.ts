@@ -85,8 +85,8 @@ describe('serializeNativeFrame', () => {
     markNativeSerializationDirty(cache, left)
     const third = serializeNativeFrame(root, null, elements, cache)
     expect(third.roots[0]).not.toBe(second.roots[0])
-    expect(third.roots[0].children[0]).not.toBe(second.roots[0].children[0])
-    expect(third.roots[0].children[1]).toBe(second.roots[0].children[1])
+    expect(third.roots[0]!.children[0]).not.toBe(second.roots[0]!.children[0])
+    expect(third.roots[0]!.children[1]).toBe(second.roots[0]!.children[1])
     expect(diffNativeFrame(second, third)?.upserts).toEqual([
       expect.objectContaining({ id: 2, value: 'changed' }),
     ])
