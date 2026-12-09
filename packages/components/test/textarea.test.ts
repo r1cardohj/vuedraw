@@ -9,7 +9,7 @@ async function flushRender(): Promise<void> {
   await new Promise<void>((resolve) => { setTimeout(resolve, 0) })
 }
 
-function mountArea(initial = '') {
+function mountArea(initial = '', tabSize?: number) {
   const host = new TestHost()
   const value = ref(initial)
   const areaRef = ref<TextAreaExpose | null>(null)
@@ -21,6 +21,7 @@ function mountArea(initial = '') {
           modelValue: value.value,
           'onUpdate:modelValue': (next: string) => { value.value = next },
           placeholder: 'Write markdown',
+          ...(tabSize !== undefined ? { tabSize } : {}),
           style: { width: 280 },
         }),
       ])
@@ -244,5 +245,84 @@ describe('TextArea', () => {
     await flushRender()
     expect(value.value).toBe('restored')
     expect(area.getSelection()).toEqual({ start: 3, end: 8 })
+  })
+
+  it('Tab inserts a soft tab at the caret and keeps focus', async () => {
+    const { host, value, areaRef } = mountArea('ab')
+    const id = await focus(host)
+    const area = areaRef.value!
+    area.setCursor(1)
+    await flushRender()
+
+    host.keyDown('Tab')
+    await flushRender()
+    expect(value.value).toBe('a  b')
+    expect(area.getSelection()).toEqual({ start: 3, end: 3 })
+    expect(host.frames.at(-1)?.focusedId).toBe(id)
+  })
+
+  it('Tab indents every line touched by a selection', async () => {
+    const { host, value, areaRef } = mountArea('- one\n- two\n- three')
+    await focus(host)
+    const area = areaRef.value!
+    area.setSelection(0, 11) // through "- two"
+    await flushRender()
+
+    host.keyDown('Tab')
+    await flushRender()
+    expect(value.value).toBe('  - one\n  - two\n- three')
+    expect(area.getSelection()).toEqual({ start: 2, end: 15 })
+  })
+
+  it('Shift-Tab unindents the current line or selected lines', async () => {
+    const { host, value, areaRef } = mountArea('    nested\n  item')
+    await focus(host)
+    const area = areaRef.value!
+
+    area.setCursor(4)
+    await flushRender()
+    host.keyDown('Tab', { shiftKey: true })
+    await flushRender()
+    expect(value.value).toBe('  nested\n  item')
+    expect(area.getSelection()).toEqual({ start: 2, end: 2 })
+
+    area.setSelection(0, value.value.length)
+    await flushRender()
+    host.keyDown('Tab', { shiftKey: true })
+    await flushRender()
+    expect(value.value).toBe('nested\nitem')
+  })
+
+  it('tabSize configures soft-tab width', async () => {
+    const { host, value, areaRef } = mountArea('x', 4)
+    await focus(host)
+    const area = areaRef.value!
+    area.setCursor(0)
+    await flushRender()
+
+    host.keyDown('Tab')
+    await flushRender()
+    expect(value.value).toBe('    x')
+    expect(area.getSelection()).toEqual({ start: 4, end: 4 })
+
+    host.keyDown('Tab', { shiftKey: true })
+    await flushRender()
+    expect(value.value).toBe('x')
+  })
+
+  it('Tab indent is undoable', async () => {
+    const { host, value, areaRef } = mountArea('a\nb')
+    await focus(host)
+    const area = areaRef.value!
+    area.setSelection(0, 3)
+    await flushRender()
+
+    host.keyDown('Tab')
+    await flushRender()
+    expect(value.value).toBe('  a\n  b')
+
+    host.keyDown('z', { ctrlKey: true })
+    await flushRender()
+    expect(value.value).toBe('a\nb')
   })
 })

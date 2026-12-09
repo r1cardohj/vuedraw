@@ -72,6 +72,8 @@ export const TextArea = defineComponent({
   props: {
     modelValue: { type: String, default: '' },
     placeholder: { type: String, default: '' },
+    /** Soft-tab width in spaces for Tab / Shift-Tab indent (markdown-friendly default: 2). */
+    tabSize: { type: Number, default: 2 },
   },
   emits: ['update:modelValue', 'input'],
   setup(props, { attrs, emit, expose }) {
@@ -285,6 +287,95 @@ export const TextArea = defineComponent({
       update(value.value.slice(0, start) + text + value.value.slice(end), start + text.length, typing)
     }
 
+    function resolvedTabSize(): number {
+      const raw = props.tabSize
+      if (!Number.isFinite(raw)) return 2
+      return Math.max(1, Math.min(Math.trunc(raw), 16))
+    }
+
+    /**
+     * Tab / Shift-Tab for editor-class TextArea:
+     * - Tab with a collapsed caret inserts a soft tab (spaces)
+     * - Tab with a selection indents every line the selection touches
+     * - Shift-Tab unindents those lines (or the current line when collapsed)
+     * Handling Tab here also keeps focus in the TextArea (keydown is consumed).
+     */
+    function indentSelection(unindent: boolean): void {
+      const text = value.value
+      const start = selectionStart()
+      const end = selectionEnd()
+      const size = resolvedTabSize()
+      const pad = ' '.repeat(size)
+
+      if (!unindent && start === end) {
+        update(text.slice(0, start) + pad + text.slice(end), start + size)
+        return
+      }
+
+      const blockStart = text.lastIndexOf('\n', start - 1) + 1
+      let blockEnd = end
+      if (start !== end && end > 0 && text[end - 1] === '\n') {
+        blockEnd = end - 1
+      } else {
+        const nl = text.indexOf('\n', end)
+        blockEnd = nl < 0 ? text.length : nl
+      }
+      if (blockEnd < blockStart) blockEnd = blockStart
+
+      let result = text.slice(0, blockStart)
+      let pos = blockStart
+      let nextStart = start
+      let nextEnd = end
+      let accumulated = 0
+
+      while (pos <= blockEnd) {
+        const nl = text.indexOf('\n', pos)
+        const lineEnd = nl < 0 || nl > blockEnd ? blockEnd : nl
+        const line = text.slice(pos, lineEnd)
+
+        let remove = 0
+        if (unindent) {
+          if (line.startsWith('\t')) remove = 1
+          else {
+            while (remove < size && remove < line.length && line[remove] === ' ') remove += 1
+          }
+        }
+        const delta = unindent ? -remove : size
+        const replacement = unindent ? line.slice(remove) : pad + line
+
+        // Recompute endpoints after each edited line so multi-line indents accumulate.
+        if (start >= pos) {
+          nextStart = unindent && start < pos + remove
+            ? pos + accumulated
+            : start + accumulated + delta
+        }
+        if (end >= pos) {
+          nextEnd = unindent && end < pos + remove
+            ? pos + accumulated
+            : end + accumulated + delta
+        }
+
+        accumulated += delta
+        result += replacement
+        if (nl < 0 || nl >= blockEnd) {
+          result += text.slice(lineEnd)
+          break
+        }
+        result += '\n'
+        pos = nl + 1
+      }
+
+      if (result === text) return
+      if (nextEnd < nextStart) nextEnd = nextStart
+      recordHistory(false)
+      goalX.value = -1
+      publish({
+        value: result,
+        cursor: nextEnd,
+        selectionAnchor: nextStart === nextEnd ? null : nextStart,
+      })
+    }
+
     let pointerDragging = false
     let pointerDragUnit = 1
     let pointerDragStart: [number, number] = [0, 0]
@@ -392,6 +483,10 @@ export const TextArea = defineComponent({
         }
         case 'Enter':
           insertText('\n')
+          return
+        case 'Tab':
+          indentSelection(event.shiftKey)
+          return
       }
     }
 
