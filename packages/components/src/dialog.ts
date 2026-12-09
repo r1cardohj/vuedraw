@@ -27,6 +27,9 @@ export const Dialog = defineComponent({
         action()
       }
     }
+    // Native `button` is a text leaf (layout skips children) and defaults to
+    // white ink (`packages/core/src/styles.ts`). Put label color/size on the
+    // button style itself — a child <text> color never paints.
     const button = (label: string, background: string, color: string, onClick: () => void): VNode =>
       h('button', {
         style: {
@@ -34,12 +37,19 @@ export const Dialog = defineComponent({
           height: 30,
           borderRadius: 8,
           backgroundColor: background,
+          color,
+          fontSize: 13,
+          fontWeight: 600,
+          paddingTop: 0,
+          paddingRight: 0,
+          paddingBottom: 0,
+          paddingLeft: 0,
           alignItems: 'center',
           justifyContent: 'center',
         },
         onClick,
         onKeydown: (event: { key: string }) => { keyDown(event, onClick) },
-      }, [h('text', { style: { fontSize: 13, fontWeight: 600, color } }, label)])
+      }, label)
     return (): VNode | null => {
       if (!present.value) return null
       const shown = stage.value === 'shown'

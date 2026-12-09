@@ -94,6 +94,11 @@ describe('Dialog', () => {
     const buttons = card.children.at(-1)!
     const cancel = buttons.children[0]!
     const confirm = buttons.children.at(-1)!
+    // Secondary Cancel must keep dark label ink (button default is #ffffff).
+    expect(cancel.style.backgroundColor).toBe('#78788033')
+    expect(cancel.style.color).toBe('#1D1D1F')
+    expect(confirm.style.backgroundColor).toBe('#0A84FF')
+    expect(confirm.style.color).toBe('#FFFFFF')
     expect(host.frames.at(-1)?.focusedId).toBe(cancel.id)
 
     host.keyDown('Tab')
