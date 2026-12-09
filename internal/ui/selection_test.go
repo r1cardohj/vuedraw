@@ -1,8 +1,34 @@
 package ui
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/r1cardohj/vuedraw/internal/text"
+)
 
 func selectionFlag(value bool) *bool { return &value }
+
+// ascentMeasurer mirrors stub/browser fonts: line Baseline is ~0.8×size, not fontSize.
+type ascentMeasurer struct{}
+
+func (ascentMeasurer) Measure(content string, size float64, _ any, _ float64) Size {
+	return Size{Width: float64(len([]rune(content))) * size / 2, Height: size}
+}
+
+func (ascentMeasurer) Layout(content string, width float64, size float64, _ any, _ string, _ float64) *text.Layout {
+	runes := []rune(content)
+	ascent := float32(size * 0.8)
+	layout := &text.Layout{Runes: runes, Width: float32(len(runes)) * float32(size) / 2, Height: float32(size)}
+	line := text.Line{
+		X: 0, Y: 0, Width: layout.Width, Height: float32(size), Baseline: ascent,
+		Start: 0, End: len(runes),
+	}
+	for i := range runes {
+		line.Glyphs = append(line.Glyphs, text.Glyph{X: float32(i) * float32(size) / 2, Advance: float32(size) / 2, Cluster: i, Runes: 1})
+	}
+	layout.Lines = []text.Line{line}
+	return layout
+}
 
 func TestSelectableTextPointerSelection(t *testing.T) {
 	engine := NewEngine(testMeasurer{})
@@ -105,6 +131,43 @@ func TestOrdinaryTextIsNotSelectable(t *testing.T) {
 	}
 	if engine.ConsumeTextSelectionClick() {
 		t.Fatal("ordinary text suppressed a click")
+	}
+}
+
+func TestScopedSelectionKeepsNonWrapTextBaseline(t *testing.T) {
+	engine := NewEngine(ascentMeasurer{})
+	const size = 14.0
+	first := &Node{ID: 1, Type: "text", Text: "可选区第一段", Style: Style{Width: 200.0, FontSize: size}}
+	second := &Node{ID: 2, Type: "text", Text: "可选区第二段", Style: Style{Width: 200.0, FontSize: size}}
+	root := &Node{ID: 3, Type: "view", Selectable: selectionFlag(true), Style: Style{Width: 200.0, Height: 60.0}, Children: []*Node{first, second}}
+	roots := []*Node{root}
+
+	idleY := map[int]float64{}
+	for _, command := range engine.Render(roots, 0).Commands {
+		if command.Kind == "text" {
+			idleY[command.Owner] = command.Y
+		}
+	}
+	if len(idleY) != 2 {
+		t.Fatalf("idle text commands = %d, want 2", len(idleY))
+	}
+
+	first.SelectionStart, first.SelectionEnd = 0, len([]rune(first.Text))
+	second.SelectionStart, second.SelectionEnd = 0, len([]rune(second.Text))
+	var highlights int
+	for _, command := range engine.Render(roots, 0).Commands {
+		if command.Kind == "rect" && command.Color == "#007aff66" {
+			highlights++
+		}
+		if command.Kind == "text" {
+			if command.Y != idleY[command.Owner] {
+				t.Fatalf("text owner %d Y shifted on select: idle %v selected %v (layout ascent would be %v)",
+					command.Owner, idleY[command.Owner], command.Y, idleY[command.Owner]-size*0.2)
+			}
+		}
+	}
+	if highlights < 2 {
+		t.Fatalf("selection highlights = %d, want >= 2", highlights)
 	}
 }
 
