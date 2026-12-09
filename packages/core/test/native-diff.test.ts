@@ -81,8 +81,8 @@ describe('serializeNativeFrame', () => {
     const root = host(0, 'root', {}, [tree])
     const cache = createNativeSerializationCache()
     const elements = new Map<number, HostElement>()
-    expect(serializeNativeFrame(root, null, elements, cache).roots[0]?.text).toBe('hello world')
-    expect(serializeNativeFrame(root, null, elements, cache).roots[0]?.text).toBe('hello world')
+    expect(serializeNativeFrame(root, null, null, elements, cache).roots[0]?.text).toBe('hello world')
+    expect(serializeNativeFrame(root, null, null, elements, cache).roots[0]?.text).toBe('hello world')
   })
 
   it('reuses clean subtrees and rebuilds only dirty paths', () => {
@@ -92,13 +92,13 @@ describe('serializeNativeFrame', () => {
     const root = host(0, 'root', {}, [tree])
     const cache = createNativeSerializationCache()
     const elements = new Map<number, HostElement>()
-    const first = serializeNativeFrame(root, null, elements, cache)
-    const second = serializeNativeFrame(root, null, elements, cache)
+    const first = serializeNativeFrame(root, null, null, elements, cache)
+    const second = serializeNativeFrame(root, null, null, elements, cache)
     expect(second.roots[0]).toBe(first.roots[0])
 
     left.props.value = 'changed'
     markNativeSerializationDirty(cache, left)
-    const third = serializeNativeFrame(root, null, elements, cache)
+    const third = serializeNativeFrame(root, null, null, elements, cache)
     expect(third.roots[0]).not.toBe(second.roots[0])
     expect(third.roots[0]!.children[0]).not.toBe(second.roots[0]!.children[0])
     expect(third.roots[0]!.children[1]).toBe(second.roots[0]!.children[1])
