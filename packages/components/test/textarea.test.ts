@@ -179,4 +179,70 @@ describe('TextArea', () => {
     expect(value.value).toBe('say hello')
     expect(area.getSelection()).toEqual({ start: 4, end: 9 })
   })
+
+  it('parent modelValue patch preserves caret and keeps undo history', async () => {
+    const { host, value, areaRef } = mountArea('hello')
+    await focus(host)
+    const area = areaRef.value!
+
+    host.keyDown('Home', { ctrlKey: true })
+    host.keyDown('End')
+    host.textInput('!')
+    await flushRender()
+    expect(value.value).toBe('hello!')
+    area.setCursor(3)
+    await flushRender()
+    expect(area.getSelection()).toEqual({ start: 3, end: 3 })
+
+    // Parent transform via v-model (wrap) — soft patch, not replaceDocument.
+    value.value = '**hello!**'
+    await flushRender()
+    expect(value.value).toBe('**hello!**')
+    expect(area.getSelection()).toEqual({ start: 3, end: 3 })
+
+    host.keyDown('z', { ctrlKey: true })
+    await flushRender()
+    expect(value.value).toBe('hello!')
+    expect(area.getSelection()).toEqual({ start: 3, end: 3 })
+
+    host.keyDown('z', { ctrlKey: true })
+    await flushRender()
+    expect(value.value).toBe('hello')
+  })
+
+  it('parent modelValue patch clamps selection when the document shrinks', async () => {
+    const { host, value, areaRef } = mountArea('abcdef')
+    await focus(host)
+    const area = areaRef.value!
+    area.setSelection(2, 5)
+    await flushRender()
+
+    value.value = 'ab'
+    await flushRender()
+    expect(area.getSelection()).toEqual({ start: 2, end: 2 })
+  })
+
+  it('replaceDocument clears undo and places the caret for open/reload', async () => {
+    const { host, value, areaRef } = mountArea('draft')
+    await focus(host)
+    const area = areaRef.value!
+
+    host.textInput('!')
+    await flushRender()
+    expect(value.value).toBe('draft!')
+
+    area.replaceDocument('# opened file')
+    await flushRender()
+    expect(value.value).toBe('# opened file')
+    expect(area.getSelection()).toEqual({ start: 0, end: 0 })
+
+    host.keyDown('z', { ctrlKey: true })
+    await flushRender()
+    expect(value.value).toBe('# opened file')
+
+    area.replaceDocument('restored', 3, 8)
+    await flushRender()
+    expect(value.value).toBe('restored')
+    expect(area.getSelection()).toEqual({ start: 3, end: 8 })
+  })
 })

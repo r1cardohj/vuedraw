@@ -20,13 +20,19 @@ export interface TextAreaSelection {
   end: number
 }
 
-/** Imperative API for toolbars (wrap/insert) via component ref. */
+/** Imperative API for toolbars (wrap/insert) and document loads via component ref. */
 export interface TextAreaExpose {
   getSelection(): TextAreaSelection
   setSelection(start: number, end?: number): void
   setCursor(offset: number): void
   /** Atomically replace the document and caret/selection (records one undo step). */
   setValueAndSelection(nextValue: string, start: number, end?: number): void
+  /**
+   * Replace the whole document and clear undo/redo (open file / reload).
+   * Prefer this over assigning `modelValue` when the prior edit history must not survive.
+   * Default caret is at the start of the new document.
+   */
+  replaceDocument(nextValue: string, start?: number, end?: number): void
 }
 
 // Without the native bridge, goalX counts UTF-16 columns instead of DIPs.
@@ -85,17 +91,6 @@ export const TextArea = defineComponent({
     let coalesceTyping = false
     let lastEdit = 0
 
-    watch(() => props.modelValue, (nextValue) => {
-      if (nextValue === value.value) return
-      value.value = nextValue
-      cursor.value = nextValue.length
-      selectionAnchor.value = null
-      goalX.value = -1
-      undoStack.length = 0
-      redoStack.length = 0
-      coalesceTyping = false
-    })
-
     function styleNumber(name: string, fallback: number): number {
       const style = attrs.style as Record<string, unknown> | undefined
       const raw = style?.[name]
@@ -146,6 +141,30 @@ export const TextArea = defineComponent({
       cursor.value = b
     }
 
+    /**
+     * Soft sync when the parent writes `modelValue` (toolbar transform via v-model, etc.).
+     * Clamps caret/selection, records one undo step, and does not wipe history.
+     * Use `replaceDocument` for open/reload when prior undo must be discarded.
+     */
+    function applyExternalPatch(nextValue: string): void {
+      recordHistory(false)
+      const length = nextValue.length
+      const nextCursor = clampOffset(cursor.value, length)
+      const nextAnchor = selectionAnchor.value === null
+        ? null
+        : clampOffset(selectionAnchor.value, length)
+      value.value = nextValue
+      cursor.value = nextCursor
+      selectionAnchor.value = nextAnchor !== null && nextAnchor !== nextCursor ? nextAnchor : null
+      goalX.value = -1
+      coalesceTyping = false
+    }
+
+    watch(() => props.modelValue, (nextValue) => {
+      if (nextValue === value.value) return
+      applyExternalPatch(nextValue)
+    })
+
     function getSelection(): TextAreaSelection {
       return { start: selectionStart(), end: selectionEnd() }
     }
@@ -171,11 +190,27 @@ export const TextArea = defineComponent({
       })
     }
 
+    function replaceDocument(nextValue: string, start = 0, end: number = start): void {
+      const length = nextValue.length
+      const a = clampOffset(start, length)
+      const b = clampOffset(end, length)
+      undoStack.length = 0
+      redoStack.length = 0
+      coalesceTyping = false
+      goalX.value = -1
+      publish({
+        value: nextValue,
+        cursor: b,
+        selectionAnchor: a === b ? null : a,
+      })
+    }
+
     expose({
       getSelection,
       setSelection,
       setCursor,
       setValueAndSelection,
+      replaceDocument,
     } satisfies TextAreaExpose)
 
     function snapshot(): HistorySnapshot {
