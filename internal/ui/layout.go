@@ -1338,13 +1338,20 @@ func (e *Engine) RenderPartial(roots []*Node, focusedID int, dirty []int) Frame 
 	for _, id := range dirty {
 		box := index[id]
 		if box == nil {
-			return e.Render(roots, focusedID)
+			// A newly inserted node has no retained box. Its parent's children
+			// rebind also marks that parent dirty, so the parent's boundary lays
+			// out the new subtree. Without another retained dirty box there is
+			// no safe partial boundary and the full render below takes over.
+			continue
 		}
 		boundary := findLayoutBoundary(box)
 		if boundary == nil || boundary.Node == nil {
 			return e.Render(roots, focusedID)
 		}
 		boundaries[boundary.Node.ID] = boundary
+	}
+	if len(boundaries) == 0 {
+		return e.Render(roots, focusedID)
 	}
 	boxes := e.lastBoxes
 	for _, boundary := range boundaries {

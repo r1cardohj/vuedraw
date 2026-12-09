@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { defineComponent, h, nextTick } from '@vue/runtime-core'
+import { defineComponent, h, nextTick, ref } from '@vue/runtime-core'
 import { createApp } from '@vuedraw/core'
 import { findNativeText, TestHost } from '../../core/test/helpers'
 import { inlineContent, Markdown, type MdNode } from '../src/markdown'
@@ -69,6 +69,37 @@ describe('Markdown', () => {
     return host
   }
 
+  async function mountDocumentPreview(initial: MdNode[]): Promise<{
+    host: TestHost
+    update(blocks: MdNode[]): Promise<void>
+  }> {
+    const source = ref('initial')
+    let current = initial
+    globalThis.__vuedrawNative = {
+      async invoke(method, _value) {
+        if (method === 'markdown.parse') {
+          return JSON.stringify({ kind: 'document', children: current })
+        }
+        return '{}'
+      },
+    } as typeof globalThis.__vuedrawNative
+    const host = new TestHost()
+    const app = createApp(defineComponent({
+      setup: () => () => h(Markdown, { source: source.value }),
+    }), host)
+    app.mount()
+    await flush()
+    return {
+      host,
+      async update(next: MdNode[]): Promise<void> {
+        current = next
+        source.value += '\n'
+        await flush()
+        await flush()
+      },
+    }
+  }
+
   it('uses one selectable scope for all preview paragraphs by default', async () => {
     const host = await mountPreview()
     const frame = host.frames.at(-1)
@@ -80,6 +111,71 @@ describe('Markdown', () => {
   it('allows preview selection to be disabled', async () => {
     const host = await mountPreview(false)
     expect(host.frames.at(-1)?.roots[0]?.selectable).toBe(false)
+  })
+
+  it('reuses unchanged blocks across a middle insertion', async () => {
+    const initial: MdNode[] = Array.from({ length: 336 }, (_, index) => ({
+      kind: 'paragraph',
+      signature: `block-${index}`,
+      children: [{ kind: 'text', text: `Paragraph ${index}` }],
+    }))
+    const { host, update } = await mountDocumentPreview(initial)
+    const beforeIDs = host.frames.at(-1)!.roots[0]!.children.map((child) => child.id)
+    const fullRenders = host.frames.length - host.patches.length
+
+    await update([
+      ...initial.slice(0, 54),
+      { kind: 'heading', signature: 'new', children: [{ kind: 'text', text: 'New heading' }] },
+      ...initial.slice(54),
+    ])
+
+    const after = host.frames.at(-1)!.roots[0]!
+    const afterIDs = after.children.map((child) => child.id)
+    expect(host.frames.length - host.patches.length).toBe(fullRenders)
+    expect(afterIDs.slice(0, 54)).toEqual(beforeIDs.slice(0, 54))
+    expect(afterIDs.slice(55)).toEqual(beforeIDs.slice(54))
+    expect(after.children[54]?.text).toBe('New heading')
+    expect(host.patches.at(-1)?.upserts).toHaveLength(2)
+  })
+
+  it('keeps sibling blocks stable when a paragraph becomes a heading', async () => {
+    const initial: MdNode[] = ['A', 'B', 'C'].map((text) => ({
+      kind: 'paragraph', signature: text.toLowerCase(), children: [{ kind: 'text', text }],
+    }))
+    const { host, update } = await mountDocumentPreview(initial)
+    const beforeIDs = host.frames.at(-1)!.roots[0]!.children.map((child) => child.id)
+    const fullRenders = host.frames.length - host.patches.length
+
+    await update([
+      initial[0]!,
+      { kind: 'heading', level: 2, signature: 'b-heading', children: [{ kind: 'text', text: 'B' }] },
+      initial[2]!,
+    ])
+
+    expect(host.frames.length - host.patches.length).toBe(fullRenders)
+    const after = host.frames.at(-1)!.roots[0]!
+    expect(after.children[0]?.id).toBe(beforeIDs[0])
+    expect(after.children[2]?.id).toBe(beforeIDs[2])
+    expect(after.children[1]?.style).toMatchObject({ fontSize: 24, fontWeight: 700 })
+  })
+
+  it('keeps repeated identical blocks stable with unique keys', async () => {
+    const repeated = (): MdNode => ({
+      kind: 'paragraph', signature: 'same', children: [{ kind: 'text', text: 'Repeated' }],
+    })
+    const { host, update } = await mountDocumentPreview([repeated(), repeated()])
+    const beforeIDs = host.frames.at(-1)!.roots[0]!.children.map((child) => child.id)
+    const fullRenders = host.frames.length - host.patches.length
+
+    await update([
+      { kind: 'heading', signature: 'new', children: [{ kind: 'text', text: 'New heading' }] },
+      repeated(),
+      repeated(),
+    ])
+
+    expect(host.frames.length - host.patches.length).toBe(fullRenders)
+    const afterIDs = host.frames.at(-1)!.roots[0]!.children.map((child) => child.id)
+    expect(afterIDs.slice(1)).toEqual(beforeIDs)
   })
 })
 
