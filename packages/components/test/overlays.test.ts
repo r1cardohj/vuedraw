@@ -84,7 +84,10 @@ describe('Dialog', () => {
     const center = root.children[1]!
     const card = center.children[0]!
     expect(scrim.style.backgroundColor).toBe('#00000040')
-    expect(card.style.transform).toBe('scale(1)')
+    expect(card.style.backgroundColor).toBe('#F5F5F7')
+    expect(card.style.transform).toBe('translateY(0px)')
+    const message = card.children[1]!
+    expect(message.style.color).toBe('#6E6E73')
     const buttons = card.children.at(-1)!
     const confirm = buttons.children.at(-1)!
     host.clickElement(confirm.id)

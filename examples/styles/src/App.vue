@@ -284,7 +284,7 @@
       <View class="card">
         <Text class="card-title">Dialog（macOS 警报）</Text>
         <Button class="btn" @click="dialogOpen = true">打开对话框</Button>
-        <Text class="hint">遮罩淡入 · 卡片弹簧缩放 · 点遮罩/取消关闭</Text>
+        <Text class="hint">遮罩淡入 · 卡片上移淡入 · 点遮罩/取消关闭</Text>
       </View>
     </View>
 
