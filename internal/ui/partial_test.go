@@ -67,6 +67,34 @@ func TestRenderPartialTextChangeKeepsChrome(t *testing.T) {
 	}
 }
 
+func TestRenderPartialInsertedChildKeepsChrome(t *testing.T) {
+	engine := NewEngine(testMeasurer{})
+	engine.SetViewport(Size{Width: 800, Height: 600})
+	root, _, scroll := partialListTree(3)
+	first := engine.Render([]*Node{root}, 0)
+	header := first.Boxes[0].Children[0]
+
+	inserted := &Node{
+		ID: 500, Type: "view",
+		Style: Style{Width: 760.0, Height: 36.0, FlexDirection: "row", Gap: 8},
+		Children: []*Node{{
+			ID: 1500, Type: "text", Text: "Inserted item",
+			Style: Style{Color: "#111827", FontSize: 14},
+		}},
+	}
+	scroll.Children = append(scroll.Children, nil)
+	copy(scroll.Children[2:], scroll.Children[1:])
+	scroll.Children[1] = inserted
+
+	frame := engine.RenderPartial([]*Node{root}, 0, []int{inserted.ID, 1500, scroll.ID})
+	if frame.Boxes[0].Children[0] != header {
+		t.Fatal("inserting a child fell back to a full render; header box was replaced")
+	}
+	if box := engine.FindBox(1500); box == nil {
+		t.Fatal("inserted text was not laid out")
+	}
+}
+
 func TestRenderPartialFallsBackWhenScrollWidthChanges(t *testing.T) {
 	engine := NewEngine(testMeasurer{})
 	engine.SetViewport(Size{Width: 800, Height: 600})
@@ -80,7 +108,6 @@ func TestRenderPartialFallsBackWhenScrollWidthChanges(t *testing.T) {
 	}
 }
 
-
 func TestRenderPartialPreservesUncontrolledScroll(t *testing.T) {
 	engine := NewEngine(testMeasurer{})
 	engine.SetViewport(Size{Width: 400, Height: 300})
@@ -93,12 +120,12 @@ func TestRenderPartialPreservesUncontrolledScroll(t *testing.T) {
 	}
 	page := &Node{
 		ID: 1, Type: "view",
-		Style: Style{Width: "100%", FlexGrow: &grow, OverflowY: "scroll", FlexDirection: "column", Gap: 4},
+		Style:    Style{Width: "100%", FlexGrow: &grow, OverflowY: "scroll", FlexDirection: "column", Gap: 4},
 		Children: items,
 	}
 	shell := &Node{
 		ID: 2, Type: "view",
-		Style: Style{Width: 400.0, Height: 300.0, FlexDirection: "column"},
+		Style:    Style{Width: 400.0, Height: 300.0, FlexDirection: "column"},
 		Children: []*Node{page},
 	}
 	engine.Render([]*Node{shell}, 0)
@@ -131,12 +158,12 @@ func TestRenderPartialPercentWidthUnderScrollPreservesOffset(t *testing.T) {
 	spacer := &Node{ID: 99, Type: "view", Style: Style{Width: 380.0, Height: 800.0}}
 	page := &Node{
 		ID: 1, Type: "view",
-		Style: Style{Width: "100%", FlexGrow: &grow, OverflowY: "scroll", FlexDirection: "column", Gap: 4},
+		Style:    Style{Width: "100%", FlexGrow: &grow, OverflowY: "scroll", FlexDirection: "column", Gap: 4},
 		Children: []*Node{spacer, slider},
 	}
 	shell := &Node{
 		ID: 2, Type: "view",
-		Style: Style{Width: 400.0, Height: 300.0, FlexDirection: "column"},
+		Style:    Style{Width: 400.0, Height: 300.0, FlexDirection: "column"},
 		Children: []*Node{page},
 	}
 	engine.Render([]*Node{shell}, 0)

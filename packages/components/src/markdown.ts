@@ -359,7 +359,26 @@ export const Markdown = defineComponent({
       let rebuilt = false
       if (renderedBlocks !== blocks.value || renderedLift !== lift) {
         const reuse = renderedBlocks !== undefined && renderedLift === lift
+        const previousBySignature = new Map<string, VNode[]>()
+        if (reuse) {
+          renderedBlocks!.forEach((block, index) => {
+            if (!block.signature || !renderedChildren[index]) return
+            const siblings = previousBySignature.get(block.signature) ?? []
+            siblings.push(renderedChildren[index])
+            previousBySignature.set(block.signature, siblings)
+          })
+        }
+        const occurrences = new Map<string, number>()
         renderedChildren = blocks.value.map((block, index) => {
+          if (block.signature) {
+            // Content signatures survive insertion-induced index shifts. The
+            // occurrence number keeps repeated identical blocks' keys unique.
+            const occurrence = occurrences.get(block.signature) ?? 0
+            occurrences.set(block.signature, occurrence + 1)
+            const previous = previousBySignature.get(block.signature)?.[occurrence]
+            if (previous) return previous
+            return renderBlock(block, `${block.signature}:${occurrence}`)
+          }
           const previous = renderedBlocks?.[index]
           if (reuse && previous && sameMarkdownNode(previous, block) && renderedChildren[index]) {
             return renderedChildren[index]
