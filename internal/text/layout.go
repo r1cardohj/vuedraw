@@ -1153,7 +1153,14 @@ func (s *System) LayoutFrom(l *Layout, p Params) *Layout {
 		p.Style.Family = strings.Clone(p.Style.Family)
 		p.Style.Features = strings.Clone(p.Style.Features)
 		p.Style.Lang = strings.Clone(p.Style.Lang)
-		c = s.layout(p)
+		// Large multi-paragraph editor text (TextArea) lays out in
+		// paragraph-boundary chunks so a keystroke reshapes only the
+		// dirty pieces; unchanged chunks hit the Params cache.
+		if documentChunks(p) {
+			c = s.layoutDocumentChunks(p)
+		} else {
+			c = s.layout(p)
+		}
 		c.bytes = layoutBytes(c)
 	}
 	// A large paragraph is kept only where it fits next to the layouts
