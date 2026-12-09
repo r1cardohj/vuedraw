@@ -48,7 +48,7 @@ export { Link, openURL, safeToOpen } from './link'
 export { Markdown } from './markdown'
 export type { MdNode } from './markdown'
 export { ScrollView } from './scroll-view'
-export { TextArea } from './textarea'
+export { TextArea, type TextAreaExpose, type TextAreaSelection } from './textarea'
 export { VTransition } from './transition'
 export { VirtualList } from './virtual-list'
 
