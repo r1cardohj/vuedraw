@@ -127,6 +127,26 @@ func TestParseConstructs(t *testing.T) {
 	}
 }
 
+func TestTopLevelBlockSignatures(t *testing.T) {
+	first := Parse("# Title\n\nfirst\n\nsecond\n")
+	second := Parse("# Title\n\nfirst\n\nsecond\n")
+	if len(first.Children) != 3 || len(second.Children) != 3 {
+		t.Fatalf("children = %d, %d, want 3", len(first.Children), len(second.Children))
+	}
+	for i := range first.Children {
+		if first.Children[i].Signature == "" || first.Children[i].Signature != second.Children[i].Signature {
+			t.Fatalf("block %d signatures = %q, %q", i, first.Children[i].Signature, second.Children[i].Signature)
+		}
+	}
+	edited := Parse("# Title\n\nfirst edit\n\nsecond\n")
+	if first.Children[1].Signature == edited.Children[1].Signature {
+		t.Fatal("edited block kept its signature")
+	}
+	if first.Children[2].Signature != edited.Children[2].Signature {
+		t.Fatal("unchanged block lost its signature")
+	}
+}
+
 func largeDocument() string {
 	chunk := sampleDoc + "\n" + strings.Repeat("More prose with **emphasis** and `code`.\n\n", 20)
 	target := 100 * 1024

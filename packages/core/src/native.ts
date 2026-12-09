@@ -178,8 +178,9 @@ export function diffNativeFrame(previous: NativeFrameInput, next: NativeFrameInp
       if (previousChild) visit(previousChild, child)
       else insertTree(child)
     }
+    const nextChildIDs = new Set(nextIDs)
     for (const child of prior.children) {
-      if (!node.children.some((nextChild) => nextChild.id === child.id)) removeTree(child)
+      if (!nextChildIDs.has(child.id)) removeTree(child)
     }
   }
 
@@ -191,8 +192,9 @@ export function diffNativeFrame(previous: NativeFrameInput, next: NativeFrameInp
     if (previousRoot) visit(previousRoot, root)
     else insertTree(root)
   }
+  const nextRootIDSet = new Set(nextRootIDs)
   for (const root of previous.roots) {
-    if (!next.roots.some((nextRoot) => nextRoot.id === root.id)) removeTree(root)
+    if (!nextRootIDSet.has(root.id)) removeTree(root)
   }
 
   if (

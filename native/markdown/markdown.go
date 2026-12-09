@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -17,6 +18,7 @@ import (
 // Node is the JSON AST contract between the Go parser and the Vue renderer.
 type Node struct {
 	Kind      string `json:"kind"`
+	Signature string `json:"signature,omitempty"`
 	Text      string `json:"text,omitempty"`
 	Level     int    `json:"level,omitempty"`
 	Language  string `json:"language,omitempty"`
@@ -35,7 +37,12 @@ var parser = goldmark.New(goldmark.WithExtensions(extension.GFM))
 func Parse(source string) Node {
 	reader := text.NewReader([]byte(source))
 	document := parser.Parser().Parse(reader)
-	return convert(document, []byte(source))
+	root := convert(document, []byte(source))
+	for i := range root.Children {
+		encoded, _ := json.Marshal(root.Children[i])
+		root.Children[i].Signature = fmt.Sprintf("%x", sha256.Sum256(encoded))
+	}
+	return root
 }
 
 func convert(n ast.Node, source []byte) Node {
