@@ -998,10 +998,13 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 		baseline := box.Y + edge.top + size
 		var textLayout *text.Layout
 		textSelected := box.Node.Type == "text" && box.Node.SelectionStart != box.Node.SelectionEnd
+		// Still layout when only textSelected so selection rects have ranges,
+		// but keep fontSize as Y unless wrap/selectable already used layout
+		// baseline — otherwise drag-select jumps ~0.2×size upward.
 		if box.Node.Type == "text" && (style.Wrap || selectionEnabled(box.Node) || textSelected) {
 			textWidth = math.Max(0, box.Width-edge.left-edge.right)
 			textLayout = e.measurer.Layout(elementText(box.Node), textWidth, size, fontWeight(style), box.Node.Spans, style.LineHeight)
-			if len(textLayout.Lines) > 0 {
+			if len(textLayout.Lines) > 0 && (style.Wrap || selectionEnabled(box.Node)) {
 				baseline = box.Y + edge.top + float64(textLayout.Lines[0].Baseline)
 			}
 		}
