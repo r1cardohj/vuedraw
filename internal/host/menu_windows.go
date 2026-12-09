@@ -8,6 +8,7 @@ import (
 	"sync"
 	"syscall"
 	"unicode"
+	"unicode/utf16"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -70,7 +71,9 @@ const (
 	dwmwaBorderColor            = 34
 	dwmwcpRound                 = 2
 	spiGetHighContrast          = 0x0042
+	spiGetNonClientMetrics      = 0x0029
 	hcfHighContrastOn           = 0x0001
+	clearTypeQuality            = 5
 
 	// Typora / WinUI-like popup metrics (DIPs at 96 DPI; keep pixel-simple).
 	menuItemHeight      = 28
@@ -156,9 +159,47 @@ type accelEntry struct {
 }
 
 type highContrastW struct {
-	Size  uint32
-	Flags uint32
+	Size   uint32
+	Flags  uint32
 	Scheme *uint16
+}
+
+// logFontW matches LOGFONTW.
+type logFontW struct {
+	Height         int32
+	Width          int32
+	Escapement     int32
+	Orientation    int32
+	Weight         int32
+	Italic         uint8
+	Underline      uint8
+	StrikeOut      uint8
+	CharSet        uint8
+	OutPrecision   uint8
+	ClipPrecision  uint8
+	Quality        uint8
+	PitchAndFamily uint8
+	FaceName       [32]uint16
+}
+
+// nonClientMetricsW matches NONCLIENTMETRICSW (Vista+ with PaddedBorderWidth).
+type nonClientMetricsW struct {
+	Size             uint32
+	BorderWidth      int32
+	ScrollWidth      int32
+	ScrollHeight     int32
+	CaptionWidth     int32
+	CaptionHeight    int32
+	CaptionFont      logFontW
+	SmCaptionWidth   int32
+	SmCaptionHeight  int32
+	SmCaptionFont    logFontW
+	MenuWidth        int32
+	MenuHeight       int32
+	MenuFont         logFontW
+	StatusFont       logFontW
+	MessageFont      logFontW
+	PaddedBorderWidth int32
 }
 
 type cwpStruct struct {
@@ -222,16 +263,18 @@ var (
 	getCurrentThreadID      func() uint32
 	dwmSetWindowAttribute    func(uintptr, uint32, uintptr, uint32) int32
 	systemParametersInfoMenu func(uint32, uint32, uintptr, uint32) int32
+	createFontIndirectW      func(*logFontW) uintptr
 
-	menuBackBrush      uintptr
-	menuHoverBrush     uintptr
-	menuSepBrush       uintptr
-	menuChromeHook     uintptr
-	menuChromeWindows  = map[uintptr]uintptr{}
+	menuBackBrush           uintptr
+	menuHoverBrush          uintptr
+	menuSepBrush            uintptr
+	menuUIFont              uintptr
+	menuChromeHook          uintptr
+	menuChromeWindows       = map[uintptr]uintptr{}
 	menuChromeClearedShadow bool
-	menuChromeMu       sync.Mutex
-	menuHookCallback   uintptr
-	menuProcCallback   uintptr
+	menuChromeMu            sync.Mutex
+	menuHookCallback        uintptr
+	menuProcCallback        uintptr
 )
 
 func ensureMenuAPIs() error {
@@ -286,6 +329,7 @@ func ensureMenuAPIs() error {
 		purego.RegisterLibFunc(&deleteObject, uintptr(gdi32), "DeleteObject")
 		purego.RegisterLibFunc(&createPen, uintptr(gdi32), "CreatePen")
 		purego.RegisterLibFunc(&roundRectGDI, uintptr(gdi32), "RoundRect")
+		purego.RegisterLibFunc(&createFontIndirectW, uintptr(gdi32), "CreateFontIndirectW")
 		purego.RegisterLibFunc(&getCurrentThreadID, uintptr(kernel32), "GetCurrentThreadId")
 		purego.RegisterLibFunc(&releaseDC, uintptr(user32), "ReleaseDC")
 		if dwmapi, err := syscall.LoadLibrary("dwmapi.dll"); err == nil {
@@ -307,6 +351,84 @@ func windowsMenuHighContrast() bool {
 		return false
 	}
 	return info.Flags&hcfHighContrastOn != 0
+}
+
+func logFontFaceName(lf logFontW) string {
+	var runes []uint16
+	for _, u := range lf.FaceName {
+		if u == 0 {
+			break
+		}
+		runes = append(runes, u)
+	}
+	return strings.TrimSpace(string(utf16.Decode(runes)))
+}
+
+func isSerifMenuFallback(face string) bool {
+	lower := strings.ToLower(strings.TrimSpace(face))
+	if lower == "" {
+		return true
+	}
+	// Classic CJK serif / bitmap UI faces that DEFAULT_GUI_FONT often resolves to.
+	for _, bad := range []string{
+		"simsun", "nsimsun", "song", "宋体", "新宋体",
+		"mingliu", "pmingliu", "mingli",
+		"batang", "gulim", "dotum",
+		"ms serif", "roman", "times",
+	} {
+		if strings.Contains(lower, bad) {
+			return true
+		}
+	}
+	return false
+}
+
+func segoeUILogFont() logFontW {
+	lf := logFontW{
+		Height:  -12,
+		Weight:  400,
+		Quality: clearTypeQuality,
+	}
+	copy(lf.FaceName[:], utf16.Encode([]rune("Segoe UI")))
+	return lf
+}
+
+// windowsMenuFont returns a cached HFONT for popup items: the system menu
+// face from NONCLIENTMETRICS when it is a UI sans-serif, otherwise Segoe UI.
+// Never use DEFAULT_GUI_FONT — on Chinese Windows it often resolves to SimSun.
+func windowsMenuFont() uintptr {
+	if menuUIFont != 0 {
+		return menuUIFont
+	}
+	if createFontIndirectW == nil {
+		if getStockObject != nil {
+			return getStockObject(defaultGUIFont)
+		}
+		return 0
+	}
+	lf := segoeUILogFont()
+	if systemParametersInfoMenu != nil {
+		var ncm nonClientMetricsW
+		ncm.Size = uint32(unsafe.Sizeof(ncm))
+		if systemParametersInfoMenu(spiGetNonClientMetrics, ncm.Size, uintptr(unsafe.Pointer(&ncm)), 0) != 0 {
+			face := logFontFaceName(ncm.MenuFont)
+			if !isSerifMenuFallback(face) {
+				lf = ncm.MenuFont
+				if lf.Quality == 0 {
+					lf.Quality = clearTypeQuality
+				}
+			}
+		}
+	}
+	menuUIFont = createFontIndirectW(&lf)
+	if menuUIFont == 0 {
+		fallback := segoeUILogFont()
+		menuUIFont = createFontIndirectW(&fallback)
+	}
+	if menuUIFont == 0 && getStockObject != nil {
+		return getStockObject(defaultGUIFont)
+	}
+	return menuUIFont
 }
 
 func windowsMenuPalette() menuPaintPalette {
@@ -636,7 +758,7 @@ func measureWindowsMenuItem(hwnd uintptr, data *windowsMenuItemData) (width, hei
 	if dc == 0 {
 		return 180, height
 	}
-	font := getStockObject(defaultGUIFont)
+	font := windowsMenuFont()
 	prev := selectObject(dc, font)
 	labelW := textWidth(dc, data.label)
 	accelW := int32(0)
@@ -710,7 +832,7 @@ func drawWindowsMenuItem(info *drawItemStruct, data *windowsMenuItemData) {
 		secondary = p.disabled
 	}
 
-	font := getStockObject(defaultGUIFont)
+	font := windowsMenuFont()
 	prev := selectObject(info.HDC, font)
 	setBkMode(info.HDC, transparent)
 	setTextColor(info.HDC, fore)

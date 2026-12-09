@@ -2,7 +2,10 @@
 
 package host
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestFormatWindowsAccelerator(t *testing.T) {
 	if got := formatWindowsAccelerator("CmdOrCtrl+Shift+S"); got != "Ctrl+Shift+S" {
@@ -29,5 +32,21 @@ func TestWindowsMenuPaletteLightDefaults(t *testing.T) {
 	}
 	if menuItemHeight < 24 || menuSeparatorHeight < 5 {
 		t.Fatalf("metrics too tight: item=%d sep=%d", menuItemHeight, menuSeparatorHeight)
+	}
+}
+
+func TestIsSerifMenuFallback(t *testing.T) {
+	for _, face := range []string{"", "SimSun", "NSimSun", "宋体", "Times New Roman"} {
+		if !isSerifMenuFallback(face) {
+			t.Fatalf("%q should be rejected as serif fallback", face)
+		}
+	}
+	for _, face := range []string{"Segoe UI", "Microsoft YaHei UI", "Segoe UI Variable Text"} {
+		if isSerifMenuFallback(face) {
+			t.Fatalf("%q should be accepted as UI sans-serif", face)
+		}
+	}
+	if !strings.Contains(strings.ToLower("SimSun"), "simsun") {
+		t.Fatal("sanity")
 	}
 }
