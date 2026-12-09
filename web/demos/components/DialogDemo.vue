@@ -1,7 +1,7 @@
 <template>
   <Text class="demo-title">Dialog</Text>
   <Button class="btn" @click="open = true">打开对话框</Button>
-  <Text class="hint">遮罩淡入 · 卡片弹簧缩放 · 点遮罩/取消关闭</Text>
+  <Text class="hint">遮罩淡入 · 卡片上移淡入 · 点遮罩/取消关闭</Text>
   <Dialog
     v-model="open"
     title="删除项目？"

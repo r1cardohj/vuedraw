@@ -85,7 +85,10 @@ export const Dialog = defineComponent({
               gap: 12,
               alignItems: 'center',
               opacity: shown ? 1 : 0,
-              transform: shown ? 'scale(1)' : 'scale(0.92)',
+              // translateY only: scale() re-lays out the subtree and remasures
+              // FontSize every frame (internal/ui scaleStyle), so flex-centered
+              // button labels jitter through the enter interpolation.
+              transform: shown ? 'translateY(0px)' : 'translateY(12px)',
               transition: 'transform 240ms cubic-bezier(0.32, 0.72, 0, 1), opacity 180ms ease-out',
             },
             onTransitionEnd: settle,
