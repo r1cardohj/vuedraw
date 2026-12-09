@@ -45,7 +45,7 @@ function resolveImage(src) {
   return null
 }
 
-function drawCommand(ctx, command) {
+function drawCommand(ctx, command, dpr = 1) {
   ctx.save()
   try {
     if (command.clip) {
@@ -77,7 +77,11 @@ function drawCommand(ctx, command) {
       ctx.textBaseline = 'alphabetic'
       ctx.fillText(command.text, command.x, command.y)
     } else if (command.kind === 'canvas') {
-      presentCanvasCommand(ctx, command, resolveImage)
+      // Offscreen replay must use the same DPR as the page backing store;
+      // otherwise a 1× bitmap is upscaled under setTransform(dpr) and strokes
+      // (e.g. CheckBox ✓) look soft/crooked on Retina. Desktop host already
+      // rasterizes at renderer.scale — see internal/host/canvas.go.
+      presentCanvasCommand(ctx, command, resolveImage, dpr)
     } else if (command.kind === 'image') {
       const image = resolveImage(command.src)
       if (image && command.width > 0 && command.height > 0) {
@@ -121,7 +125,7 @@ window.vuedrawPresent = (canvasID, json) => {
   const canvasOwners = []
   for (const command of frame.commands) {
     if (command.kind === 'canvas' && command.owner) canvasOwners.push(command.owner)
-    drawCommand(ctx, command)
+    drawCommand(ctx, command, dpr)
   }
   pruneCanvasLayers(canvasOwners)
   if (frame.caret) {

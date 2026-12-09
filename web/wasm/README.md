@@ -43,9 +43,12 @@ component means a `web/demos/components/<Name>Demo.vue`, an entry in
   rects, borders, clips, shadows, `fillText`, layout `image` draws, and
   `canvas` recordings replayed via `canvas-replay.js` (path stroke/fill,
   rects, text, nested drawImage). The host keeps canvas payloads on js
-  instead of rasterizing them into a Go image cache. The backing store is
-  sized to `CSS box × devicePixelRatio`; drawing uses a DPR transform so
-  layout stays in CSS pixels while Retina screens stay sharp.
+  instead of rasterizing them into a Go image cache. The page backing
+  store and each canvas offscreen layer are sized to
+  `logical CSS size × devicePixelRatio`; op transforms are multiplied by
+  DPR the same way desktop `rasterizeCanvas` uses `renderer.scale`, so
+  layout stays in CSS pixels while Retina strokes (e.g. CheckBox) stay
+  sharp.
 
 ## Spike limitations
 

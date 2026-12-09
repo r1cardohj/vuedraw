@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { CanvasOp, replayPayload, viewOp } from './canvas-replay.js'
+import { describe, expect, it, beforeEach, afterEach } from 'vitest'
+import { CanvasOp, paintOp, presentCanvasCommand, replayPayload, resetCanvasLayers, viewOp } from './canvas-replay.js'
 
 function mockCtx() {
   const calls = []
@@ -94,5 +94,92 @@ describe('replayPayload', () => {
     expect(ctx.calls).toContainEqual(['fillRect', 1, 2, 3, 4])
     expect(ctx.fillStyle).toBe('#ff0000')
     expect(ctx.globalAlpha).toBe(0.5)
+  })
+
+  it('multiplies op transforms by display scale like the desktop host', () => {
+    const ctx = mockCtx()
+    const op = [
+      CanvasOp.stroke, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0,
+      1.92, 10, 1, 1,
+      3,
+      0, 2, 3.52, 8.32,
+      1, 2, 6.72, 11.52,
+      1, 2, 12.48, 4.48,
+      0, 0,
+    ]
+    replayPayload(ctx, { s: ['#ffffff'], o: [op] }, () => null, 2)
+    expect(ctx.calls).toContainEqual(['setTransform', 2, 0, 0, 2, 0, 0])
+    expect(ctx.lineWidth).toBeCloseTo(1.92)
+  })
+})
+
+describe('paintOp scale', () => {
+  it('keeps logical coordinates while scaling the transform only', () => {
+    const ctx = mockCtx()
+    const view = viewOp(['#fff'], [
+      CanvasOp.stroke, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0,
+      2, 10, 1, 1,
+      2,
+      0, 2, 1, 1,
+      1, 2, 4, 4,
+      0, 0,
+    ])
+    paintOp(ctx, view, () => null, 3)
+    expect(ctx.calls).toContainEqual(['setTransform', 3, 0, 0, 3, 0, 0])
+    expect(ctx.calls).toContainEqual(['moveTo', 1, 1])
+    expect(ctx.calls).toContainEqual(['lineTo', 4, 4])
+  })
+})
+
+describe('presentCanvasCommand', () => {
+  beforeEach(() => {
+    resetCanvasLayers()
+  })
+
+  afterEach(() => {
+    resetCanvasLayers()
+    // @ts-expect-error test cleanup
+    delete globalThis.document
+  })
+
+  it('allocates an offscreen bitmap at ceil(logical * dpr) and replays at that scale', () => {
+    /** @type {{ width: number, height: number, getContext: Function } | null} */
+    let offscreen = null
+    const layerCtx = mockCtx()
+    globalThis.document = {
+      createElement(tag) {
+        if (tag !== 'canvas') throw new Error(`unexpected tag ${tag}`)
+        offscreen = {
+          width: 0,
+          height: 0,
+          getContext() { return layerCtx },
+        }
+        return offscreen
+      },
+    }
+    const page = mockCtx()
+    const stroke = [
+      CanvasOp.stroke, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0,
+      1.92, 10, 1, 1,
+      3,
+      0, 2, 3.52, 8.32,
+      1, 2, 6.72, 11.52,
+      1, 2, 12.48, 4.48,
+      0, 0,
+    ]
+    presentCanvasCommand(page, {
+      owner: 7,
+      x: 10,
+      y: 20,
+      width: 16,
+      height: 16,
+      canvas: { w: 16, h: 16, v: 1, s: ['#ffffff'], o: [stroke] },
+    }, () => null, 2)
+
+    expect(offscreen).not.toBeNull()
+    expect(offscreen.width).toBe(32)
+    expect(offscreen.height).toBe(32)
+    expect(layerCtx.calls).toContainEqual(['setTransform', 2, 0, 0, 2, 0, 0])
+    expect(page.calls.some((c) => c[0] === 'drawImage' && c[2] === 10 && c[3] === 20 && c[4] === 16 && c[5] === 16)).toBe(true)
   })
 })
