@@ -281,6 +281,96 @@ func clipBounds(target *image.RGBA, clip *clipRect) image.Rectangle {
 	).Intersect(target.Bounds())
 }
 
+func drawRoundedRect(target *image.RGBA, command renderCommand, bounds image.Rectangle, clr color.NRGBA, radii [4]float64) {
+	centerX := command.X + command.Width/2
+	centerY := command.Y + command.Height/2
+	limit := math.Min(command.Width, command.Height) / 2
+	fullLeft := min(bounds.Max.X, max(bounds.Min.X, int(math.Ceil(command.X))))
+	fullRight := min(bounds.Max.X, max(bounds.Min.X, int(math.Floor(command.X+command.Width))))
+	fullTop := int(math.Ceil(command.Y))
+	fullBottom := int(math.Floor(command.Y + command.Height))
+	paintRow := func(y int) {
+		dy := float64(y) + 0.5 - centerY
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			dx := float64(x) + 0.5 - centerX
+			radius := radii[0]
+			if dx >= 0 {
+				radius = radii[1]
+			}
+			if dy >= 0 {
+				if dx >= 0 {
+					radius = radii[3]
+				} else {
+					radius = radii[2]
+				}
+			}
+			radius = math.Min(radius, limit)
+			if alpha := coverage(dx, dy, command.Width/2, command.Height/2, radius); alpha > 0 {
+				blendPixel(target, x, y, clr, alpha)
+			}
+		}
+	}
+	runStart := -1
+	flushRun := func(end int) {
+		if runStart >= 0 && runStart < end && fullLeft < fullRight {
+			draw.Draw(target, image.Rect(fullLeft, runStart, fullRight, end), image.NewUniform(clr), image.Point{}, draw.Over)
+		}
+		runStart = -1
+	}
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		if y < fullTop || y >= fullBottom {
+			flushRun(y)
+			paintRow(y)
+			continue
+		}
+		dy := float64(y) + 0.5 - centerY
+		leftRadius := radii[2]
+		rightRadius := radii[3]
+		if dy < 0 {
+			leftRadius = radii[0]
+			rightRadius = radii[1]
+		}
+		leftRadius = math.Min(leftRadius, limit)
+		rightRadius = math.Min(rightRadius, limit)
+		fillStart := fullLeft
+		fillEnd := fullRight
+		if leftRadius > 0 && math.Abs(dy) > command.Height/2-leftRadius {
+			fillStart = min(fullRight, max(fullLeft, int(math.Ceil(command.X+leftRadius))))
+		}
+		if rightRadius > 0 && math.Abs(dy) > command.Height/2-rightRadius {
+			fillEnd = min(fullRight, max(fullLeft, int(math.Floor(command.X+command.Width-rightRadius))))
+		}
+		if fillStart > fillEnd {
+			flushRun(y)
+			paintRow(y)
+			continue
+		}
+		if fillStart == fullLeft && fillEnd == fullRight {
+			if runStart < 0 {
+				runStart = y
+			}
+		} else {
+			flushRun(y)
+			if fillStart < fillEnd {
+				draw.Draw(target, image.Rect(fillStart, y, fillEnd, y+1), image.NewUniform(clr), image.Point{}, draw.Over)
+			}
+		}
+		for x := bounds.Min.X; x < fillStart; x++ {
+			dx := float64(x) + 0.5 - centerX
+			if alpha := coverage(dx, dy, command.Width/2, command.Height/2, leftRadius); alpha > 0 {
+				blendPixel(target, x, y, clr, alpha)
+			}
+		}
+		for x := fillEnd; x < bounds.Max.X; x++ {
+			dx := float64(x) + 0.5 - centerX
+			if alpha := coverage(dx, dy, command.Width/2, command.Height/2, rightRadius); alpha > 0 {
+				blendPixel(target, x, y, clr, alpha)
+			}
+		}
+	}
+	flushRun(bounds.Max.Y)
+}
+
 func drawRect(target *image.RGBA, command renderCommand) {
 	bounds := image.Rect(
 		int(command.X),
@@ -303,6 +393,10 @@ func drawRect(target *image.RGBA, command renderCommand) {
 	hasBorder := (widths[0] > 0 || widths[1] > 0 || widths[2] > 0 || widths[3] > 0) && command.BorderColor != ""
 	if radii[0] <= 0 && radii[1] <= 0 && radii[2] <= 0 && radii[3] <= 0 && !hasBorder {
 		draw.Draw(target, bounds, image.NewUniform(clr), image.Point{}, draw.Over)
+		return
+	}
+	if !hasBorder && radii[0] >= 0 && radii[1] >= 0 && radii[2] >= 0 && radii[3] >= 0 {
+		drawRoundedRect(target, command, bounds, clr, radii)
 		return
 	}
 
