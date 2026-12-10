@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { defineComponent, h, nextTick, ref } from '@vue/runtime-core'
 import { createApp } from '@vuedraw/core'
 import { findNativeText, nativeText, TestHost } from '../../core/test/helpers'
-import { inlineContent, Markdown, type MdNode } from '../src/markdown'
+import { inlineContent, Markdown, MARKDOWN_WINDOW_THRESHOLD, type MdNode } from '../src/markdown'
 
 const original = globalThis.__vuedrawNative
 
@@ -31,8 +31,10 @@ function layoutPreview(host: TestHost, height = 50_000, scrollTop = 0): void {
 
 function previewRows(host: TestHost) {
   const root = host.frames.at(-1)!.roots[0]!
-  // Spacers are empty height stubs; real blocks wrap at least one text node.
-  return root.children.filter((child) => nativeText({ roots: [child], focusedId: 0 }).length > 0)
+  const withText = root.children.filter((child) => nativeText({ roots: [child], focusedId: 0 }).length > 0)
+  // Flat path: ScrollView → one content view → blocks. Windowed: row wrappers (+ spacers).
+  if (withText.length === 1 && (withText[0]!.children?.length ?? 0) > 0) return withText[0]!.children
+  return withText
 }
 
 interface Run {
@@ -148,8 +150,24 @@ describe('Markdown', () => {
     unmount()
   })
 
+  it('keeps short previews on a flat ScrollView column (no VirtualList wrappers)', async () => {
+    expect(MARKDOWN_WINDOW_THRESHOLD).toBeGreaterThan(3)
+    const initial: MdNode[] = Array.from({ length: 3 }, (_, index) => ({
+      kind: 'paragraph',
+      signature: `short-${index}`,
+      children: [{ kind: 'text', text: `Short ${index}` }],
+    }))
+    const { host, unmount } = await mountDocumentPreview(initial)
+    const root = host.frames.at(-1)!.roots[0]!
+    expect(root.type).toBe('scrollview')
+    expect(root.children).toHaveLength(1)
+    expect(previewRows(host)).toHaveLength(3)
+    expect(nativeText(host.frames.at(-1))).toEqual(['Short 0', 'Short 1', 'Short 2'])
+    unmount()
+  })
+
   it('windows long previews to the viewport instead of mounting every block', async () => {
-    const initial: MdNode[] = Array.from({ length: 200 }, (_, index) => ({
+    const initial: MdNode[] = Array.from({ length: Math.max(200, MARKDOWN_WINDOW_THRESHOLD + 10) }, (_, index) => ({
       kind: 'paragraph',
       signature: `block-${index}`,
       children: [{ kind: 'text', text: `Paragraph ${index}` }],
@@ -159,8 +177,10 @@ describe('Markdown', () => {
     await flush()
     const texts = nativeText(host.frames.at(-1))
     expect(texts).toContain('Paragraph 0')
-    expect(texts).not.toContain('Paragraph 199')
+    expect(texts).not.toContain(`Paragraph ${initial.length - 1}`)
     expect(texts.filter((text) => text.startsWith('Paragraph ')).length).toBeLessThan(40)
+    // Windowed path mounts multiple row wrappers under the scrollview.
+    expect(host.frames.at(-1)!.roots[0]!.children.length).toBeGreaterThan(1)
 
     layoutPreview(host, 120, 3_600)
     await flush()
@@ -251,7 +271,11 @@ describe('Markdown', () => {
     const afterRows = previewRows(host)
     expect(afterRows[0]?.id).toBe(beforeIDs[0])
     expect(afterRows[2]?.id).toBe(beforeIDs[2])
-    expect(afterRows[1]?.children[0]?.style).toMatchObject({ fontSize: 24, fontWeight: 700 })
+    // Flat path: heading is the row node itself; windowed path wraps it.
+    const headingStyle = afterRows[1]?.style?.fontSize != null
+      ? afterRows[1]!.style
+      : afterRows[1]?.children[0]?.style
+    expect(headingStyle).toMatchObject({ fontSize: 24, fontWeight: 700 })
     unmount()
   })
 

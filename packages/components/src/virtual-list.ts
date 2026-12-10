@@ -41,6 +41,14 @@ export function visibleRowRange(
   return { start, end: Math.min(count, Math.max(start, end)) }
 }
 
+function scheduleFlush(run: () => void): void {
+  if (typeof queueMicrotask === 'function') {
+    queueMicrotask(run)
+    return
+  }
+  setTimeout(run, 0)
+}
+
 export const VirtualList = defineComponent({
   name: 'VirtualList',
   inheritAttrs: false,
@@ -65,6 +73,8 @@ export const VirtualList = defineComponent({
     const measuredHeights = ref(new Map<string | number, number>())
     let rangeStart = -1
     let rangeEnd = -1
+    let pendingHeights: Map<string | number, number> | null = null
+    let flushScheduled = false
 
     function keyOf(item: unknown, index: number): string | number {
       return props.itemKey?.(item, index) ?? index
@@ -84,6 +94,25 @@ export const VirtualList = defineComponent({
       return rowOffsets(heights, Math.max(0, props.itemGap))
     }
 
+    function flushHeights(): void {
+      flushScheduled = false
+      if (!pendingHeights) return
+      measuredHeights.value = pendingHeights
+      pendingHeights = null
+    }
+
+    function recordHeight(key: string | number, height: number): void {
+      const published = measuredHeights.value.get(key)
+      if (published === height) return
+      if (!pendingHeights) pendingHeights = new Map(measuredHeights.value)
+      if (pendingHeights.get(key) === height) return
+      pendingHeights.set(key, height)
+      if (flushScheduled) return
+      flushScheduled = true
+      // One reactive publish per frame of measures — not one per row (remeasure storm).
+      scheduleFlush(flushHeights)
+    }
+
     function layout(event: LayoutEvent): void {
       if (viewportHeight.value !== event.height) viewportHeight.value = event.height
       const overscan = Math.max(0, Math.floor(props.overscan))
@@ -98,7 +127,9 @@ export const VirtualList = defineComponent({
         start = Math.max(0, Math.floor(event.scrollTop / itemHeight) - overscan)
         end = Math.min(props.items.length, Math.ceil((event.scrollTop + event.height) / itemHeight) + overscan)
       }
-      if (start !== rangeStart || end !== rangeEnd || scrollPosition.value !== event.scrollTop) {
+      // Only publish when the built window changes — pixel scrollTop churn must not
+      // rebuild the child list (regression vs fixed-height VirtualList).
+      if (start !== rangeStart || end !== rangeEnd) {
         rangeStart = start
         rangeEnd = end
         scrollPosition.value = event.scrollTop
@@ -157,11 +188,7 @@ export const VirtualList = defineComponent({
               onLayout: props.variableHeight
                 ? (event: LayoutEvent) => {
                     if (event.height <= 0) return
-                    const previous = measuredHeights.value.get(key)
-                    if (previous === event.height) return
-                    const next = new Map(measuredHeights.value)
-                    next.set(key, event.height)
-                    measuredHeights.value = next
+                    recordHeight(key, event.height)
                   }
                 : undefined,
             }, slots.default?.({ item, index })))

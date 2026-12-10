@@ -38,4 +38,4 @@ Buttons and text inputs keep their own pointer behavior. The Markdown component 
 <Markdown :source="source" :selectable="false" />
 ```
 
-`Markdown` owns its `ScrollView` and windows top-level preview blocks (variable-height). Tune parse lag with `:debounce-ms` (default `100`). Soft comfort for the split TextArea + preview path is still roughly under ~1k lines until incremental parse lands — prefer fixtures/benches over relying on the root README.
+`Markdown` owns its `ScrollView`. Short docs keep a flat block column (master-shaped); variable-height windowing kicks in from 64 top-level blocks. Tune parse lag with `:debounce-ms` (default `100`). Soft comfort for the split TextArea + preview path is still roughly under ~1k lines until incremental parse lands — prefer fixtures/benches over relying on the root README.

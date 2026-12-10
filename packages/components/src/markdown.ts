@@ -4,10 +4,17 @@ import { CheckBox } from './checkbox'
 import { highlightSpans } from './highlight'
 import { Image } from './image'
 import { openURL } from './link'
+import { ScrollView } from './scroll-view'
 import { VirtualList } from './virtual-list'
 
 /** Default quiet window before `markdown.parse` (ms). */
 export const MARKDOWN_DEFAULT_DEBOUNCE_MS = 100
+/**
+ * Below this top-level block count, render a flat column inside ScrollView
+ * (master-shaped tree). Always-on variable-height VirtualList was slower on
+ * normal docs: per-row measure + wrapper churn with no scroll win.
+ */
+export const MARKDOWN_WINDOW_THRESHOLD = 64
 /** Estimated top-level block height for first-paint windowing. */
 const MARKDOWN_BLOCK_ESTIMATE = 36
 /** Matches the previous full-tree `gap: 12` between top-level blocks. */
@@ -341,6 +348,9 @@ export const Markdown = defineComponent({
     let renderedBlocks: MdNode[] | undefined
     let renderedChildren: VNode[] = []
     let renderedKeys: (string | number)[] = []
+    let renderedRoot: VNode | undefined
+    let renderedSelectable: boolean | undefined
+    let renderedWindowed: boolean | undefined
     let renderedLift = 0
     let sequence = 0
     let pending = false
@@ -377,6 +387,7 @@ export const Markdown = defineComponent({
     }, { immediate: true })
     return () => {
       const lift = taskTextLift.value
+      let rebuilt = false
       if (renderedBlocks !== blocks.value || renderedLift !== lift) {
         const reuse = renderedBlocks !== undefined && renderedLift === lift
         const previousBySignature = new Map<string, VNode[]>()
@@ -412,22 +423,43 @@ export const Markdown = defineComponent({
         })
         renderedBlocks = blocks.value
         renderedLift = lift
+        rebuilt = true
       }
-      // Markdown owns scrolling so top-level blocks can be windowed with
-      // variable-height VirtualList (paint already clips; layout should not
-      // walk O(all blocks) on scroll).
-      return h(VirtualList, {
-        ...attrs,
-        items: blocks.value,
-        itemHeight: MARKDOWN_BLOCK_ESTIMATE,
-        itemGap: MARKDOWN_BLOCK_GAP,
-        variableHeight: true,
-        overscan: 4,
-        selectable: props.selectable,
-        itemKey: (_item: MdNode, index: number) => renderedKeys[index] ?? index,
-      }, {
-        default: ({ index }: { item: MdNode, index: number }) => renderedChildren[index],
-      })
+      const windowed = blocks.value.length >= MARKDOWN_WINDOW_THRESHOLD
+      if (
+        rebuilt
+        || !renderedRoot
+        || renderedSelectable !== props.selectable
+        || renderedWindowed !== windowed
+      ) {
+        if (windowed) {
+          // Large docs: window top-level blocks so layout stays ≈ viewport.
+          renderedRoot = h(VirtualList, {
+            ...attrs,
+            items: blocks.value,
+            itemHeight: MARKDOWN_BLOCK_ESTIMATE,
+            itemGap: MARKDOWN_BLOCK_GAP,
+            variableHeight: true,
+            overscan: 4,
+            selectable: props.selectable,
+            itemKey: (_item: MdNode, index: number) => renderedKeys[index] ?? index,
+          }, {
+            default: ({ index }: { item: MdNode, index: number }) => renderedChildren[index],
+          })
+        } else {
+          // Normal docs: master-shaped flat column inside ScrollView — no
+          // per-row measure wrappers / estimate churn.
+          renderedRoot = h(ScrollView, {
+            ...attrs,
+            selectable: props.selectable,
+          }, {
+            default: () => h('view', { style: { gap: MARKDOWN_BLOCK_GAP, width: '100%' } }, renderedChildren),
+          })
+        }
+        renderedSelectable = props.selectable
+        renderedWindowed = windowed
+      }
+      return renderedRoot
     }
   },
 })

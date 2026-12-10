@@ -97,6 +97,32 @@ describe('VirtualList', () => {
     expect(renderedItems(host)).not.toContain('Row 0')
     app.unmount()
   })
+
+  it('does not rebuild rows on scrollTop changes that keep the same window', async () => {
+    const host = new TestHost()
+    const items = Array.from({ length: 100 }, (_, index) => `Row ${index}`)
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h(VirtualList, {
+          items,
+          itemHeight: 30,
+          style: { width: 200, height: 100 },
+        }, {
+          default: ({ item }: { item: string }) => h('text', item),
+        })
+      },
+    }), host)
+    app.mount()
+    const list = host.frames.at(-1)?.roots[0]
+    host.layout(list!.id, { x: 0, y: 0, width: 200, height: 100, scrollTop: 0, maxScrollY: 2_900 })
+    await flushRender()
+    const framesBefore = host.frames.length
+    // Same visible window as scrollTop 0 with itemHeight 30 (start still 0).
+    host.layout(list!.id, { x: 0, y: 0, width: 200, height: 100, scrollTop: 10, maxScrollY: 2_900 })
+    await flushRender()
+    expect(host.frames.length).toBe(framesBefore)
+    app.unmount()
+  })
 })
 
 describe('variable-height range math', () => {
