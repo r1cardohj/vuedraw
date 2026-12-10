@@ -2,7 +2,7 @@ import { defineComponent, h, nextTick } from '@vue/runtime-core'
 import { describe, expect, it } from 'vitest'
 import { createApp } from '@vuedraw/core'
 import { nativeText, TestHost } from '../../core/test/helpers'
-import { VirtualList } from '../src/virtual-list'
+import { VirtualList, rowOffsets, visibleRowRange } from '../src/virtual-list'
 
 async function flushRender(): Promise<void> {
   await nextTick()
@@ -63,5 +63,47 @@ describe('VirtualList', () => {
     await flushRender()
     expect(renderedItems(host)).toEqual(['Empty'])
     app.unmount()
+  })
+
+  it('windows variable-height rows from estimated offsets', async () => {
+    const host = new TestHost()
+    const items = Array.from({ length: 200 }, (_, index) => `Row ${index}`)
+    const app = createApp(defineComponent({
+      setup() {
+        return () => h(VirtualList, {
+          items,
+          itemHeight: 40,
+          itemGap: 8,
+          variableHeight: true,
+          overscan: 1,
+          style: { width: 200, height: 100 },
+        }, {
+          default: ({ item }: { item: string }) => h('text', item),
+        })
+      },
+    }), host)
+    app.mount()
+    const list = host.frames.at(-1)?.roots[0]
+    expect(list).toBeDefined()
+    host.layout(list!.id, { x: 0, y: 0, width: 200, height: 100, scrollTop: 0, maxScrollY: 9_000 })
+    await flushRender()
+    expect(renderedItems(host)).toContain('Row 0')
+    expect(renderedItems(host)).not.toContain('Row 199')
+    expect(renderedItems(host).length).toBeLessThan(12)
+
+    host.layout(list!.id, { x: 0, y: 0, width: 200, height: 100, scrollTop: 2_400, maxScrollY: 9_000 })
+    await flushRender()
+    expect(renderedItems(host)).toContain('Row 50')
+    expect(renderedItems(host)).not.toContain('Row 0')
+    app.unmount()
+  })
+})
+
+describe('variable-height range math', () => {
+  it('builds prefix offsets with gaps and finds the visible window', () => {
+    const offsets = rowOffsets([10, 20, 30], 5)
+    expect(offsets).toEqual([0, 15, 40, 70])
+    expect(visibleRowRange(offsets, 0, 25, 0)).toEqual({ start: 0, end: 2 })
+    expect(visibleRowRange(offsets, 16, 20, 1)).toEqual({ start: 0, end: 3 })
   })
 })

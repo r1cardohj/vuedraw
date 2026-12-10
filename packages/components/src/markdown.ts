@@ -4,6 +4,14 @@ import { CheckBox } from './checkbox'
 import { highlightSpans } from './highlight'
 import { Image } from './image'
 import { openURL } from './link'
+import { VirtualList } from './virtual-list'
+
+/** Default quiet window before `markdown.parse` (ms). */
+export const MARKDOWN_DEFAULT_DEBOUNCE_MS = 100
+/** Estimated top-level block height for first-paint windowing. */
+const MARKDOWN_BLOCK_ESTIMATE = 36
+/** Matches the previous full-tree `gap: 12` between top-level blocks. */
+const MARKDOWN_BLOCK_GAP = 12
 
 export interface MdNode {
   kind: string
@@ -313,19 +321,26 @@ function renderBlock(node: MdNode, key: number | string): VNode {
   }
 }
 
+function blockKey(block: MdNode, index: number, occurrence: number): string | number {
+  if (block.signature) return `${block.signature}:${occurrence}`
+  return index
+}
+
 export const Markdown = defineComponent({
   name: 'Markdown',
+  inheritAttrs: false,
   props: {
     source: { type: String, default: '' },
     selectable: { type: Boolean, default: true },
+    /** Quiet window (ms) before invoking `markdown.parse`. `0` parses on the next frame. */
+    debounceMs: { type: Number, default: MARKDOWN_DEFAULT_DEBOUNCE_MS },
   },
-  setup(props) {
+  setup(props, { attrs }) {
     loadTaskTextLift()
     const blocks = ref<MdNode[]>([])
     let renderedBlocks: MdNode[] | undefined
     let renderedChildren: VNode[] = []
-    let renderedRoot: VNode | undefined
-    let renderedSelectable: boolean | undefined
+    let renderedKeys: (string | number)[] = []
     let renderedLift = 0
     let sequence = 0
     let pending = false
@@ -338,9 +353,17 @@ export const Markdown = defineComponent({
         console.warn('markdown.parse failed:', reason)
       })
     }
+    function scheduleTick(): void {
+      const wait = Math.max(0, props.debounceMs)
+      const remaining = Math.max(0, wait - (Date.now() - lastEdit))
+      // Node test hosts have no rAF; fall back to setTimeout so debounceMs still applies.
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(tick)
+      else setTimeout(tick, remaining)
+    }
     function tick(): void {
-      if (Date.now() - lastEdit < 100) {
-        requestAnimationFrame(tick)
+      const wait = Math.max(0, props.debounceMs)
+      if (Date.now() - lastEdit < wait) {
+        scheduleTick()
         return
       }
       pending = false
@@ -350,16 +373,10 @@ export const Markdown = defineComponent({
       lastEdit = Date.now()
       if (pending) return
       pending = true
-      try {
-        requestAnimationFrame(tick)
-      } catch {
-        pending = false
-        runParse()
-      }
+      scheduleTick()
     }, { immediate: true })
     return () => {
       const lift = taskTextLift.value
-      let rebuilt = false
       if (renderedBlocks !== blocks.value || renderedLift !== lift) {
         const reuse = renderedBlocks !== undefined && renderedLift === lift
         const previousBySignature = new Map<string, VNode[]>()
@@ -372,31 +389,45 @@ export const Markdown = defineComponent({
           })
         }
         const occurrences = new Map<string, number>()
+        renderedKeys = []
         renderedChildren = blocks.value.map((block, index) => {
           if (block.signature) {
             // Content signatures survive insertion-induced index shifts. The
             // occurrence number keeps repeated identical blocks' keys unique.
             const occurrence = occurrences.get(block.signature) ?? 0
             occurrences.set(block.signature, occurrence + 1)
+            const key = blockKey(block, index, occurrence)
+            renderedKeys.push(key)
             const previous = previousBySignature.get(block.signature)?.[occurrence]
             if (previous) return previous
-            return renderBlock(block, `${block.signature}:${occurrence}`)
+            return renderBlock(block, key)
           }
+          const key = blockKey(block, index, 0)
+          renderedKeys.push(key)
           const previous = renderedBlocks?.[index]
           if (reuse && previous && sameMarkdownNode(previous, block) && renderedChildren[index]) {
             return renderedChildren[index]
           }
-          return renderBlock(block, index)
+          return renderBlock(block, key)
         })
         renderedBlocks = blocks.value
         renderedLift = lift
-        rebuilt = true
       }
-      if (rebuilt || !renderedRoot || renderedSelectable !== props.selectable) {
-        renderedRoot = h('view', { selectable: props.selectable, style: { gap: 12 } }, renderedChildren)
-        renderedSelectable = props.selectable
-      }
-      return renderedRoot
+      // Markdown owns scrolling so top-level blocks can be windowed with
+      // variable-height VirtualList (paint already clips; layout should not
+      // walk O(all blocks) on scroll).
+      return h(VirtualList, {
+        ...attrs,
+        items: blocks.value,
+        itemHeight: MARKDOWN_BLOCK_ESTIMATE,
+        itemGap: MARKDOWN_BLOCK_GAP,
+        variableHeight: true,
+        overscan: 4,
+        selectable: props.selectable,
+        itemKey: (_item: MdNode, index: number) => renderedKeys[index] ?? index,
+      }, {
+        default: ({ index }: { item: MdNode, index: number }) => renderedChildren[index],
+      })
     }
   },
 })

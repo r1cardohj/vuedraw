@@ -12,9 +12,7 @@
       <ScrollView class="pane editor-pane">
         <TextArea v-model="draft" class="editor" placeholder="Write markdown…" />
       </ScrollView>
-      <ScrollView class="pane preview">
-        <Markdown :source="draft" />
-      </ScrollView>
+      <Markdown class="pane preview" :source="draft" />
     </View>
   </View>
 </template>
@@ -360,8 +358,5 @@ if (isPrimaryWindow) {
 }
 .editor {
   width: 100%;
-}
-.preview {
-  gap: 12;
 }
 </style>

@@ -106,11 +106,15 @@ describe('Image', () => {
     const host = new TestHost()
     const app = createApp(defineComponent({
       setup() {
-        return () => h(Markdown, { source: '![pic](data:image/png;base64,AA)' })
+        return () => h(Markdown, { source: '![pic](data:image/png;base64,AA)', debounceMs: 0 })
       },
     }), host)
     app.mount()
     await flush()
+    await flush()
+    const list = host.frames.at(-1)?.roots[0]
+    expect(list).toBeDefined()
+    host.layout(list!.id, { x: 0, y: 0, width: 400, height: 300, scrollTop: 0, maxScrollY: 0 })
     await flush()
     const node = findNativeType(host.frames.at(-1), 'image')
     expect(node).toBeDefined()

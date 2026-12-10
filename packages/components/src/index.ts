@@ -45,12 +45,12 @@ export { glass } from './glass'
 export { Image } from './image'
 export { Input } from './input'
 export { Link, openURL, safeToOpen } from './link'
-export { Markdown } from './markdown'
+export { Markdown, MARKDOWN_DEFAULT_DEBOUNCE_MS } from './markdown'
 export type { MdNode } from './markdown'
 export { ScrollView } from './scroll-view'
 export { TextArea, type TextAreaExpose, type TextAreaSelection } from './textarea'
 export { VTransition } from './transition'
-export { VirtualList } from './virtual-list'
+export { VirtualList, rowOffsets, rowIndexAt, visibleRowRange } from './virtual-list'
 
 export const View = defineComponent({
   name: 'View',
