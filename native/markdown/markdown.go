@@ -34,7 +34,9 @@ type Node struct {
 
 var parser = goldmark.New(goldmark.WithExtensions(extension.GFM))
 
-func Parse(source string) Node {
+// parseFull parses the whole source in one Goldmark pass. Incremental parsing
+// (incremental.go) calls it for one cache group when a group misses.
+func parseFull(source string) Node {
 	reader := text.NewReader([]byte(source))
 	document := parser.Parser().Parse(reader)
 	root := convert(document, []byte(source))
