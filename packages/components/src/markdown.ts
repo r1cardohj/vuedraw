@@ -1,9 +1,19 @@
-import { defineComponent, h, ref, watch, type PropType, type VNode } from '@vue/runtime-core'
+import { defineComponent, h, ref, shallowRef, watch, type PropType, type VNode } from '@vue/runtime-core'
 import { getOperatingSystemInfo, invoke } from '@vuedraw/native'
 import { CheckBox } from './checkbox'
 import { highlightSpans } from './highlight'
 import { Image } from './image'
 import { openURL } from './link'
+import { VirtualList } from './virtual-list'
+
+/** Default quiet window before `markdown.parse` (ms). */
+export const MARKDOWN_DEFAULT_DEBOUNCE_MS = 100
+/** Default minimum top-level block count when `windowing` is enabled. */
+export const MARKDOWN_WINDOW_THRESHOLD = 64
+/** Estimated top-level block height for first-paint windowing. */
+const MARKDOWN_BLOCK_ESTIMATE = 36
+/** Matches the master full-tree `gap: 12` between top-level blocks. */
+const MARKDOWN_BLOCK_GAP = 12
 
 export interface MdNode {
   kind: string
@@ -313,19 +323,43 @@ function renderBlock(node: MdNode, key: number | string): VNode {
   }
 }
 
+function blockKey(block: MdNode, index: number, occurrence: number): string | number {
+  if (block.signature) return `${block.signature}:${occurrence}`
+  return index
+}
+
 export const Markdown = defineComponent({
   name: 'Markdown',
   props: {
     source: { type: String, default: '' },
     selectable: { type: Boolean, default: true },
+    /** Quiet window (ms) before invoking `markdown.parse`. `0` parses on the next frame. */
+    debounceMs: { type: Number, default: MARKDOWN_DEFAULT_DEBOUNCE_MS },
+    /**
+     * Variable-height clip windowing (mygo MadeWhileShown-style). When true and
+     * block count ≥ `windowingThreshold`, only viewport (+ overscan) blocks are
+     * mounted; the root stays a content-tall `view` so the parent ScrollView scrolls.
+     * Default off: measuring + spacer updates still cost more than a flat tree on
+     * typical docs (see always-on VirtualList regression).
+     */
+    windowing: { type: Boolean, default: false },
+    /** Min top-level blocks before windowing engages when `windowing` is true. */
+    windowingThreshold: { type: Number, default: MARKDOWN_WINDOW_THRESHOLD },
   },
   setup(props) {
     loadTaskTextLift()
-    const blocks = ref<MdNode[]>([])
+    // The parsed tree is replaced wholesale on every parse and only read
+    // downstream: deep `ref` reactivity would wrap every node of a large
+    // document in a Proxy, and Vue's flush over thousands of proxies dominates
+    // the apply in goja. `shallowRef` keeps the tree raw.
+    const blocks = shallowRef<MdNode[]>([])
     let renderedBlocks: MdNode[] | undefined
     let renderedChildren: VNode[] = []
+    let renderedKeys: (string | number)[] = []
+    const vnodeByKey = new Map<string | number, VNode>()
     let renderedRoot: VNode | undefined
     let renderedSelectable: boolean | undefined
+    let renderedWindowed: boolean | undefined
     let renderedLift = 0
     let sequence = 0
     let pending = false
@@ -338,9 +372,17 @@ export const Markdown = defineComponent({
         console.warn('markdown.parse failed:', reason)
       })
     }
+    function scheduleTick(): void {
+      const wait = Math.max(0, props.debounceMs)
+      const remaining = Math.max(0, wait - (Date.now() - lastEdit))
+      // Prefer rAF like master; Node tests have no rAF — setTimeout keeps debounceMs.
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(tick)
+      else setTimeout(tick, remaining)
+    }
     function tick(): void {
-      if (Date.now() - lastEdit < 100) {
-        requestAnimationFrame(tick)
+      const wait = Math.max(0, props.debounceMs)
+      if (Date.now() - lastEdit < wait) {
+        scheduleTick()
         return
       }
       pending = false
@@ -350,51 +392,127 @@ export const Markdown = defineComponent({
       lastEdit = Date.now()
       if (pending) return
       pending = true
-      try {
-        requestAnimationFrame(tick)
-      } catch {
-        pending = false
-        runParse()
-      }
+      scheduleTick()
     }, { immediate: true })
+    function assignKeys(next: MdNode[]): (string | number)[] {
+      const occurrences = new Map<string, number>()
+      return next.map((block, index) => {
+        if (block.signature) {
+          const occurrence = occurrences.get(block.signature) ?? 0
+          occurrences.set(block.signature, occurrence + 1)
+          return blockKey(block, index, occurrence)
+        }
+        return blockKey(block, index, 0)
+      })
+    }
+
+    function takeSignatureVNode(
+      queues: Map<string, VNode[]>,
+      signature: string | undefined,
+    ): VNode | undefined {
+      if (!signature) return undefined
+      const queue = queues.get(signature)
+      return queue?.shift()
+    }
+
+    function rebuildVNodes(next: MdNode[], keys: (string | number)[], reuse: boolean): void {
+      const queues = new Map<string, VNode[]>()
+      if (reuse) {
+        for (const [key, vnode] of vnodeByKey) {
+          if (typeof key !== 'string') continue
+          const split = key.lastIndexOf(':')
+          if (split <= 0) continue
+          const signature = key.slice(0, split)
+          const siblings = queues.get(signature) ?? []
+          siblings.push(vnode)
+          queues.set(signature, siblings)
+        }
+      }
+      vnodeByKey.clear()
+      const threshold = Math.max(1, props.windowingThreshold)
+      const willWindow = props.windowing && next.length >= threshold
+      if (willWindow) {
+        // Lazy: only seed cache entries we can reuse by signature; slot builds the rest.
+        next.forEach((block, index) => {
+          const key = keys[index]!
+          const previous = takeSignatureVNode(queues, block.signature)
+          if (previous) vnodeByKey.set(key, previous)
+        })
+        renderedChildren = []
+        return
+      }
+      renderedChildren = next.map((block, index) => {
+        const key = keys[index]!
+        const fromSignature = takeSignatureVNode(queues, block.signature)
+        if (fromSignature) {
+          vnodeByKey.set(key, fromSignature)
+          return fromSignature
+        }
+        if (
+          reuse
+          && renderedBlocks?.[index]
+          && sameMarkdownNode(renderedBlocks[index]!, block)
+          && renderedChildren[index]
+        ) {
+          vnodeByKey.set(key, renderedChildren[index]!)
+          return renderedChildren[index]!
+        }
+        const vnode = renderBlock(block, key)
+        vnodeByKey.set(key, vnode)
+        return vnode
+      })
+    }
+
+    function blockVNode(index: number): VNode | undefined {
+      const block = blocks.value[index]
+      const key = renderedKeys[index]
+      if (!block || key === undefined) return undefined
+      const cached = vnodeByKey.get(key)
+      if (cached) return cached
+      const vnode = renderBlock(block, key)
+      vnodeByKey.set(key, vnode)
+      return vnode
+    }
+
     return () => {
       const lift = taskTextLift.value
       let rebuilt = false
       if (renderedBlocks !== blocks.value || renderedLift !== lift) {
         const reuse = renderedBlocks !== undefined && renderedLift === lift
-        const previousBySignature = new Map<string, VNode[]>()
-        if (reuse) {
-          renderedBlocks!.forEach((block, index) => {
-            if (!block.signature || !renderedChildren[index]) return
-            const siblings = previousBySignature.get(block.signature) ?? []
-            siblings.push(renderedChildren[index])
-            previousBySignature.set(block.signature, siblings)
-          })
-        }
-        const occurrences = new Map<string, number>()
-        renderedChildren = blocks.value.map((block, index) => {
-          if (block.signature) {
-            // Content signatures survive insertion-induced index shifts. The
-            // occurrence number keeps repeated identical blocks' keys unique.
-            const occurrence = occurrences.get(block.signature) ?? 0
-            occurrences.set(block.signature, occurrence + 1)
-            const previous = previousBySignature.get(block.signature)?.[occurrence]
-            if (previous) return previous
-            return renderBlock(block, `${block.signature}:${occurrence}`)
-          }
-          const previous = renderedBlocks?.[index]
-          if (reuse && previous && sameMarkdownNode(previous, block) && renderedChildren[index]) {
-            return renderedChildren[index]
-          }
-          return renderBlock(block, index)
-        })
+        renderedKeys = assignKeys(blocks.value)
+        rebuildVNodes(blocks.value, renderedKeys, reuse)
         renderedBlocks = blocks.value
         renderedLift = lift
         rebuilt = true
       }
-      if (rebuilt || !renderedRoot || renderedSelectable !== props.selectable) {
-        renderedRoot = h('view', { selectable: props.selectable, style: { gap: 12 } }, renderedChildren)
+      const threshold = Math.max(1, props.windowingThreshold)
+      const windowed = props.windowing && blocks.value.length >= threshold
+      if (
+        rebuilt
+        || !renderedRoot
+        || renderedSelectable !== props.selectable
+        || renderedWindowed !== windowed
+      ) {
+        if (windowed) {
+          renderedRoot = h(VirtualList, {
+            items: blocks.value,
+            itemHeight: MARKDOWN_BLOCK_ESTIMATE,
+            itemGap: MARKDOWN_BLOCK_GAP,
+            variableHeight: true,
+            contentTall: true,
+            overscan: 4,
+            selectable: props.selectable,
+            itemKeys: renderedKeys,
+          }, {
+            default: ({ index }: { item: MdNode, index: number }) => blockVNode(index),
+          })
+        } else {
+          // Master-identical short-doc tree: flat selectable view + gap.
+          // Parent ScrollView (examples/markdown) owns scrolling.
+          renderedRoot = h('view', { selectable: props.selectable, style: { gap: MARKDOWN_BLOCK_GAP } }, renderedChildren)
+        }
         renderedSelectable = props.selectable
+        renderedWindowed = windowed
       }
       return renderedRoot
     }

@@ -34,7 +34,9 @@ type Node struct {
 
 var parser = goldmark.New(goldmark.WithExtensions(extension.GFM))
 
-func Parse(source string) Node {
+// parseFull parses the whole source in one Goldmark pass. Incremental parsing
+// (incremental.go) calls it for one cache group when a group misses.
+func parseFull(source string) Node {
 	reader := text.NewReader([]byte(source))
 	document := parser.Parser().Parse(reader)
 	root := convert(document, []byte(source))
@@ -188,7 +190,7 @@ func parseCommand(payload string) (string, error) {
 	if err := json.Unmarshal([]byte(payload), &request); err != nil {
 		return "", fmt.Errorf("markdown.parse: %w", err)
 	}
-	encoded, err := json.Marshal(Parse(request.Source))
+	encoded, err := ParseJSON(request.Source)
 	if err != nil {
 		return "", err
 	}

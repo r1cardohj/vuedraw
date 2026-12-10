@@ -37,3 +37,5 @@ Buttons and text inputs keep their own pointer behavior. The Markdown component 
 <Markdown :source="source" />
 <Markdown :source="source" :selectable="false" />
 ```
+
+Default preview is a flat selectable `view` with `gap: 12` (parent `ScrollView` scrolls). Opt into mygo-style content-tall windowing with `:windowing="true"` (engages from `:windowing-threshold`, default `64`): still a `view`, parent scrolls, only the clip (+ overscan) mounts. Tune parse lag with `:debounce-ms` (default `100`).

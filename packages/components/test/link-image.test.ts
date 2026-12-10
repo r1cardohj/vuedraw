@@ -106,7 +106,7 @@ describe('Image', () => {
     const host = new TestHost()
     const app = createApp(defineComponent({
       setup() {
-        return () => h(Markdown, { source: '![pic](data:image/png;base64,AA)' })
+        return () => h(Markdown, { source: '![pic](data:image/png;base64,AA)', debounceMs: 0 })
       },
     }), host)
     app.mount()

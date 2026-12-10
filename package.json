@@ -26,6 +26,8 @@
     "test:unit": "vitest run",
     "test:go": "go test ./... && go -C examples/counter vet ./... && go -C examples/todo vet ./... && go -C examples/canvas vet ./... && go -C examples/paint vet ./... && go -C examples/markdown test ./... && go -C examples/markdown vet ./... && go -C examples/windows vet ./...",
     "test:release": "powershell -ExecutionPolicy Bypass -File scripts/release-smoke.ps1",
+    "bench:md": "vitest bench packages/components/test/markdown.perf.bench.ts --run",
+    "bench:go-md": "go test ./native/markdown ./internal/ui -run ^$ -bench \"Benchmark(Parse|Markdown)\" -benchmem",
     "typecheck": "vue-tsc --noEmit -p examples/counter/tsconfig.json && vue-tsc --noEmit -p examples/todo/tsconfig.json && vue-tsc --noEmit -p examples/markdown/tsconfig.json && vue-tsc --noEmit -p examples/styles/tsconfig.json && vue-tsc --noEmit -p examples/canvas/tsconfig.json && vue-tsc --noEmit -p examples/paint/tsconfig.json && vue-tsc --noEmit -p examples/windows/tsconfig.json",
     "build:wasm": "bash scripts/build-wasm.sh",
     "docs:prepare": "bash scripts/prepare-docs-wasm.sh",

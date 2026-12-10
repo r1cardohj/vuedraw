@@ -13,7 +13,7 @@
         <TextArea v-model="draft" class="editor" placeholder="Write markdown…" />
       </ScrollView>
       <ScrollView class="pane preview">
-        <Markdown :source="draft" />
+        <Markdown :source="draft" :windowing="true" />
       </ScrollView>
     </View>
   </View>

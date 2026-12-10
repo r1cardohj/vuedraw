@@ -32,6 +32,8 @@ type nativeLayoutEvent struct {
 	Height     float64 `json:"height"`
 	ScrollTop  float64 `json:"scrollTop"`
 	MaxScrollY float64 `json:"maxScrollY"`
+	ClipTop    float64 `json:"clipTop,omitempty"`
+	ClipHeight float64 `json:"clipHeight,omitempty"`
 }
 
 type nativeLayoutSignature struct {
@@ -48,13 +50,46 @@ func nativeBoxEvent(box *ui.Box) nativeLayoutEvent {
 	}
 }
 
+func isScrollBox(box *ui.Box) bool {
+	if box == nil || box.Node == nil {
+		return false
+	}
+	return box.Node.Type == "scrollview" || box.Node.Style.OverflowY == "scroll"
+}
+
+// scrollAncestorClip is the nearest scrolling ancestor's viewport in screen space.
+func scrollAncestorClip(box *ui.Box) (top, height float64, ok bool) {
+	for parent := box.Parent; parent != nil; parent = parent.Parent {
+		if isScrollBox(parent) {
+			return parent.Y, parent.Height, true
+		}
+	}
+	return 0, 0, false
+}
+
 func nativeLayoutSignatureFor(box *ui.Box) nativeLayoutSignature {
 	event := nativeBoxEvent(box)
+	clipTop, clipHeight, hasClip := scrollAncestorClip(box)
+	if hasClip {
+		event.ClipTop = clipTop
+		event.ClipHeight = clipHeight
+	}
 	signature := nativeLayoutSignature{event: event}
 	if box.Node.RangeItemHeight > 0 {
+		signature.virtual = true
+		// Content-tall (mygo MadeWhileShown): coalesce by ~½ screen of ancestor
+		// clip. Row estimates are wrong for variable-height markdown blocks and
+		// a changing RangeItemHeight was re-dirtying layout every measure.
+		if !isScrollBox(box) && hasClip {
+			scrollTop := math.Max(0, clipTop-box.Y)
+			viewport := math.Max(1, clipHeight)
+			step := math.Max(1, viewport/2)
+			signature.start = int(math.Floor(scrollTop / step))
+			signature.end = int(math.Floor((scrollTop + viewport) / step))
+			return signature
+		}
 		height := math.Max(1, box.Node.RangeItemHeight)
 		overscan := max(0, box.Node.RangeOverscan)
-		signature.virtual = true
 		signature.start = max(0, int(math.Floor(event.ScrollTop/height))-overscan)
 		signature.end = int(math.Ceil((event.ScrollTop+event.Height)/height)) + overscan
 	}
@@ -64,6 +99,8 @@ func nativeLayoutSignatureFor(box *ui.Box) nativeLayoutSignature {
 func sameNativeLayout(previous, next nativeLayoutSignature) bool {
 	if next.virtual {
 		previous.event.ScrollTop = next.event.ScrollTop
+		previous.event.ClipTop = next.event.ClipTop
+		previous.event.ClipHeight = next.event.ClipHeight
 	}
 	previous.event.X = next.event.X
 	previous.event.Y = next.event.Y
