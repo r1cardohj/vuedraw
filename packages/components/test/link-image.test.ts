@@ -112,10 +112,6 @@ describe('Image', () => {
     app.mount()
     await flush()
     await flush()
-    const list = host.frames.at(-1)?.roots[0]
-    expect(list).toBeDefined()
-    host.layout(list!.id, { x: 0, y: 0, width: 400, height: 300, scrollTop: 0, maxScrollY: 0 })
-    await flush()
     const node = findNativeType(host.frames.at(-1), 'image')
     expect(node).toBeDefined()
     expect(node!.style.width).toBe(200)

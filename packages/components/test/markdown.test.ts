@@ -16,7 +16,7 @@ async function flush(): Promise<void> {
   await nextTick()
 }
 
-function layoutPreview(host: TestHost, height = 50_000, scrollTop = 0): void {
+function layoutRoot(host: TestHost, height = 50_000, scrollTop = 0): void {
   const root = host.frames.at(-1)?.roots[0]
   expect(root).toBeDefined()
   host.layout(root!.id, {
@@ -31,8 +31,10 @@ function layoutPreview(host: TestHost, height = 50_000, scrollTop = 0): void {
 
 function previewRows(host: TestHost) {
   const root = host.frames.at(-1)!.roots[0]!
+  // Default (master): Markdown root is the gap view; children are blocks.
+  // Windowed: ScrollView/VirtualList with row wrappers (+ spacers).
+  if (root.type === 'view') return root.children
   const withText = root.children.filter((child) => nativeText({ roots: [child], focusedId: 0 }).length > 0)
-  // Flat path: ScrollView → one content view → blocks. Windowed: row wrappers (+ spacers).
   if (withText.length === 1 && (withText[0]!.children?.length ?? 0) > 0) return withText[0]!.children
   return withText
 }
@@ -93,12 +95,13 @@ describe('Markdown', () => {
     }), host)
     app.mount()
     await flush()
-    layoutPreview(host, 400)
-    await flush()
     return { host, unmount: () => app.unmount() }
   }
 
-  async function mountDocumentPreview(initial: MdNode[], debounceMs = 0): Promise<{
+  async function mountDocumentPreview(
+    initial: MdNode[],
+    options: { debounceMs?: number, windowing?: boolean } = {},
+  ): Promise<{
     host: TestHost
     update(blocks: MdNode[]): Promise<void>
     unmount: () => void
@@ -115,12 +118,18 @@ describe('Markdown', () => {
     } as typeof globalThis.__vuedrawNative
     const host = new TestHost()
     const app = createApp(defineComponent({
-      setup: () => () => h(Markdown, { source: source.value, debounceMs }),
+      setup: () => () => h(Markdown, {
+        source: source.value,
+        debounceMs: options.debounceMs ?? 0,
+        windowing: options.windowing ?? false,
+      }),
     }), host)
     app.mount()
     await flush()
-    layoutPreview(host)
-    await flush()
+    if (options.windowing) {
+      layoutRoot(host)
+      await flush()
+    }
     return {
       host,
       unmount: () => app.unmount(),
@@ -129,8 +138,10 @@ describe('Markdown', () => {
         source.value += '\n'
         await flush()
         await flush()
-        layoutPreview(host)
-        await flush()
+        if (options.windowing) {
+          layoutRoot(host)
+          await flush()
+        }
       },
     }
   }
@@ -138,6 +149,7 @@ describe('Markdown', () => {
   it('uses one selectable scope for all preview paragraphs by default', async () => {
     const { host, unmount } = await mountPreview()
     const frame = host.frames.at(-1)
+    expect(frame?.roots[0]?.type).toBe('view')
     expect(frame?.roots[0]?.selectable).toBe(true)
     expect(findNativeText(frame, 'First paragraph')?.selectable).toBeNull()
     expect(findNativeText(frame, 'Second paragraph')?.selectable).toBeNull()
@@ -150,8 +162,7 @@ describe('Markdown', () => {
     unmount()
   })
 
-  it('keeps short previews on a flat ScrollView column (no VirtualList wrappers)', async () => {
-    expect(MARKDOWN_WINDOW_THRESHOLD).toBeGreaterThan(3)
+  it('keeps the default short-doc tree master-shaped (flat view + gap, no ScrollView)', async () => {
     const initial: MdNode[] = Array.from({ length: 3 }, (_, index) => ({
       kind: 'paragraph',
       signature: `short-${index}`,
@@ -159,30 +170,43 @@ describe('Markdown', () => {
     }))
     const { host, unmount } = await mountDocumentPreview(initial)
     const root = host.frames.at(-1)!.roots[0]!
-    expect(root.type).toBe('scrollview')
-    expect(root.children).toHaveLength(1)
-    expect(previewRows(host)).toHaveLength(3)
+    expect(root.type).toBe('view')
+    expect(root.style).toMatchObject({ gap: 12 })
+    expect(root.children).toHaveLength(3)
     expect(nativeText(host.frames.at(-1))).toEqual(['Short 0', 'Short 1', 'Short 2'])
     unmount()
   })
 
-  it('windows long previews to the viewport instead of mounting every block', async () => {
-    const initial: MdNode[] = Array.from({ length: Math.max(200, MARKDOWN_WINDOW_THRESHOLD + 10) }, (_, index) => ({
+  it('does not auto-window large docs unless windowing is opted in', async () => {
+    const initial: MdNode[] = Array.from({ length: MARKDOWN_WINDOW_THRESHOLD + 10 }, (_, index) => ({
       kind: 'paragraph',
       signature: `block-${index}`,
       children: [{ kind: 'text', text: `Paragraph ${index}` }],
     }))
     const { host, unmount } = await mountDocumentPreview(initial)
-    layoutPreview(host, 120, 0)
+    const root = host.frames.at(-1)!.roots[0]!
+    expect(root.type).toBe('view')
+    expect(root.children).toHaveLength(initial.length)
+    unmount()
+  })
+
+  it('windows long previews when windowing is enabled', async () => {
+    const initial: MdNode[] = Array.from({ length: Math.max(200, MARKDOWN_WINDOW_THRESHOLD + 10) }, (_, index) => ({
+      kind: 'paragraph',
+      signature: `block-${index}`,
+      children: [{ kind: 'text', text: `Paragraph ${index}` }],
+    }))
+    const { host, unmount } = await mountDocumentPreview(initial, { windowing: true })
+    layoutRoot(host, 120, 0)
     await flush()
     const texts = nativeText(host.frames.at(-1))
     expect(texts).toContain('Paragraph 0')
     expect(texts).not.toContain(`Paragraph ${initial.length - 1}`)
     expect(texts.filter((text) => text.startsWith('Paragraph ')).length).toBeLessThan(40)
-    // Windowed path mounts multiple row wrappers under the scrollview.
+    expect(host.frames.at(-1)!.roots[0]!.type).toBe('scrollview')
     expect(host.frames.at(-1)!.roots[0]!.children.length).toBeGreaterThan(1)
 
-    layoutPreview(host, 120, 3_600)
+    layoutRoot(host, 120, 3_600)
     await flush()
     const scrolled = nativeText(host.frames.at(-1))
     expect(scrolled.some((text) => /^Paragraph \d+$/.test(text))).toBe(true)
@@ -250,7 +274,6 @@ describe('Markdown', () => {
     expect(afterIDs.slice(0, 54)).toEqual(beforeIDs.slice(0, 54))
     expect(afterIDs.slice(55)).toEqual(beforeIDs.slice(54))
     expect(nativeText({ roots: [afterRows[54]!], focusedId: 0 })).toContain('New heading')
-    // New heading row (+ thin wrapper bookkeeping) — not a full-tree rewrite of 336 blocks.
     expect(host.patches.at(-1)?.upserts.length).toBeLessThan(10)
     unmount()
   })
@@ -271,11 +294,7 @@ describe('Markdown', () => {
     const afterRows = previewRows(host)
     expect(afterRows[0]?.id).toBe(beforeIDs[0])
     expect(afterRows[2]?.id).toBe(beforeIDs[2])
-    // Flat path: heading is the row node itself; windowed path wraps it.
-    const headingStyle = afterRows[1]?.style?.fontSize != null
-      ? afterRows[1]!.style
-      : afterRows[1]?.children[0]?.style
-    expect(headingStyle).toMatchObject({ fontSize: 24, fontWeight: 700 })
+    expect(afterRows[1]?.style).toMatchObject({ fontSize: 24, fontWeight: 700 })
     unmount()
   })
 

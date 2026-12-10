@@ -4,20 +4,15 @@ import { CheckBox } from './checkbox'
 import { highlightSpans } from './highlight'
 import { Image } from './image'
 import { openURL } from './link'
-import { ScrollView } from './scroll-view'
 import { VirtualList } from './virtual-list'
 
 /** Default quiet window before `markdown.parse` (ms). */
 export const MARKDOWN_DEFAULT_DEBOUNCE_MS = 100
-/**
- * Below this top-level block count, render a flat column inside ScrollView
- * (master-shaped tree). Always-on variable-height VirtualList was slower on
- * normal docs: per-row measure + wrapper churn with no scroll win.
- */
+/** Default minimum top-level block count when `windowing` is enabled. */
 export const MARKDOWN_WINDOW_THRESHOLD = 64
 /** Estimated top-level block height for first-paint windowing. */
 const MARKDOWN_BLOCK_ESTIMATE = 36
-/** Matches the previous full-tree `gap: 12` between top-level blocks. */
+/** Matches the master full-tree `gap: 12` between top-level blocks. */
 const MARKDOWN_BLOCK_GAP = 12
 
 export interface MdNode {
@@ -335,14 +330,20 @@ function blockKey(block: MdNode, index: number, occurrence: number): string | nu
 
 export const Markdown = defineComponent({
   name: 'Markdown',
-  inheritAttrs: false,
   props: {
     source: { type: String, default: '' },
     selectable: { type: Boolean, default: true },
     /** Quiet window (ms) before invoking `markdown.parse`. `0` parses on the next frame. */
     debounceMs: { type: Number, default: MARKDOWN_DEFAULT_DEBOUNCE_MS },
+    /**
+     * Opt-in variable-height viewport windowing (owns a ScrollView via VirtualList).
+     * Default stays master-shaped: flat `view` + gap; parent ScrollView scrolls.
+     */
+    windowing: { type: Boolean, default: false },
+    /** Min top-level blocks before windowing engages when `windowing` is true. */
+    windowingThreshold: { type: Number, default: MARKDOWN_WINDOW_THRESHOLD },
   },
-  setup(props, { attrs }) {
+  setup(props) {
     loadTaskTextLift()
     const blocks = ref<MdNode[]>([])
     let renderedBlocks: MdNode[] | undefined
@@ -366,7 +367,7 @@ export const Markdown = defineComponent({
     function scheduleTick(): void {
       const wait = Math.max(0, props.debounceMs)
       const remaining = Math.max(0, wait - (Date.now() - lastEdit))
-      // Node test hosts have no rAF; fall back to setTimeout so debounceMs still applies.
+      // Prefer rAF like master; Node tests have no rAF — setTimeout keeps debounceMs.
       if (typeof requestAnimationFrame === 'function') requestAnimationFrame(tick)
       else setTimeout(tick, remaining)
     }
@@ -425,7 +426,8 @@ export const Markdown = defineComponent({
         renderedLift = lift
         rebuilt = true
       }
-      const windowed = blocks.value.length >= MARKDOWN_WINDOW_THRESHOLD
+      const threshold = Math.max(1, props.windowingThreshold)
+      const windowed = props.windowing && blocks.value.length >= threshold
       if (
         rebuilt
         || !renderedRoot
@@ -433,9 +435,7 @@ export const Markdown = defineComponent({
         || renderedWindowed !== windowed
       ) {
         if (windowed) {
-          // Large docs: window top-level blocks so layout stays ≈ viewport.
           renderedRoot = h(VirtualList, {
-            ...attrs,
             items: blocks.value,
             itemHeight: MARKDOWN_BLOCK_ESTIMATE,
             itemGap: MARKDOWN_BLOCK_GAP,
@@ -447,14 +447,9 @@ export const Markdown = defineComponent({
             default: ({ index }: { item: MdNode, index: number }) => renderedChildren[index],
           })
         } else {
-          // Normal docs: master-shaped flat column inside ScrollView — no
-          // per-row measure wrappers / estimate churn.
-          renderedRoot = h(ScrollView, {
-            ...attrs,
-            selectable: props.selectable,
-          }, {
-            default: () => h('view', { style: { gap: MARKDOWN_BLOCK_GAP, width: '100%' } }, renderedChildren),
-          })
+          // Master-identical short-doc tree: flat selectable view + gap.
+          // Parent ScrollView (examples/markdown) owns scrolling.
+          renderedRoot = h('view', { selectable: props.selectable, style: { gap: MARKDOWN_BLOCK_GAP } }, renderedChildren)
         }
         renderedSelectable = props.selectable
         renderedWindowed = windowed
