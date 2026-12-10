@@ -47,6 +47,15 @@ describe('TextArea', () => {
     await focus(host)
   })
 
+  it('exposes imperative focus for toolbar commands', async () => {
+    const { host, areaRef } = mountArea('hello')
+    await flushRender()
+    areaRef.value?.focus()
+    await flushRender()
+    const area = findNativeType(host.frames.at(-1), 'textarea')!
+    expect(host.frames.at(-1)?.focusedId).toBe(area.id)
+  })
+
   it('inserts newlines with Enter and pastes multiline text', async () => {
     const { host, value } = mountArea()
     await focus(host)

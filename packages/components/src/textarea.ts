@@ -1,5 +1,5 @@
 import { defineComponent, h, ref, watch } from '@vue/runtime-core'
-import type { HostKeyEvent, HostPointerEvent, LayoutEvent } from '@vuedraw/renderer-interface'
+import type { HostElement, HostKeyEvent, HostPointerEvent, LayoutEvent } from '@vuedraw/renderer-interface'
 import { nextCharacterOffset, previousCharacterOffset, wordRange } from './editing'
 
 interface TextareaBridge {
@@ -33,6 +33,8 @@ export interface TextAreaExpose {
    * Default caret is at the start of the new document.
    */
   replaceDocument(nextValue: string, start?: number, end?: number): void
+  /** Focus the textarea (e.g. after a toolbar command). */
+  focus(): void
 }
 
 // Without the native bridge, goalX counts UTF-16 columns instead of DIPs.
@@ -84,6 +86,7 @@ export const TextArea = defineComponent({
     }
 
     const disabled = () => attrs.disabled === true || attrs.disabled === ''
+    const element = ref<HostElement | null>(null)
     const value = ref(props.modelValue)
     const cursor = ref(value.value.length)
     const selectionAnchor = ref<number | null>(null)
@@ -214,6 +217,7 @@ export const TextArea = defineComponent({
       setCursor,
       setValueAndSelection,
       replaceDocument,
+      focus: () => element.value?.focus?.(),
     } satisfies TextAreaExpose)
 
     function snapshot(): HistorySnapshot {
@@ -507,6 +511,7 @@ export const TextArea = defineComponent({
 
     return () => h('textarea', {
       ...attrs,
+      ref: element,
       value: value.value,
       placeholder: props.placeholder,
       cursor: cursor.value,
