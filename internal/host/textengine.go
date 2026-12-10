@@ -191,9 +191,6 @@ func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand)
 		for _, box := range spanBoxCommands(command, line, spans, offsetY) {
 			drawRect(target, box)
 		}
-		for _, u := range r.underlineStrokes(command, layout, i, js, offsetY, 1) {
-			drawStroke(target, bounds, u.stroke, parseColor(u.color))
-		}
 		baseline := float32(r.native.Baseline(float32(offsetY + float64(line.Baseline))))
 		for _, g := range line.Glyphs {
 			if g.Object {
@@ -215,6 +212,11 @@ func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand)
 				boost = 0.5
 			}
 			blitGlyph(target, bounds, r.native.MaskAtlas, r.native.ColorAtlas, gi, x, y, gclr, parseColor(glyphBackground(command, g, spans)), tp.Contrast, tp.SubpixelContrast, boost, tp.GammaRatios)
+		}
+		// Decorations after glyphs so strikethrough (and solid underlines
+		// through descenders) stay visible over ink.
+		for _, u := range r.underlineStrokes(command, layout, i, js, offsetY, 1) {
+			drawStroke(target, bounds, u.stroke, parseColor(u.color))
 		}
 	}
 }
