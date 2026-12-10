@@ -25,6 +25,7 @@ interface Run {
   backgroundRadius?: number
   paddingX?: number
   underline?: boolean
+  strikethrough?: boolean
   url?: string
 }
 
@@ -217,6 +218,22 @@ describe('inlineContent', () => {
       { text: 'see ' },
       { text: 'docs', color: '#0969da', url: 'https://example.com' },
       { text: '.' },
+    ])
+  })
+
+  it('marks strikethrough runs for GFM ~~strike~~ nodes', () => {
+    const node: MdNode = {
+      kind: 'paragraph',
+      children: [
+        { kind: 'text', text: 'keep ' },
+        { kind: 'strikethrough', children: [{ kind: 'text', text: 'gone' }] },
+        { kind: 'text', text: ' text' },
+      ],
+    }
+    expect(runs(node)).toEqual([
+      { text: 'keep ' },
+      { text: 'gone', strikethrough: true },
+      { text: ' text' },
     ])
   })
 

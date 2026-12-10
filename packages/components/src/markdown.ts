@@ -42,6 +42,7 @@ export interface InlineSpan {
   backgroundRadius?: number
   paddingX?: number
   underline?: boolean
+  strikethrough?: boolean
   url?: string
 }
 
@@ -54,6 +55,7 @@ interface InlineStyle {
   backgroundRadius?: number
   paddingX?: number
   underline?: boolean
+  strikethrough?: boolean
   url?: string
 }
 
@@ -74,6 +76,7 @@ function walkInline(node: MdNode, out: { text: string; spans: InlineSpan[]; rune
     if ((node.level ?? 1) >= 2) next.weight = 700
     else next.italic = true
   }
+  if (node.kind === 'strikethrough') next.strikethrough = true
   if (node.kind === 'codeSpan') {
     next.family = 'monospace'
     next.background = '#eff0f1'

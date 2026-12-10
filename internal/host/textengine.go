@@ -230,6 +230,7 @@ type jsonSpan struct {
 	BackgroundRadius float32 `json:"backgroundRadius"`
 	PaddingX         float32 `json:"paddingX"`
 	Underline        bool    `json:"underline"`
+	Strikethrough    bool    `json:"strikethrough"`
 	URL              string  `json:"url"`
 }
 
@@ -266,8 +267,9 @@ type underlineStroke struct {
 	color  string
 }
 
-// underlineStrokes returns the underline strokes of a line's underlined
-// spans, and of the hovered link span, in device pixels at scale.
+// underlineStrokes returns the underline and strikethrough strokes of a
+// line's decorated spans, and underlines for the hovered link span, in
+// device pixels at scale.
 func (r *renderer) underlineStrokes(command renderCommand, layout *text.Layout, li int, js []jsonSpan, offsetY float64, scale float32) []underlineStroke {
 	var out []underlineStroke
 	line := &layout.Lines[li]
@@ -275,7 +277,8 @@ func (r *renderer) underlineStrokes(command renderCommand, layout *text.Layout, 
 	for k, s := range js {
 		start := from
 		from = max(s.End, from)
-		if !s.Underline && !(k == command.HoverSpan && s.URL != "") {
+		under := s.Underline || (k == command.HoverSpan && s.URL != "")
+		if !under && !s.Strikethrough {
 			continue
 		}
 		i, j := -1, -1
@@ -294,8 +297,15 @@ func (r *renderer) underlineStrokes(command renderCommand, layout *text.Layout, 
 		if clr == "" {
 			clr = command.Color
 		}
-		for _, st := range r.native.Decorate(layout, li, i, j, float32(command.X), float32(offsetY), scale, text.SolidUnderline, text.LineStyle{}) {
-			out = append(out, underlineStroke{stroke: st, color: clr})
+		if under {
+			for _, st := range r.native.Decorate(layout, li, i, j, float32(command.X), float32(offsetY), scale, text.SolidUnderline, text.LineStyle{}) {
+				out = append(out, underlineStroke{stroke: st, color: clr})
+			}
+		}
+		if s.Strikethrough {
+			for _, st := range r.native.Decorate(layout, li, i, j, float32(command.X), float32(offsetY), scale, text.Strikethrough, text.LineStyle{}) {
+				out = append(out, underlineStroke{stroke: st, color: clr})
+			}
 		}
 	}
 	return out

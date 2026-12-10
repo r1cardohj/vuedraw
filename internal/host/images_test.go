@@ -74,3 +74,39 @@ func TestNativeSpanUnderlineHover(t *testing.T) {
 		t.Fatalf("hover underline not drawn: plain=%d hovered=%d", plain, hovered)
 	}
 }
+
+func TestNativeSpanStrikethrough(t *testing.T) {
+	renderer, err := newRenderer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renderer.native == nil {
+		t.Skip("no native text engine available")
+	}
+	countInk := func(spans string) int {
+		target := image.NewRGBA(image.Rect(0, 0, 300, 60))
+		draw.Draw(target, target.Bounds(), image.NewUniform(color.NRGBA{R: 255, G: 255, B: 255, A: 255}), image.Point{}, draw.Src)
+		renderer.drawTextNative(target, renderCommand{
+			Kind: "text", X: 10, Y: 30, Text: "keep gone text",
+			Color: "#111827", FontSize: 16, FontWeight: 400, Spans: spans,
+		})
+		ink := 0
+		for y := 0; y < 60; y++ {
+			for x := 0; x < 300; x++ {
+				i := y*target.Stride + x*4
+				if target.Pix[i] < 250 || target.Pix[i+1] < 250 || target.Pix[i+2] < 250 {
+					ink++
+				}
+			}
+		}
+		return ink
+	}
+	plain := countInk(`[{"end":5},{"end":9},{"end":14}]`)
+	struck := countInk(`[{"end":5},{"end":9,"strikethrough":true},{"end":14}]`)
+	if plain == 0 {
+		t.Fatal("text not drawn")
+	}
+	if struck <= plain {
+		t.Fatalf("strikethrough not drawn: plain=%d struck=%d", plain, struck)
+	}
+}
