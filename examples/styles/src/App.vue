@@ -272,6 +272,12 @@
 
     <View class="row">
       <View class="card">
+        <Text class="card-title">Text spans · underline / strikethrough</Text>
+        <Text class="span-demo" :spans="decorationSpans">plain underlined struck both</Text>
+        <Text class="hint">同一段落：underline · strikethrough · 两者并用</Text>
+      </View>
+
+      <View class="card">
         <Text class="card-title">Toast（玻璃通知）</Text>
         <View class="btn-row">
           <Button class="btn" @click="notify('已保存到 iCloud', 'success')">成功</Button>
@@ -380,6 +386,16 @@ const sliderValue2 = ref(0.5)
 const dialogOpen = ref(false)
 const notify = (message: string, kind: ToastKind) => showToast(message, { kind })
 
+// rune ends: "plain " 6 · "underlined" 16 · " " 17 · "struck" 23 · " " 24 · "both" 28
+const decorationSpans = JSON.stringify([
+  { end: 6 },
+  { end: 16, underline: true },
+  { end: 17 },
+  { end: 23, strikethrough: true },
+  { end: 24 },
+  { end: 28, underline: true, strikethrough: true },
+])
+
 const fruit = ref('apple')
 const fruitOptions: SelectOption[] = [
   { label: '苹果', value: 'apple' },
@@ -479,6 +495,13 @@ const swapZ = () => {
 .hint {
   color: #6b7280;
   font-size: 12px;
+}
+
+.span-demo {
+  color: #111827;
+  font-size: 18px;
+  wrap: true;
+  width: 100%;
 }
 
 .btn-row {
