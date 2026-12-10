@@ -797,15 +797,6 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 			vertices = append(vertices, quadVertices(box, 0, 0, 1, 1, box.Radius)...)
 			ranges = appendDrawRange(ranges, int32(len(vertices)-6), 0, command.Clip)
 		}
-		for _, u := range r.underlineStrokes(command, layout, li, js, offsetY, float32(gpu.scale)) {
-			quad := renderCommand{
-				X: float64(u.stroke.X0) / gpu.scale, Y: float64(u.stroke.Top) / gpu.scale,
-				Width: float64(u.stroke.X1-u.stroke.X0) / gpu.scale, Height: float64(u.stroke.Bottom-u.stroke.Top) / gpu.scale,
-				Color: u.color,
-			}
-			vertices = append(vertices, quadVertices(quad, 0, 0, 1, 1, 0)...)
-			ranges = appendDrawRange(ranges, int32(len(vertices)-6), 0, command.Clip)
-		}
 		baseline := float64(r.native.Baseline(float32((offsetY + float64(line.Baseline)) * gpu.scale)))
 		for _, g := range line.Glyphs {
 			if g.Object {
@@ -859,6 +850,16 @@ func (gpu *gpuContext) appendNativeText(vertices []gpuVertex, ranges []drawRange
 			}
 			vertices = append(vertices, vs...)
 			ranges = appendDrawRange(ranges, int32(len(vertices)-6), entry.page.texture, command.Clip)
+		}
+		// Decorations after glyphs so strikethrough stays visible over ink.
+		for _, u := range r.underlineStrokes(command, layout, li, js, offsetY, float32(gpu.scale)) {
+			quad := renderCommand{
+				X: float64(u.stroke.X0) / gpu.scale, Y: float64(u.stroke.Top) / gpu.scale,
+				Width: float64(u.stroke.X1-u.stroke.X0) / gpu.scale, Height: float64(u.stroke.Bottom-u.stroke.Top) / gpu.scale,
+				Color: u.color,
+			}
+			vertices = append(vertices, quadVertices(quad, 0, 0, 1, 1, 0)...)
+			ranges = appendDrawRange(ranges, int32(len(vertices)-6), 0, command.Clip)
 		}
 	}
 	return vertices, ranges

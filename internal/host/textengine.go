@@ -191,9 +191,6 @@ func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand)
 		for _, box := range spanBoxCommands(command, line, spans, offsetY) {
 			drawRect(target, box)
 		}
-		for _, u := range r.underlineStrokes(command, layout, i, js, offsetY, 1) {
-			drawStroke(target, bounds, u.stroke, parseColor(u.color))
-		}
 		baseline := float32(r.native.Baseline(float32(offsetY + float64(line.Baseline))))
 		for _, g := range line.Glyphs {
 			if g.Object {
@@ -216,6 +213,11 @@ func (r *renderer) drawTextNativePass(target *image.RGBA, command renderCommand)
 			}
 			blitGlyph(target, bounds, r.native.MaskAtlas, r.native.ColorAtlas, gi, x, y, gclr, parseColor(glyphBackground(command, g, spans)), tp.Contrast, tp.SubpixelContrast, boost, tp.GammaRatios)
 		}
+		// Decorations after glyphs so strikethrough (and solid underlines
+		// through descenders) stay visible over ink.
+		for _, u := range r.underlineStrokes(command, layout, i, js, offsetY, 1) {
+			drawStroke(target, bounds, u.stroke, parseColor(u.color))
+		}
 	}
 }
 
@@ -230,6 +232,7 @@ type jsonSpan struct {
 	BackgroundRadius float32 `json:"backgroundRadius"`
 	PaddingX         float32 `json:"paddingX"`
 	Underline        bool    `json:"underline"`
+	Strikethrough    bool    `json:"strikethrough"`
 	URL              string  `json:"url"`
 }
 
@@ -266,8 +269,9 @@ type underlineStroke struct {
 	color  string
 }
 
-// underlineStrokes returns the underline strokes of a line's underlined
-// spans, and of the hovered link span, in device pixels at scale.
+// underlineStrokes returns the underline and strikethrough strokes of a
+// line's decorated spans, and underlines for the hovered link span, in
+// device pixels at scale.
 func (r *renderer) underlineStrokes(command renderCommand, layout *text.Layout, li int, js []jsonSpan, offsetY float64, scale float32) []underlineStroke {
 	var out []underlineStroke
 	line := &layout.Lines[li]
@@ -275,7 +279,8 @@ func (r *renderer) underlineStrokes(command renderCommand, layout *text.Layout, 
 	for k, s := range js {
 		start := from
 		from = max(s.End, from)
-		if !s.Underline && !(k == command.HoverSpan && s.URL != "") {
+		under := s.Underline || (k == command.HoverSpan && s.URL != "")
+		if !under && !s.Strikethrough {
 			continue
 		}
 		i, j := -1, -1
@@ -294,8 +299,15 @@ func (r *renderer) underlineStrokes(command renderCommand, layout *text.Layout, 
 		if clr == "" {
 			clr = command.Color
 		}
-		for _, st := range r.native.Decorate(layout, li, i, j, float32(command.X), float32(offsetY), scale, text.SolidUnderline, text.LineStyle{}) {
-			out = append(out, underlineStroke{stroke: st, color: clr})
+		if under {
+			for _, st := range r.native.Decorate(layout, li, i, j, float32(command.X), float32(offsetY), scale, text.SolidUnderline, text.LineStyle{}) {
+				out = append(out, underlineStroke{stroke: st, color: clr})
+			}
+		}
+		if s.Strikethrough {
+			for _, st := range r.native.Decorate(layout, li, i, j, float32(command.X), float32(offsetY), scale, text.Strikethrough, text.LineStyle{}) {
+				out = append(out, underlineStroke{stroke: st, color: clr})
+			}
 		}
 	}
 	return out

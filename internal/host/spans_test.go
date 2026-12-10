@@ -48,6 +48,25 @@ func TestSpansRenderStyledRuns(t *testing.T) {
 	}
 }
 
+func TestJSONSpansDecodeDecorationFlags(t *testing.T) {
+	js := jsonSpansOf(`[{"end":4},{"end":9,"underline":true},{"end":14,"strikethrough":true},{"end":20,"underline":true,"strikethrough":true}]`)
+	if len(js) != 4 {
+		t.Fatalf("spans = %d", len(js))
+	}
+	if js[0].Underline || js[0].Strikethrough {
+		t.Fatalf("plain span decorated: %+v", js[0])
+	}
+	if !js[1].Underline || js[1].Strikethrough {
+		t.Fatalf("underline span = %+v", js[1])
+	}
+	if js[2].Underline || !js[2].Strikethrough {
+		t.Fatalf("strikethrough span = %+v", js[2])
+	}
+	if !js[3].Underline || !js[3].Strikethrough {
+		t.Fatalf("both decorations = %+v", js[3])
+	}
+}
+
 func TestTextPointerOffset(t *testing.T) {
 	renderer, err := newRenderer()
 	if err != nil {
