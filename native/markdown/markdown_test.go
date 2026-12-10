@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -169,5 +170,33 @@ func BenchmarkParseLarge(b *testing.B) {
 	b.SetBytes(int64(len(doc)))
 	for b.Loop() {
 		Parse(doc)
+	}
+}
+
+// BenchmarkParseEncode* adds what markdown.parse actually returns over the
+// invoke bridge: the full AST JSON the JS side then parses.
+
+func BenchmarkParseEncodeSmall(b *testing.B) {
+	b.SetBytes(int64(len(sampleDoc)))
+	for b.Loop() {
+		if _, err := json.Marshal(Parse(sampleDoc)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkParseEncodeLarge(b *testing.B) {
+	doc := largeDocument()
+	encoded, err := json.Marshal(Parse(doc))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.SetBytes(int64(len(doc)))
+	b.ReportMetric(float64(len(encoded)), "json-B")
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := json.Marshal(Parse(doc)); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
