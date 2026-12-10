@@ -102,8 +102,8 @@ export const ToolbarButton = defineComponent({
     }
 
     return (): VNode => {
-      const dim = size() === 'sm' ? 24 : 28
-      const iconSize = size() === 'sm' ? 14 : 16
+      const dim = size() === 'sm' ? 26 : 30
+      const iconSize = size() === 'sm' ? 16 : 18
       const iconOnlyHere = iconOnly()
       const id = element.value?.id
       const hovered = !props.disabled && id !== undefined && pointer.value.path.includes(id)

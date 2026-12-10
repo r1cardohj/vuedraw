@@ -1,5 +1,5 @@
 import { defineComponent, h, nextTick, ref } from '@vue/runtime-core'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '@vuedraw/core'
 import type { NativeFrameInput, NativeNode } from '@vuedraw/renderer-interface'
 import { findNativeText, TestHost } from '../../core/test/helpers'
@@ -9,6 +9,15 @@ async function flushRender(): Promise<void> {
   await nextTick()
   await new Promise<void>((resolve) => { setTimeout(resolve, 0) })
 }
+
+let nextSvgId = 1
+beforeEach(() => {
+  nextSvgId = 1
+  vi.stubGlobal('__vuedrawNative', {
+    parseSvg: () => JSON.stringify({ id: nextSvgId++, width: 24, height: 24 }),
+  })
+})
+afterEach(() => { vi.unstubAllGlobals() })
 
 function collect(frame: NativeFrameInput | undefined, predicate: (node: NativeNode) => boolean): NativeNode[] {
   const result: NativeNode[] = []
@@ -116,7 +125,7 @@ describe('Toolbar', () => {
     const frame = host.frames.at(-1)
     expect(frame?.roots[0]?.style.flexDirection).toBe('column')
     const button = role(frame, 'button')
-    expect(button.style.height).toBe(24)
+    expect(button.style.height).toBe(26)
     const separator = collect(frame, (node) => node.style.height === 1 && node.style.width === 14)[0]
     expect(separator).toBeDefined()
     app.unmount()

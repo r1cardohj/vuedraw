@@ -1,100 +1,77 @@
 import { defineComponent, h, nextTick } from '@vue/runtime-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '@vuedraw/core'
-import type { NativeFrameInput } from '@vuedraw/renderer-interface'
 import { findNativeType, TestHost } from '../../core/test/helpers'
-import { Icon } from '../src/icon'
+import { Icon, mustParseSvg, parseSvg } from '../src/icon'
+import { ICON_SVGS } from '../src/icons'
 
 async function flushRender(): Promise<void> {
   await nextTick()
   await new Promise<void>((resolve) => { setTimeout(resolve, 0) })
 }
 
-function bridgeTo(host: TestHost): void {
+let nextId = 1
+
+function bridgeParseSvg(): void {
+  nextId = 1
   vi.stubGlobal('__vuedrawNative', {
-    setCanvas: (id: number, payload: string) => host.setCanvas(id, payload),
+    parseSvg: (data: string) => {
+      if (!data.includes('<svg')) throw new Error('invalid svg')
+      const id = nextId++
+      return JSON.stringify({ id, width: 24, height: 24 })
+    },
   })
-}
-
-interface Payload {
-  w: number
-  h: number
-  s: string[]
-  o: number[][]
-}
-
-function payloadOf(host: TestHost, frame: NativeFrameInput | undefined): { node: NonNullable<ReturnType<typeof findNativeType>>; payload: Payload } {
-  const node = findNativeType(frame, 'canvas')
-  expect(node).toBeDefined()
-  const recorded = host.canvases.get(node!.id)
-  expect(recorded).toBeDefined()
-  return { node: node!, payload: JSON.parse(recorded!) as Payload }
-}
-
-function segmentsOf(op: number[]): { t: number; p: number[] }[] {
-  // head (13) + lineWidth, miterLimit, cap, join, then the segment table.
-  let i = 17
-  const count = op[i] ?? 0
-  i += 1
-  const out: { t: number; p: number[] }[] = []
-  for (let n = 0; n < count; n++) {
-    const code = op[i]!
-    const size = op[i + 1] ?? 0
-    i += 2
-    out.push({ t: code, p: op.slice(i, i + size) })
-    i += size
-  }
-  return out
 }
 
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('Icon', () => {
-  it('strokes its path at the requested size, color and scale', async () => {
+  it('parses SVG once and renders an icon host node', async () => {
+    bridgeParseSvg()
     const host = new TestHost()
-    bridgeTo(host)
+    const parsed = parseSvg(ICON_SVGS.bold)
+    expect(parsed.width).toBe(24)
+    expect(parsed.height).toBe(24)
+    expect(parsed.id).toBeGreaterThan(0)
+    expect(parseSvg(ICON_SVGS.bold).id).toBe(parsed.id)
+
     const app = createApp(defineComponent({
       setup() {
-        return () => h(Icon, { name: 'bold', size: 48, color: '#ff0000', strokeWidth: 2 })
+        return () => h(Icon, { src: parsed, size: 18, color: '#ff0000' })
       },
     }), host)
     app.mount()
     await flushRender()
 
-    const { node, payload } = payloadOf(host, host.frames.at(-1))
-    expect(node.style.width).toBe(48)
-    expect(node.style.height).toBe(48)
-
-    const stroke = payload.o.find((op) => op[0] === 5)
-    expect(stroke).toBeDefined()
-    expect(stroke![13]).toBe(2)
-    expect(stroke![7]).toBe(2)
-    expect(payload.s[stroke![5]!]).toBe('#ff0000')
-    const segments = segmentsOf(stroke!)
-    expect(segments.length).toBeGreaterThan(0)
-    expect(segments.some((segment) => segment.t === 2 || segment.t === 3)).toBe(true)
+    const node = findNativeType(host.frames.at(-1), 'icon')
+    expect(node).toBeDefined()
+    expect(node!.src).toBe(String(parsed.id))
+    expect(node!.style.width).toBe(18)
+    expect(node!.style.height).toBe(18)
+    expect(node!.style.color).toBe('#ff0000')
     app.unmount()
   })
 
-  it('draws circle parts as arcs', async () => {
+  it('resolves builtin names through the Lucide registry', async () => {
+    bridgeParseSvg()
     const host = new TestHost()
-    bridgeTo(host)
     const app = createApp(defineComponent({
       setup() {
-        return () => h(Icon, { name: 'more', size: 24 })
+        return () => h(Icon, { name: 'link', size: 16, color: '#374151' })
       },
     }), host)
     app.mount()
     await flushRender()
 
-    const { payload } = payloadOf(host, host.frames.at(-1))
-    const strokes = payload.o.filter((op) => op[0] === 5)
-    expect(strokes).toHaveLength(3)
-    for (const stroke of strokes) {
-      const segments = segmentsOf(stroke)
-      expect(segments.map((segment) => segment.t)).toEqual([0, 4])
-      expect(segments[1]!.p[2]).toBe(1.25)
-    }
+    const node = findNativeType(host.frames.at(-1), 'icon')
+    expect(node).toBeDefined()
+    expect(node!.src).toMatch(/^\d+$/)
+    expect(node!.style.width).toBe(16)
+    expect(node!.style.color).toBe('#374151')
     app.unmount()
+  })
+
+  it('mustParseSvg throws without a host bridge', () => {
+    expect(() => mustParseSvg('<svg></svg>')).toThrow(/native host/)
   })
 })

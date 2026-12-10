@@ -18,6 +18,9 @@ interface NativeBridge {
   cancelAnimationFrame(id: number): void
   renderTree(frame: string): void
   patchTree(patch: string): void
+  setCanvas?(id: number, payload: string): void
+  /** Parses an SVG once; returns JSON `{ id, width, height }`. */
+  parseSvg?(data: string): string
   graphemeBoundaries(value: string): string
   log(level: string, message: string): void
   invoke(method: string, payload: string): Promise<string>
