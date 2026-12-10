@@ -1,6 +1,9 @@
 package markdown
 
-import "sync"
+import (
+	"encoding/json"
+	"sync"
+)
 
 // maxIncrementalSource keeps the incremental cache from doubling the memory of
 // pathologically large documents. Beyond it Parse falls back to a full pass.
@@ -31,18 +34,32 @@ func Parse(source string) Node {
 	if parseCache != nil && parseCache.source == source {
 		return documentNode(parseCache.nodes)
 	}
-	if len(source) <= maxIncrementalSource {
-		if split := splitIncremental([]byte(source)); split.safe {
-			groups := groupIncremental([]byte(source), split.chunks)
-			if nodes, byGroup, ok := parseGroups(groups); ok {
-				parseCache = &incrementalCache{source: source, nodes: nodes, byGroup: byGroup}
-				return documentNode(nodes)
-			}
+	nodes, _, _ := parseDocument(source, false)
+	return documentNode(nodes)
+}
+
+// ParseJSON returns the JSON encoding parseCommand sends over the invoke
+// bridge. It matches json.Marshal(Parse(source)), but the document is
+// assembled from per-group encodings kept in the cache, so an edit re-encodes
+// only the group whose bytes changed instead of the whole AST.
+func ParseJSON(source string) ([]byte, error) {
+	parseMu.Lock()
+	defer parseMu.Unlock()
+	if parseCache != nil && parseCache.source == source {
+		if parseCache.encoded != nil {
+			return parseCache.encoded, nil
 		}
+		// The cache came from Parse, which does not encode; build the document
+		// encoding once and keep it for repeated requests.
+		encoded, err := json.Marshal(documentNode(parseCache.nodes))
+		if err != nil {
+			return nil, err
+		}
+		parseCache.encoded = encoded
+		return encoded, nil
 	}
-	root := parseFull(source)
-	parseCache = &incrementalCache{source: source, nodes: root.Children}
-	return root
+	_, encoded, err := parseDocument(source, true)
+	return encoded, err
 }
 
 // resetParseCache drops the previous document; tests and cold-cache benchmarks
@@ -63,7 +80,16 @@ var (
 type incrementalCache struct {
 	source  string
 	nodes   []Node
-	byGroup map[string][]Node
+	encoded []byte // whole-document JSON, nil until ParseJSON needs it
+	byGroup map[string]*groupEntry
+}
+
+// groupEntry is one cache slot: the top-level nodes a group parsed to and,
+// once ParseJSON has run, their JSON array without the outer brackets so
+// groups concatenate into the document's children array.
+type groupEntry struct {
+	nodes   []Node
+	encoded []byte
 }
 
 type incrementalRange struct {
@@ -80,6 +106,45 @@ func documentNode(nodes []Node) Node {
 	return Node{Kind: "document", Children: append([]Node(nil), nodes...)}
 }
 
+// parseDocument parses source into its top-level nodes and caches them. When
+// encode is true it also returns the document JSON, assembled from per-group
+// encodings so unchanged groups keep their bytes across edits.
+func parseDocument(source string, encode bool) ([]Node, []byte, error) {
+	if len(source) <= maxIncrementalSource {
+		if split := splitIncremental([]byte(source)); split.safe {
+			groups := groupIncremental([]byte(source), split.chunks)
+			if nodes, byGroup, ok := parseGroups(groups, encode); ok {
+				var encoded []byte
+				if encode {
+					encoded = encodeGroups(groups, byGroup)
+					if encoded == nil {
+						// A group is missing its encoding; encoding the whole
+						// document always works.
+						var err error
+						encoded, err = json.Marshal(documentNode(nodes))
+						if err != nil {
+							return nil, nil, err
+						}
+					}
+				}
+				parseCache = &incrementalCache{source: source, nodes: nodes, encoded: encoded, byGroup: byGroup}
+				return nodes, encoded, nil
+			}
+		}
+	}
+	root := parseFull(source)
+	if !encode {
+		parseCache = &incrementalCache{source: source, nodes: root.Children}
+		return root.Children, nil, nil
+	}
+	encoded, err := json.Marshal(root)
+	if err != nil {
+		return nil, nil, err
+	}
+	parseCache = &incrementalCache{source: source, nodes: root.Children, encoded: encoded}
+	return root.Children, encoded, nil
+}
+
 // groupIncremental merges up to incrementalGroup adjacent chunks into one
 // cache entry. The ranges stay contiguous, so blank lines between chunks are
 // part of the group's source and its parse matches a whole-document parse.
@@ -93,33 +158,81 @@ func groupIncremental(source []byte, chunks []incrementalRange) []string {
 }
 
 // parseGroups maps every group to its top-level nodes, reusing the previous
-// document's nodes when the group bytes match. A group that parses to nothing
-// means the split cut through a construct the scanner does not understand, so
-// the caller must retry with a full pass.
-func parseGroups(groups []string) ([]Node, map[string][]Node, bool) {
+// document's nodes when the group bytes match. When encode is true it also
+// fills each entry's JSON, so the document can be assembled without marshalling
+// every block again. A group that parses to nothing means the split cut through
+// a construct the scanner does not understand, so the caller must retry with a
+// full pass.
+func parseGroups(groups []string, encode bool) ([]Node, map[string]*groupEntry, bool) {
 	nodes := make([]Node, 0, len(groups))
-	byGroup := make(map[string][]Node, len(groups))
+	byGroup := make(map[string]*groupEntry, len(groups))
 	for _, group := range groups {
-		if cached, ok := byGroup[group]; ok {
-			nodes = append(nodes, cached...)
+		if entry, ok := byGroup[group]; ok {
+			nodes = append(nodes, entry.nodes...)
 			continue
 		}
+		var entry *groupEntry
 		if parseCache != nil {
-			if cached, ok := parseCache.byGroup[group]; ok && len(cached) > 0 {
-				byGroup[group] = cached
-				nodes = append(nodes, cached...)
-				continue
+			entry = parseCache.byGroup[group]
+		}
+		if entry == nil || len(entry.nodes) == 0 {
+			fragment := parseFull(group)
+			parsedGroups++
+			if len(fragment.Children) == 0 {
+				return nil, nil, false
 			}
+			entry = &groupEntry{nodes: fragment.Children}
 		}
-		fragment := parseFull(group)
-		parsedGroups++
-		if len(fragment.Children) == 0 {
-			return nil, nil, false
+		if encode && entry.encoded == nil {
+			entry.encoded = encodeNodes(entry.nodes)
 		}
-		byGroup[group] = fragment.Children
-		nodes = append(nodes, fragment.Children...)
+		byGroup[group] = entry
+		nodes = append(nodes, entry.nodes...)
 	}
 	return nodes, byGroup, true
+}
+
+// encodeNodes marshals nodes as the contents of a JSON array without the outer
+// brackets, so groups concatenate into one children array.
+func encodeNodes(nodes []Node) []byte {
+	encoded, err := json.Marshal(nodes)
+	if err != nil || len(encoded) < 2 {
+		return nil
+	}
+	return encoded[1 : len(encoded)-1]
+}
+
+var (
+	documentJSONPrefix = []byte(`{"kind":"document","children":[`)
+	documentJSONSuffix = []byte(`]}`)
+)
+
+// encodeGroups assembles the document JSON from cached group encodings. A
+// document node has no other JSON fields, so the bytes match
+// json.Marshal(documentNode(nodes)). It returns nil if a group is missing its
+// encoding.
+func encodeGroups(groups []string, byGroup map[string]*groupEntry) []byte {
+	if len(groups) == 0 {
+		return []byte(`{"kind":"document"}`)
+	}
+	size := len(documentJSONPrefix) + len(documentJSONSuffix)
+	for _, group := range groups {
+		entry := byGroup[group]
+		if entry == nil || entry.encoded == nil {
+			return nil
+		}
+		size += len(entry.encoded) + 1
+	}
+	buffer := make([]byte, 0, size)
+	buffer = append(buffer, documentJSONPrefix...)
+	for i, group := range groups {
+		if i > 0 {
+			buffer = append(buffer, ',')
+		}
+		buffer = append(buffer, byGroup[group].encoded...)
+	}
+	buffer = append(buffer, documentJSONSuffix...)
+	return buffer
 }
 
 // splitIncremental cuts source into contiguous top-level chunks. Chunks are

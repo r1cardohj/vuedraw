@@ -288,3 +288,71 @@ func BenchmarkParseEditEncodeLarge(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkParseJSON* measure the path markdown.parse actually runs: the
+// document JSON built from per-group encodings, without re-encoding unchanged
+// groups.
+
+func BenchmarkParseJSONSmall(b *testing.B) {
+	b.SetBytes(int64(len(sampleDoc)))
+	for b.Loop() {
+		resetParseCache()
+		if _, err := ParseJSON(sampleDoc); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkParseJSONUniqueLarge(b *testing.B) {
+	doc := uniqueLargeDocument()
+	b.SetBytes(int64(len(doc)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		resetParseCache()
+		if _, err := ParseJSON(doc); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkParseEditJSONLarge(b *testing.B) {
+	base := largeDocument()
+	const variants = 64
+	sources := make([]string, variants)
+	for i := range sources {
+		sources[i] = strings.Replace(base, "More prose with", "More prose "+strconv.Itoa(i)+" with", 1)
+	}
+	resetParseCache()
+	if _, err := ParseJSON(base); err != nil {
+		b.Fatal(err)
+	}
+	b.SetBytes(int64(len(base)))
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := ParseJSON(sources[i%variants]); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkParseEditJSONUniqueLarge(b *testing.B) {
+	base := uniqueLargeDocument()
+	const variants = 64
+	sources := make([]string, variants)
+	for i := range sources {
+		sources[i] = strings.Replace(base, "Paragraph 0 with", "Paragraph 0 edited "+strconv.Itoa(i)+" with", 1)
+	}
+	resetParseCache()
+	if _, err := ParseJSON(base); err != nil {
+		b.Fatal(err)
+	}
+	b.SetBytes(int64(len(base)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := ParseJSON(sources[i%variants]); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

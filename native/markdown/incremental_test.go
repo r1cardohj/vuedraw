@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -152,4 +153,117 @@ func FuzzIncrementalMatchesFullParse(f *testing.F) {
 			t.Fatalf("source %q:\nincremental: %s\nfull:        %s", source, got, want)
 		}
 	})
+}
+
+func mustParseJSON(t *testing.T, source string) string {
+	t.Helper()
+	encoded, err := ParseJSON(source)
+	if err != nil {
+		t.Fatalf("ParseJSON: %v", err)
+	}
+	return string(encoded)
+}
+
+// jsonDifference locates the first differing byte so failures on a large
+// document stay readable.
+func jsonDifference(got, want string) string {
+	at := 0
+	for at < len(got) && at < len(want) && got[at] == want[at] {
+		at++
+	}
+	window := func(value string) string {
+		start := max(0, at-80)
+		end := min(len(value), at+160)
+		return value[start:end]
+	}
+	return "first difference at byte " + strconv.Itoa(at) +
+		"\nincremental: " + window(got) +
+		"\nfull:        " + window(want)
+}
+
+func TestParseJSONMatchesMarshal(t *testing.T) {
+	for name, doc := range incrementalDocs {
+		t.Run(name, func(t *testing.T) {
+			want, err := json.Marshal(Parse(doc))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resetParseCache()
+			if got := mustParseJSON(t, doc); got != string(want) {
+				t.Fatalf("cold JSON differs from json.Marshal(Parse)\n%s", jsonDifference(got, string(want)))
+			}
+			// The second request takes the cached document encoding.
+			if got := mustParseJSON(t, doc); got != string(want) {
+				t.Fatalf("cached JSON differs from json.Marshal(Parse)\n%s", jsonDifference(got, string(want)))
+			}
+
+			// An edit rebuilds the document from cached group encodings.
+			edited := doc + "\nappended\n"
+			wantEdited, err := json.Marshal(Parse(edited))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resetParseCache()
+			mustParseJSON(t, doc)
+			if got := mustParseJSON(t, edited); got != string(wantEdited) {
+				t.Fatalf("edited JSON differs from json.Marshal(Parse)\n%s", jsonDifference(got, string(wantEdited)))
+			}
+		})
+	}
+}
+
+func TestParseJSONReusesGroupEncodings(t *testing.T) {
+	doc := uniqueLargeDocument()
+	resetParseCache()
+	if _, err := ParseJSON(doc); err != nil {
+		t.Fatal(err)
+	}
+	before := parseCache.byGroup
+	parsedBefore := parsedGroups
+
+	edited := strings.Replace(doc, "Paragraph 0 with", "Paragraph 0 edited with", 1)
+	if _, err := ParseJSON(edited); err != nil {
+		t.Fatal(err)
+	}
+	if delta := parsedGroups - parsedBefore; delta != 1 {
+		t.Fatalf("groups parsed after one edit = %d, want 1", delta)
+	}
+
+	reused, changed := 0, 0
+	for group, entry := range parseCache.byGroup {
+		previous, ok := before[group]
+		if !ok {
+			changed++
+			continue
+		}
+		if previous != entry {
+			t.Fatalf("unchanged group was re-parsed or re-encoded: %q", group)
+		}
+		reused++
+	}
+	if changed != 1 {
+		t.Fatalf("changed groups = %d, want 1", changed)
+	}
+	if reused == 0 {
+		t.Fatal("no group encodings were reused")
+	}
+}
+
+func TestParseCommandMatchesMarshal(t *testing.T) {
+	payload, err := json.Marshal(map[string]string{"source": sampleDoc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resetParseCache()
+	got, err := parseCommand(string(payload))
+	if err != nil {
+		t.Fatalf("parseCommand: %v", err)
+	}
+	want, err := json.Marshal(Parse(sampleDoc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != string(want) {
+		t.Fatalf("parseCommand differs from json.Marshal(Parse)\n%s", jsonDifference(got, string(want)))
+	}
 }

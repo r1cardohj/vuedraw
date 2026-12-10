@@ -190,7 +190,7 @@ func parseCommand(payload string) (string, error) {
 	if err := json.Unmarshal([]byte(payload), &request); err != nil {
 		return "", fmt.Errorf("markdown.parse: %w", err)
 	}
-	encoded, err := json.Marshal(Parse(request.Source))
+	encoded, err := ParseJSON(request.Source)
 	if err != nil {
 		return "", err
 	}

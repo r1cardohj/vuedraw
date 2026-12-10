@@ -214,6 +214,12 @@ export interface LayoutEvent {
   height: number
   scrollTop: number
   maxScrollY: number
+  /**
+   * Nearest scrolling ancestor's visible clip in screen space (mygo-style
+   * MadeWhileShown). Present for content-tall lists that do not own scroll.
+   */
+  clipTop?: number
+  clipHeight?: number
 }
 
 export interface HostPointerEvent {

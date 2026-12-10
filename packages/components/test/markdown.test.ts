@@ -16,27 +16,31 @@ async function flush(): Promise<void> {
   await nextTick()
 }
 
-function layoutRoot(host: TestHost, height = 50_000, scrollTop = 0): void {
+/** Layout a content-tall Markdown/VirtualList root against an ancestor clip. */
+function layoutContentTall(
+  host: TestHost,
+  viewportHeight = 800,
+  contentScroll = 0,
+  contentHeight = 80_000,
+): void {
   const root = host.frames.at(-1)?.roots[0]
   expect(root).toBeDefined()
   host.layout(root!.id, {
     x: 0,
-    y: 0,
+    y: -contentScroll,
     width: 400,
-    height,
-    scrollTop,
-    maxScrollY: Math.max(0, 80_000 - height),
+    height: contentHeight,
+    scrollTop: 0,
+    maxScrollY: 0,
+    clipTop: 0,
+    clipHeight: viewportHeight,
   })
 }
 
 function previewRows(host: TestHost) {
   const root = host.frames.at(-1)!.roots[0]!
-  // Default (master): Markdown root is the gap view; children are blocks.
-  // Windowed: ScrollView/VirtualList with row wrappers (+ spacers).
-  if (root.type === 'view') return root.children
-  const withText = root.children.filter((child) => nativeText({ roots: [child], focusedId: 0 }).length > 0)
-  if (withText.length === 1 && (withText[0]!.children?.length ?? 0) > 0) return withText[0]!.children
-  return withText
+  // Flat: children are blocks. Content-tall windowed: row wrappers (+ spacers).
+  return root.children.filter((child) => nativeText({ roots: [child], focusedId: 0 }).length > 0)
 }
 
 interface Run {
@@ -108,6 +112,8 @@ describe('Markdown', () => {
   }> {
     const source = ref('initial')
     let current = initial
+    const windowing = options.windowing
+    const shouldLayout = windowing === true && initial.length >= MARKDOWN_WINDOW_THRESHOLD
     globalThis.__vuedrawNative = {
       async invoke(method, _value) {
         if (method === 'markdown.parse') {
@@ -121,13 +127,13 @@ describe('Markdown', () => {
       setup: () => () => h(Markdown, {
         source: source.value,
         debounceMs: options.debounceMs ?? 0,
-        windowing: options.windowing ?? false,
+        ...(windowing === undefined ? {} : { windowing }),
       }),
     }), host)
     app.mount()
     await flush()
-    if (options.windowing) {
-      layoutRoot(host)
+    if (shouldLayout) {
+      layoutContentTall(host)
       await flush()
     }
     return {
@@ -138,8 +144,8 @@ describe('Markdown', () => {
         source.value += '\n'
         await flush()
         await flush()
-        if (options.windowing) {
-          layoutRoot(host)
+        if (windowing === true && next.length >= MARKDOWN_WINDOW_THRESHOLD) {
+          layoutContentTall(host)
           await flush()
         }
       },
@@ -177,36 +183,38 @@ describe('Markdown', () => {
     unmount()
   })
 
-  it('does not auto-window large docs unless windowing is opted in', async () => {
+  it('keeps large docs flat when windowing is disabled', async () => {
     const initial: MdNode[] = Array.from({ length: MARKDOWN_WINDOW_THRESHOLD + 10 }, (_, index) => ({
       kind: 'paragraph',
       signature: `block-${index}`,
       children: [{ kind: 'text', text: `Paragraph ${index}` }],
     }))
-    const { host, unmount } = await mountDocumentPreview(initial)
+    const { host, unmount } = await mountDocumentPreview(initial, { windowing: false })
     const root = host.frames.at(-1)!.roots[0]!
     expect(root.type).toBe('view')
     expect(root.children).toHaveLength(initial.length)
     unmount()
   })
 
-  it('windows long previews when windowing is enabled', async () => {
+  it('windows long previews as a content-tall view when enabled (parent ScrollView scrolls)', async () => {
     const initial: MdNode[] = Array.from({ length: Math.max(200, MARKDOWN_WINDOW_THRESHOLD + 10) }, (_, index) => ({
       kind: 'paragraph',
       signature: `block-${index}`,
       children: [{ kind: 'text', text: `Paragraph ${index}` }],
     }))
     const { host, unmount } = await mountDocumentPreview(initial, { windowing: true })
-    layoutRoot(host, 120, 0)
+    layoutContentTall(host, 120, 0)
     await flush()
     const texts = nativeText(host.frames.at(-1))
     expect(texts).toContain('Paragraph 0')
     expect(texts).not.toContain(`Paragraph ${initial.length - 1}`)
     expect(texts.filter((text) => text.startsWith('Paragraph ')).length).toBeLessThan(40)
-    expect(host.frames.at(-1)!.roots[0]!.type).toBe('scrollview')
+    // mygo-style: still a view (not owning ScrollView), with spacers + visible rows.
+    expect(host.frames.at(-1)!.roots[0]!.type).toBe('view')
     expect(host.frames.at(-1)!.roots[0]!.children.length).toBeGreaterThan(1)
+    expect(host.frames.at(-1)!.roots[0]!.children.length).toBeLessThan(initial.length)
 
-    layoutRoot(host, 120, 3_600)
+    layoutContentTall(host, 120, 3_600)
     await flush()
     const scrolled = nativeText(host.frames.at(-1))
     expect(scrolled.some((text) => /^Paragraph \d+$/.test(text))).toBe(true)
@@ -260,7 +268,8 @@ describe('Markdown', () => {
       signature: `block-${index}`,
       children: [{ kind: 'text', text: `Paragraph ${index}` }],
     }))
-    const { host, update, unmount } = await mountDocumentPreview(initial)
+    // Flat tree so every block id is comparable (#44 signature reuse).
+    const { host, update, unmount } = await mountDocumentPreview(initial, { windowing: false })
     const beforeIDs = previewRows(host).map((child) => child.id)
 
     await update([

@@ -50,7 +50,7 @@ export type { MdNode } from './markdown'
 export { ScrollView } from './scroll-view'
 export { TextArea, type TextAreaExpose, type TextAreaSelection } from './textarea'
 export { VTransition } from './transition'
-export { VirtualList, rowOffsets, rowIndexAt, visibleRowRange } from './virtual-list'
+export { VirtualList, rowOffsets, rowIndexAt, visibleRowRange, windowFromLayout } from './virtual-list'
 
 export const View = defineComponent({
   name: 'View',
