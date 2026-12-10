@@ -14,7 +14,9 @@ import { ContextMenu } from './context-menu'
 import { Canvas } from './canvas'
 import { MenuItem } from './menu-item'
 import { Tooltip } from './tooltip'
+import { Icon } from './icon'
 import { Image } from './image'
+import { Toolbar, ToolbarButton, ToolbarSeparator } from './toolbar'
 import { Input } from './input'
 import { Link } from './link'
 import { Markdown } from './markdown'
@@ -42,6 +44,7 @@ export { MenuItem } from './menu-item'
 export { Tooltip } from './tooltip'
 export { showToast, dismissToast, type ToastKind, type ToastOptions } from './overlays'
 export { glass } from './glass'
+export { Icon, type IconName } from './icon'
 export { Image } from './image'
 export { Input } from './input'
 export { Link, openURL, safeToOpen } from './link'
@@ -49,6 +52,7 @@ export { Markdown, MARKDOWN_DEFAULT_DEBOUNCE_MS, MARKDOWN_WINDOW_THRESHOLD } fro
 export type { MdNode } from './markdown'
 export { ScrollView } from './scroll-view'
 export { TextArea, type TextAreaExpose, type TextAreaSelection } from './textarea'
+export { Toolbar, ToolbarButton, ToolbarSeparator, type ToolbarSize, type ToolbarDirection } from './toolbar'
 export { VTransition } from './transition'
 export { VirtualList, rowOffsets, rowIndexAt, visibleRowRange, windowFromLayout } from './virtual-list'
 
@@ -111,12 +115,16 @@ export const VuedrawComponents: Plugin = {
     app.component('Canvas', Canvas)
     app.component('MenuItem', MenuItem)
     app.component('Tooltip', Tooltip)
+    app.component('Icon', Icon)
     app.component('Image', Image)
     app.component('Input', Input)
     app.component('Link', Link)
     app.component('Markdown', Markdown)
     app.component('ScrollView', ScrollView)
     app.component('TextArea', TextArea)
+    app.component('Toolbar', Toolbar)
+    app.component('ToolbarButton', ToolbarButton)
+    app.component('ToolbarSeparator', ToolbarSeparator)
     app.component('VTransition', VTransition)
     app.component('VirtualList', VirtualList)
   },
