@@ -393,6 +393,16 @@ func (app *application) initializeJavaScript(bundleName, bundle string) error {
 	}); err != nil {
 		return err
 	}
+	if err := native.Set("parseSvg", func(call goja.FunctionCall) goja.Value {
+		id, w, h, err := parseSvg(call.Argument(0).String())
+		if err != nil {
+			panic(runtime.ToValue(err.Error()))
+		}
+		encoded, _ := json.Marshal(map[string]any{"id": id, "width": w, "height": h})
+		return runtime.ToValue(string(encoded))
+	}); err != nil {
+		return err
+	}
 	if err := native.Set("renderTree", func(call goja.FunctionCall) goja.Value {
 		if err := app.renderNativeTree(call.Argument(0).String()); err != nil {
 			panic(runtime.ToValue(err.Error()))

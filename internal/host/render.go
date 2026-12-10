@@ -241,6 +241,8 @@ func (r *renderer) rasterize() frameBuffer {
 			r.drawText(target, command)
 		case "image":
 			drawImage(target, command)
+		case "icon":
+			drawIcon(target, command, r.scale)
 		case "canvas":
 			payload := r.canvasPayload(command.Owner, command.Canvas)
 			src := ""

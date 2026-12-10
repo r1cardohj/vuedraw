@@ -967,6 +967,7 @@ func (r *renderer) canvasImage(target *image.RGBA, op canvasOp, t canvasTransfor
 // Payloads the GPU draws stay as they are. When presentCanvasOps is set
 // (js/wasm), the recording stays on the command for the browser presenter.
 func (r *renderer) prepareCanvases(commands []renderCommand) {
+	r.prepareIcons(commands)
 	seen := make(map[int]bool)
 	for index := range commands {
 		command := &commands[index]
@@ -1075,6 +1076,7 @@ func (r *renderer) resetCanvases() {
 		r.dropCanvas(fmt.Sprintf("canvas:%d", owner))
 	}
 	clear(r.canvasKeys)
+	resetIconMasks()
 }
 
 // canvasOpsBounds is the device-pixel region the payload's ops can touch,

@@ -9,17 +9,35 @@
       <Text class="path">{{ pathLabel }}</Text>
     </View>
     <View class="panes">
-      <ScrollView class="pane editor-pane">
-        <TextArea v-model="draft" class="editor" placeholder="Write markdown…" />
-      </ScrollView>
+      <View class="pane editor-pane">
+        <Toolbar class="editor-toolbar" :gap="2">
+          <ToolbarButton icon="bold" tooltip="Bold (Cmd/Ctrl+B)" @click="wrapSelection('**')" />
+          <ToolbarButton icon="italic" tooltip="Italic (Cmd/Ctrl+I)" @click="wrapSelection('*')" />
+          <ToolbarButton icon="strikethrough" tooltip="Strikethrough" @click="wrapSelection('~~')" />
+          <ToolbarButton icon="code" tooltip="Inline code (Cmd/Ctrl+E)" @click="wrapSelection('`')" />
+          <ToolbarButton icon="link" tooltip="Link (Cmd/Ctrl+K)" @click="insertLink" />
+          <ToolbarSeparator />
+          <ToolbarButton icon="heading" tooltip="Heading" @click="toggleHeading" />
+          <ToolbarButton icon="quote" tooltip="Quote" @click="toggleQuote" />
+          <ToolbarButton icon="list" tooltip="Bullet list" @click="toggleBulletList" />
+          <ToolbarButton icon="ordered-list" tooltip="Numbered list" @click="toggleNumberedList" />
+          <ToolbarButton icon="task" tooltip="Task list" @click="toggleTaskList" />
+        </Toolbar>
+        <ScrollView class="editor-scroll">
+          <TextArea ref="editor" v-model="draft" class="editor" placeholder="Write markdown…" />
+        </ScrollView>
+      </View>
       <ScrollView class="pane preview">
         <Markdown :source="draft" :windowing="true" />
       </ScrollView>
     </View>
+    <PopperHost />
   </View>
 </template>
 
 <script setup lang="ts">
+import type { TextAreaExpose } from '@vuedraw/components'
+import * as format from './format'
 import { computed, ref } from '@vuedraw/core'
 import {
   closeWindow,
@@ -44,6 +62,7 @@ const isPrimaryWindow =
 
 const draft = ref('# Hello Markdown\n\nType on the left, see the preview on the right.\n\nSome **bold**, *italic*, ~~struck~~, and `inline code` in one paragraph.\n\n- [x] Go parser\n- [ ] TextArea\n\n```go\nfmt.Println("hi")\n```\n\n| Strategy | Per token |\n|:--|--:|\n| Re-parse all | O(n) |\n| **MyGo** | O(open block) |\n\n[Read the guide](https://example.com/guide), or [mail us](mailto:hi@example.com).\n\n![Go gopher](https://go.dev/doc/gopher/frontpage.png)\n')
 const filePath = ref('')
+const editor = ref<TextAreaExpose | null>(null)
 const status = ref(isPrimaryWindow ? '' : 'Secondary window')
 const childWindowId = ref('')
 const openingWindow = ref(false)
@@ -62,6 +81,46 @@ function isRealPath(path: string): boolean {
   return path.includes('/') || path.includes('\\')
 }
 
+function applyFormat(result: format.FormatResult): void {
+  const el = editor.value
+  if (!el) return
+  if (result.text === draft.value) {
+    el.setSelection(result.selection.start, result.selection.end)
+  } else {
+    el.setValueAndSelection(result.text, result.selection.start, result.selection.end)
+  }
+  el.focus()
+}
+
+function wrapSelection(marker: string): void {
+  const el = editor.value
+  if (el) applyFormat(format.wrapSelection(draft.value, el.getSelection(), marker))
+}
+
+function togglePrefix(prefix: string, pattern: RegExp): void {
+  const el = editor.value
+  if (el) applyFormat(format.togglePrefix(draft.value, el.getSelection(), prefix, pattern))
+}
+
+function toggleHeading(): void {
+  const el = editor.value
+  if (el) applyFormat(format.toggleHeading(draft.value, el.getSelection()))
+}
+
+function toggleNumberedList(): void {
+  const el = editor.value
+  if (el) applyFormat(format.toggleNumberedList(draft.value, el.getSelection()))
+}
+
+const toggleQuote = (): void => togglePrefix('> ', /^> /)
+const toggleBulletList = (): void => togglePrefix('- ', /^- /)
+const toggleTaskList = (): void => togglePrefix('- [ ] ', /^- \[[ xX]\] /)
+
+function insertLink(): void {
+  const el = editor.value
+  if (el) applyFormat(format.insertLink(draft.value, el.getSelection()))
+}
+
 async function openMarkdown(): Promise<void> {
   status.value = ''
   const result = await openFile({
@@ -74,7 +133,9 @@ async function openMarkdown(): Promise<void> {
     return
   }
   try {
-    draft.value = await readFile(path, absolute)
+    const next = await readFile(path, absolute)
+    if (editor.value) editor.value.replaceDocument(next)
+    else draft.value = next
     filePath.value = path
     status.value = ''
   } catch (error) {
@@ -148,6 +209,18 @@ function handleMenuClick(id: string): void {
     case 'file.recent.notes':
     case 'file.recent.draft':
       status.value = `Open Recent → ${recentPlaceholders[id]} (placeholder)`
+      break
+    case 'format.bold':
+      wrapSelection('**')
+      break
+    case 'format.italic':
+      wrapSelection('*')
+      break
+    case 'format.code':
+      wrapSelection('`')
+      break
+    case 'format.link':
+      insertLink()
       break
     case 'edit.copyPath':
       status.value = filePath.value ? `Path: ${filePath.value}` : 'No file path to copy'
@@ -259,7 +332,14 @@ if (isPrimaryWindow) {
     },
     {
       label: 'Edit',
-      submenu: [{ id: 'edit.copyPath', label: 'Show Path' }],
+      submenu: [
+        { id: 'format.bold', label: 'Bold', accelerator: 'CmdOrCtrl+B' },
+        { id: 'format.italic', label: 'Italic', accelerator: 'CmdOrCtrl+I' },
+        { id: 'format.code', label: 'Inline Code', accelerator: 'CmdOrCtrl+E' },
+        { id: 'format.link', label: 'Link', accelerator: 'CmdOrCtrl+K' },
+        { type: 'separator' },
+        { id: 'edit.copyPath', label: 'Show Path' },
+      ],
     },
     {
       label: 'Window',
@@ -357,6 +437,17 @@ if (isPrimaryWindow) {
   background-color: #ffffff;
   border-radius: 8;
   padding: 12;
+}
+.editor-pane {
+  gap: 8;
+}
+.editor-toolbar {
+  width: 100%;
+  flex-shrink: 0;
+}
+.editor-scroll {
+  flex-grow: 1;
+  width: 100%;
 }
 .editor {
   width: 100%;

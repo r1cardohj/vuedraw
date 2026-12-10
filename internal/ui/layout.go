@@ -1075,6 +1075,19 @@ func (e *Engine) commands(box *Box, focusedID int, parentClip *ClipRect, parentC
 			commands = append(commands, Command{Owner: owner, Kind: "image", Src: box.Node.Src, X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Radius: style.BorderRadius, Color: withOpacity("#ffffff", opacity), Clip: clip})
 		}
 	}
+	if box.Node.Type == "icon" && box.Node.Src != "" {
+		clip := parentClip
+		if parentClipped {
+			clip = intersectClip(parentClip, boxClip(box))
+		}
+		if !parentClipped || clip != nil {
+			iconColor := style.Color
+			if iconColor == "" {
+				iconColor = "#374151"
+			}
+			commands = append(commands, Command{Owner: owner, Kind: "icon", Src: box.Node.Src, X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, Color: withOpacity(iconColor, opacity), Clip: clip})
+		}
+	}
 	if box.Node.Type == "canvas" && box.Node.Canvas != "" {
 		clip := parentClip
 		if parentClipped {
