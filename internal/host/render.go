@@ -1,7 +1,6 @@
 package host
 
 import (
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -16,12 +15,6 @@ import (
 
 	"github.com/r1cardohj/vuedraw/internal/text"
 )
-
-//go:embed assets/Inter_400Regular.ttf
-var regularFont []byte
-
-//go:embed assets/Inter_600SemiBold.ttf
-var semiBoldFont []byte
 
 type size struct {
 	Width  float64 `json:"width"`
@@ -95,6 +88,7 @@ type renderer struct {
 	fallbackBold    []*opentype.Font
 	fallbackFaces   map[*opentype.Font]map[int]font.Face
 	fallbacksLoaded bool
+	primaryTried    bool
 	fallbackData    [][]byte
 	measurements    map[measurementKey]size
 	native          *text.System
@@ -121,18 +115,8 @@ type measurementKey struct {
 }
 
 func newRenderer() (*renderer, error) {
-	regular, err := opentype.Parse(regularFont)
-	if err != nil {
-		return nil, fmt.Errorf("parse regular font: %w", err)
-	}
-	semiBold, err := opentype.Parse(semiBoldFont)
-	if err != nil {
-		return nil, fmt.Errorf("parse semibold font: %w", err)
-	}
 	r := &renderer{
 		viewport:      size{Width: 800, Height: 600},
-		regular:       regular,
-		semiBold:      semiBold,
 		regularFaces:  make(map[int]font.Face),
 		semiBoldFaces: make(map[int]font.Face),
 		fallbackFaces: make(map[*opentype.Font]map[int]font.Face),
@@ -143,6 +127,26 @@ func newRenderer() (*renderer, error) {
 		canvasSource:  make(map[int]string),
 	}
 	r.initNativeText()
+	// The embedded Inter faces are the software fallback for platforms without
+	// a text engine; desktop builds leave them out (see render_fonts_*.go).
+	if regularFont != nil {
+		regular, err := opentype.Parse(regularFont)
+		if err != nil {
+			return nil, fmt.Errorf("parse regular font: %w", err)
+		}
+		semiBold, err := opentype.Parse(semiBoldFont)
+		if err != nil {
+			return nil, fmt.Errorf("parse semibold font: %w", err)
+		}
+		r.regular = regular
+		r.semiBold = semiBold
+	}
+	if r.native == nil && r.regular == nil {
+		r.ensurePrimary()
+	}
+	if r.native == nil && r.regular == nil {
+		return nil, fmt.Errorf("text rendering is unavailable: no platform text engine and no fallback font (build with -tags vuedraw_fontfallback)")
+	}
 	return r, nil
 }
 
@@ -163,8 +167,12 @@ func fontWeightValue(value any) float64 {
 }
 
 func (r *renderer) face(fontSize float64, weight any) font.Face {
+	r.ensurePrimary()
+	if r.regular == nil {
+		return nil
+	}
 	key := int(math.Round(fontSize * 64))
-	semiBold := fontWeightValue(weight) >= 600
+	semiBold := fontWeightValue(weight) >= 600 && r.semiBold != nil
 	faces := r.regularFaces
 	source := r.regular
 	if semiBold {
@@ -202,8 +210,10 @@ func (r *renderer) measureSize(content string, fontSize float64, weight any, lin
 	runs := r.textRuns(content, fontSize, weight)
 	width, ascent, descent := measureRuns(runs)
 	if len(runs) == 0 {
-		metrics := r.face(fontSize, weight).Metrics()
-		ascent, descent = metrics.Ascent, metrics.Descent
+		if face := r.face(fontSize, weight); face != nil {
+			metrics := face.Metrics()
+			ascent, descent = metrics.Ascent, metrics.Descent
+		}
 	}
 	height := float64(ascent+descent) / 64
 	if lineHeight > 0 {

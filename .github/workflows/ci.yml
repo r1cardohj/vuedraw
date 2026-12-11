@@ -31,12 +31,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libpango-1.0-0 \
             libpangocairo-1.0-0 \
-            libcairo2
+            libcairo2 \
+            fonts-dejavu-core
 
       - name: Test and vet
         run: |
           set -euo pipefail
           go test ./...
+          # The software text fallback is only embedded with this tag.
+          go test -tags vuedraw_fontfallback ./internal/host -run 'TestMeasureText|TestRasterizeTextFallback' -count=1
           go vet ./...
           go -C examples/counter vet ./...
           go -C examples/todo vet ./...
