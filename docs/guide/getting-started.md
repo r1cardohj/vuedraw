@@ -93,7 +93,7 @@ Declare the initial native window in `vuedraw.config.json`:
 }
 ```
 
-Optional `native.features` gate `fs`, `http`, and `markdown`. File dialogs, menus, tray, and multi-window are host builtins — they do not need a features flag.
+Optional `native.features` gate `fs`, `http`, and `markdown`. `http` also allows `http(s)` image sources; local paths and data URLs need no flag. File dialogs, menus, tray, and multi-window are host builtins — they do not need a features flag.
 
 ## Run examples from this repo
 

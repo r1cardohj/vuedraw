@@ -8,6 +8,6 @@
     "resizable": true
   },
   "native": {
-    "features": ["fs", "markdown"]
+    "features": ["fs", "http", "markdown"]
   }
 }

@@ -34,8 +34,9 @@ type Options struct {
 	// Commands supplies application native commands.
 	// Nil uses native.Default, which init-registered commands populate.
 	Commands *native.Registry
-	// NativeFeatures enables built-in fs and http commands. Nil uses the
-	// application bundle's configuration; an empty non-nil slice disables both.
+	// NativeFeatures enables the optional fs, http, and markdown commands.
+	// The http feature also allows http(s) image sources. Nil uses the
+	// application bundle's configuration; an empty non-nil slice disables them.
 	NativeFeatures []string
 	// Watch reloads the application when the external bundle file changes.
 	// It requires a file-based Bundle and returns an error otherwise.
