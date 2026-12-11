@@ -30,6 +30,27 @@ go -C examples/counter build -o counter .
 go -C examples/todo build -o todo .
 ```
 
+### Optional moejs JIT（默认关闭）
+
+默认构建只用解释器；CI 的 `go test ./...` **不要**加 `-tags moejs_jit`。
+
+与 moejs 自身 opt-in 一致（amd64/arm64；macOS app / iOS 不支持 JIT）：
+
+```bash
+# Build Counter / Todo with the experimental JIT linked
+go -C examples/counter build -tags moejs_jit -o counter .
+go -C examples/todo build -tags moejs_jit -o todo .
+
+# Runtime: JIT is on by default in a moejs_jit binary; be explicit with env
+MOEJS_JIT=1 ./counter          # leave JIT on
+MOEJS_JIT=0 ./counter          # force interpreter in the same binary
+
+# Headless proof still works without JIT (default)
+go test ./internal/host -run 'Moejs|JITDefault' -v
+# Optional: exercise a JIT-tagged host test binary locally
+go test -tags moejs_jit ./internal/host -run Moejs -v
+```
+
 应用命令由 `@vuedraw/cli` 提供，桌面宿主和 bundle 路径不需要手动管理。开发模式使用外部 `app.js`，纯样式修改只更新样式并重绘，SFC 模板修改会原地重渲染，脚本修改会重载对应组件（包括根组件），其他模块修改则重载整个应用。构建失败时保留当前应用。发布构建默认通过 `go:embed` 将 bundle 编译进应用自己的 Go 模块，生成单个独立可执行文件；`--split` 改为输出可执行文件和外部 `app.js`。使用预编译 `--host` 的单文件构建仍采用追加 bundle 的方式。高级场景可通过 `-app` 指定外部 bundle。
 
 当前 Counter 实测：Release 构建为秒级，Windows GPU 模式工作集约 73.5 MB，私有内存约 50 MB，静止时无持续 CPU 增量。

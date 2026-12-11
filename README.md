@@ -66,3 +66,11 @@ npm test
 npm run typecheck
 # Counter/Todo on moejs are covered by go test ./internal/host -run Moejs
 ```
+
+Optional experimental moejs JIT (default **off**; CI stays interpreter-only):
+
+```bash
+go -C examples/counter build -tags moejs_jit -o counter .
+MOEJS_JIT=1 ./counter    # on in a moejs_jit binary; MOEJS_JIT=0 forces interpreter
+# See internal/host/README.md
+```

@@ -2,6 +2,7 @@ package host
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/MoeForge/moejs"
 	"github.com/MoeForge/moejs/engine"
@@ -9,7 +10,28 @@ import (
 
 type jsRuntime = *moejs.Runtime
 
+// Optional moejs JIT (default OFF):
+//
+//	go build -tags moejs_jit   # amd64/arm64; links the experimental JIT
+//	MOEJS_JIT=1                # leave JIT on (moejs default once tagged)
+//	MOEJS_JIT=0                # force interpreter even in a moejs_jit build
+//
+// Default CI / untagged builds use the pure-Go interpreter only
+// (moejs.JITEnabled() == false). SetJIT must run before the first Runtime.
+var configureMoejsOnce sync.Once
+
 func newJSRuntime() jsRuntime {
+	configureMoejsOnce.Do(func() {
+		// moejs already applies MOEJS_JIT at process init when built with
+		// -tags moejs_jit. Calling SetJIT here keeps the knob discoverable
+		// from VueDraw and is a no-op in interpreter-only builds.
+		switch getenvMoejsJIT() {
+		case "0":
+			moejs.SetJIT(false)
+		case "1":
+			moejs.SetJIT(true)
+		}
+	})
 	return moejs.NewRuntime(moejs.Options{MutableIntrinsics: true})
 }
 
