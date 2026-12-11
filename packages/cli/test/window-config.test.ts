@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { build } from 'vite'
 import { afterEach, expect, it } from 'vitest'
-import { loadVuedrawConfig, resolveMoejsJit, vuedrawWindowConfig } from '../src/window-config'
+import { describeMoejsJit, loadVuedrawConfig, resolveMoejsJit, vuedrawWindowConfig } from '../src/window-config'
 
 const directories: string[] = []
 
@@ -80,6 +80,11 @@ it('resolves moejs JIT from CLI flags and build-time configuration', () => {
   expect(resolveMoejsJit(undefined, { moejs: { jit: true } })).toBe(true)
   expect(resolveMoejsJit(false, { moejs: { jit: true } })).toBe(false)
   expect(resolveMoejsJit(true, { moejs: { jit: false } })).toBe(true)
+})
+
+it('describes the resolved moejs JIT mode for build logs', () => {
+  expect(describeMoejsJit(true)).toBe('on (-tags moejs_jit)')
+  expect(describeMoejsJit(false)).toBe('off (interpreter)')
 })
 
 it('loads the build-time moejs JIT setting without injecting it into the application bundle', async () => {

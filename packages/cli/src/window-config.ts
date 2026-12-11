@@ -159,6 +159,11 @@ export function resolveMoejsJit(flag: boolean | undefined, config: ApplicationCo
   return flag ?? config?.moejs?.jit ?? false
 }
 
+/** Human-readable JIT mode for CLI build/release logs. */
+export function describeMoejsJit(enabled: boolean): string {
+  return enabled ? 'on (-tags moejs_jit)' : 'off (interpreter)'
+}
+
 export function vuedrawWindowConfig(): Plugin {
   let root = process.cwd()
   let config: ApplicationConfig | undefined

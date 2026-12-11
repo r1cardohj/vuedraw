@@ -12,7 +12,7 @@ import { createNewApplication, initApplication } from './scaffold.ts'
 import { appendApplicationBundle } from './single.ts'
 import { buildGoHost } from './go-host.ts'
 import { packageApplication, parseReleaseTargets, resolveReleaseVersion } from './release.ts'
-import { loadVuedrawConfig, resolveMoejsJit } from './window-config.ts'
+import { describeMoejsJit, loadVuedrawConfig, resolveMoejsJit } from './window-config.ts'
 
 function stopProcess(child) {
   return new Promise((resolve) => {
@@ -150,6 +150,11 @@ async function main() {
   const outputDirectory = path.join(appDirectory, 'dist', 'desktop')
   const bundlePath = path.join(outputDirectory, 'app.js')
   const configFile = path.join(appDirectory, 'vite.desktop.config.ts')
+  if (command === 'build' || command === 'release') {
+    console.log(options.hostPath
+      ? 'moejs JIT: not applied (--host uses a prebuilt executable)'
+      : `moejs JIT: ${describeMoejsJit(moejsJit)}`)
+  }
   if (command === 'dev') {
     await startDevelopment(appDirectory, appName, configFile, bundlePath, options)
     return
