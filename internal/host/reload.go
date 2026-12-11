@@ -52,7 +52,7 @@ func hotReloadRequested(source string) bool {
 
 func (app *application) reloadFromSource(source string) error {
 	if hotReloadRequested(source) {
-		if _, err := app.js.RunScript("app.js", source); err != nil {
+		if err := app.jsRunScript("app.js", source); err != nil {
 			return err
 		}
 		app.invalidate()

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { build } from 'vite'
 import { afterEach, expect, it } from 'vitest'
-import { loadVuedrawConfig, vuedrawWindowConfig } from '../src/window-config'
+import { describeMoejsJit, loadVuedrawConfig, resolveMoejsJit, vuedrawWindowConfig } from '../src/window-config'
 
 const directories: string[] = []
 
@@ -73,6 +73,32 @@ it('loads release metadata without injecting it into the application bundle', as
     },
   })
   expect(await buildBundle(JSON.stringify({ release: { name: 'Sample App' } }))).not.toContain('Sample App')
+})
+
+it('resolves moejs JIT from CLI flags and build-time configuration', () => {
+  expect(resolveMoejsJit(undefined, undefined)).toBe(false)
+  expect(resolveMoejsJit(undefined, { moejs: { jit: true } })).toBe(true)
+  expect(resolveMoejsJit(false, { moejs: { jit: true } })).toBe(false)
+  expect(resolveMoejsJit(true, { moejs: { jit: false } })).toBe(true)
+})
+
+it('describes the resolved moejs JIT mode for build logs', () => {
+  expect(describeMoejsJit(true)).toBe('on (-tags moejs_jit)')
+  expect(describeMoejsJit(false)).toBe('off (interpreter)')
+})
+
+it('loads the build-time moejs JIT setting without injecting it into the application bundle', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'vuedraw-moejs-config-'))
+  directories.push(directory)
+  const configPath = path.join(directory, 'vuedraw.config.json')
+  await writeFile(configPath, JSON.stringify({ moejs: { jit: true } }))
+  expect(await loadVuedrawConfig(configPath)).toEqual({ moejs: { jit: true } })
+  expect(await buildBundle(JSON.stringify({ moejs: { jit: true } }))).not.toContain('moejs')
+})
+
+it('rejects invalid moejs configuration', async () => {
+  await expect(buildBundle('{"moejs":true}')).rejects.toThrow('moejs must be an object')
+  await expect(buildBundle('{"moejs":{"jit":"yes"}}')).rejects.toThrow('moejs.jit must be a boolean')
 })
 
 it('leaves bundles unchanged when no configuration file exists', async () => {

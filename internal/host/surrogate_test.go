@@ -5,7 +5,6 @@ package host
 import (
 	"testing"
 
-	"github.com/dop251/goja"
 )
 
 func TestSurrogatePairTextInput(t *testing.T) {
@@ -45,11 +44,11 @@ globalThis.__vuedrawDesktop = {
 	if got := window.charText(0x0D); got != "" {
 		t.Fatalf("control char dispatched %q, want it left to keys", got)
 	}
-	if _, err := app.textInput(goja.Undefined(), app.js.ToValue("😂")); err != nil {
+	if err := callJS(app.textInput, "😂"); err != nil {
 		t.Fatalf("textInput: %v", err)
 	}
 
-	if got := app.js.Get("value").String(); got != "😂" {
+	if got := app.jsGlobalString("value"); got != "😂" {
 		t.Fatalf("javascript value = %q, want the joined surrogate pair", got)
 	}
 	box := app.nativeUI.FindBox(1)

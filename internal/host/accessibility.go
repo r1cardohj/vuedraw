@@ -3,7 +3,6 @@ package host
 import (
 	"fmt"
 
-	"github.com/dop251/goja"
 	"github.com/r1cardohj/vuedraw/internal/ui"
 )
 
@@ -42,7 +41,7 @@ func (app *application) performAccessibilityAction(id int, action, value string)
 		if app.accessibilityAction == nil {
 			return fmt.Errorf("native accessibility action handler is unavailable")
 		}
-		_, err := app.accessibilityAction(goja.Undefined(), app.js.ToValue(id), app.js.ToValue(action), app.js.ToValue(value))
+		err := callJS(app.accessibilityAction, id, action, value)
 		return err
 	}
 	return fmt.Errorf("accessible node %d was not found", id)

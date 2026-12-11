@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dop251/goja"
 )
 
 func writeBundle(t *testing.T, source string) string {
@@ -40,11 +39,11 @@ globalThis.__vuedrawDesktop = {
     }));
   },
   wheel(deltaY, x, y) {
-    globalThis.lastWheel = [deltaY, x, y];
+    globalThis.lastWheel = [deltaY, x, y].join(",");
   },
   keyDown(key, ctrlKey, metaKey, shiftKey) {
     globalThis.lastKey = key;
-    globalThis.lastKeyModifiers = [ctrlKey, metaKey, shiftKey];
+    globalThis.lastKeyModifiers = [ctrlKey, metaKey, shiftKey].join(",");
   },
   textInput(text) {
     globalThis.lastText = text;
@@ -62,13 +61,13 @@ globalThis.__vuedrawDesktop = {
 	if app.renderer.viewport != (size{Width: 800, Height: 600}) {
 		t.Fatalf("unexpected viewport: %+v", app.renderer.viewport)
 	}
-	if got := app.js.Get("measuredWidth").ToFloat(); got <= 0 {
+	if got := app.jsGlobalFloat("measuredWidth"); got <= 0 {
 		t.Fatalf("measured text width = %v, want a positive value", got)
 	}
 
 	invalidations := 0
 	app.invalidate = func() { invalidations++ }
-	if _, err := app.dispatchPointer(goja.Undefined(), app.js.ToValue("click"), app.js.ToValue(12), app.js.ToValue(34)); err != nil {
+	if err := callJS(app.dispatchPointer, "click", 12, 34); err != nil {
 		t.Fatalf("dispatchPointer: %v", err)
 	}
 	if invalidations != 1 {
@@ -78,39 +77,36 @@ globalThis.__vuedrawDesktop = {
 		t.Fatalf("unexpected rendered commands: %+v", app.renderer.frame.Commands)
 	}
 
-	if _, err := app.wheel(goja.Undefined(), app.js.ToValue(120), app.js.ToValue(12), app.js.ToValue(34)); err != nil {
+	if err := callJS(app.wheel, 120, 12, 34); err != nil {
 		t.Fatalf("wheel: %v", err)
 	}
-	if got := app.js.Get("lastWheel").String(); got != "120,12,34" {
+	if got := app.jsGlobalString("lastWheel"); got != "120,12,34" {
 		t.Fatalf("wheel callback received %q, want 120,12,34", got)
 	}
 
-	if _, err := app.keyDown(goja.Undefined(), app.js.ToValue("Enter")); err != nil {
+	if err := callJS(app.keyDown, "Enter"); err != nil {
 		t.Fatalf("keyDown: %v", err)
 	}
-	if got := app.js.Get("lastKey").String(); got != "Enter" {
+	if got := app.jsGlobalString("lastKey"); got != "Enter" {
 		t.Fatalf("key callback received %q, want Enter", got)
 	}
-	if _, err := app.keyDown(
-		goja.Undefined(), app.js.ToValue("ArrowLeft"), app.js.ToValue(true),
-		app.js.ToValue(false), app.js.ToValue(true),
-	); err != nil {
+	if err := callJS(app.keyDown, "ArrowLeft", true, false, true); err != nil {
 		t.Fatalf("modified keyDown: %v", err)
 	}
-	if got := app.js.Get("lastKeyModifiers").String(); got != "true,false,true" {
+	if got := app.jsGlobalString("lastKeyModifiers"); got != "true,false,true" {
 		t.Fatalf("key modifiers = %q, want true,false,true", got)
 	}
-	if _, err := app.textInput(goja.Undefined(), app.js.ToValue("A")); err != nil {
+	if err := callJS(app.textInput, "A"); err != nil {
 		t.Fatalf("textInput: %v", err)
 	}
-	if got := app.js.Get("lastText").String(); got != "A" {
+	if got := app.jsGlobalString("lastText"); got != "A" {
 		t.Fatalf("text input callback received %q, want A", got)
 	}
 
-	if _, err := app.resize(goja.Undefined()); err != nil {
+	if err := callJS(app.resize); err != nil {
 		t.Fatalf("resize: %v", err)
 	}
-	if !app.js.Get("resizeCalled").ToBoolean() {
+	if !app.jsGlobalBool("resizeCalled") {
 		t.Fatal("application resize callback was not invoked")
 	}
 }
@@ -153,7 +149,7 @@ globalThis.__vuedrawDesktop = {
 	app.scheduleFrame = func(id int) { scheduled = id }
 	app.cancelFrame = func(id int) { cancelled = id }
 	app.frameTimestamp = func() float64 { return 16 }
-	if _, err := app.js.RunScript("app.js", `
+	if err := app.jsRunScript("app.js", `
 globalThis.frameTimestamp = -1;
 globalThis.frameID = globalThis.__vuedrawNative.requestAnimationFrame(timestamp => {
   globalThis.frameTimestamp = timestamp;
@@ -168,7 +164,7 @@ globalThis.frameID = globalThis.__vuedrawNative.requestAnimationFrame(timestamp 
 	if err := app.runAnimationFrame(1); err != nil {
 		t.Fatal(err)
 	}
-	if got := app.js.Get("frameTimestamp").ToFloat(); got != 16 {
+	if got := app.jsGlobalFloat("frameTimestamp"); got != 16 {
 		t.Fatalf("frame timestamp = %v, want 16", got)
 	}
 	if scheduled != 2 || len(app.animationFrames) != 1 {
@@ -276,7 +272,7 @@ globalThis.__vuedrawDesktop = {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.js.RunScript("app.js", `
+	if err := app.jsRunScript("app.js", `
 globalThis.fired = false;
 globalThis.timerID = globalThis.__vuedrawNative.setTimeout(2600, () => { globalThis.fired = true; });
 `); err != nil {
@@ -294,7 +290,7 @@ globalThis.timerID = globalThis.__vuedrawNative.setTimeout(2600, () => { globalT
 	if err := app.runTimer(app.timerNextID); err != nil {
 		t.Fatal(err)
 	}
-	if !app.js.Get("fired").ToBoolean() {
+	if !app.jsGlobalBool("fired") {
 		t.Fatal("timer callback was not invoked")
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"math"
 	"strconv"
 
-	"github.com/dop251/goja"
 	"github.com/r1cardohj/vuedraw/internal/text"
 	"github.com/r1cardohj/vuedraw/internal/ui"
 )
@@ -371,7 +370,7 @@ func (app *application) renderNative() error {
 	ends := app.nativeUI.TakeTransitionEnds()
 	if app.transitionEnd != nil {
 		for _, id := range ends {
-			if _, err := app.transitionEnd(goja.Undefined(), app.js.ToValue(id)); err != nil {
+			if err := callJS(app.transitionEnd, id); err != nil {
 				return err
 			}
 		}
@@ -383,7 +382,7 @@ func (app *application) renderNative() error {
 	if app.dragEvent != nil {
 		for _, event := range drags {
 			payload, _ := json.Marshal(event)
-			if _, err := app.dragEvent(goja.Undefined(), app.js.ToValue(event.ID), app.js.ToValue(string(payload))); err != nil {
+			if err := callJS(app.dragEvent, event.ID, string(payload)); err != nil {
 				return err
 			}
 		}
@@ -484,7 +483,7 @@ func (app *application) emitNativeLayout(boxes []*ui.Box) error {
 			signature.event.ID = box.Node.ID
 			if previous, ok := app.nativeLayouts[box.Node.ID]; !ok || !sameNativeLayout(previous, signature) {
 				encoded, _ := json.Marshal(signature.event)
-				if _, err := app.layout(goja.Undefined(), app.js.ToValue(box.Node.ID), app.js.ToValue(string(encoded))); err != nil {
+				if err := callJS(app.layout, box.Node.ID, string(encoded)); err != nil {
 					return err
 				}
 				app.nativeLayouts[box.Node.ID] = signature

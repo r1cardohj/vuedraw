@@ -351,7 +351,7 @@ export const Markdown = defineComponent({
     // The parsed tree is replaced wholesale on every parse and only read
     // downstream: deep `ref` reactivity would wrap every node of a large
     // document in a Proxy, and Vue's flush over thousands of proxies dominates
-    // the apply in goja. `shallowRef` keeps the tree raw.
+    // the apply in the JS host. `shallowRef` keeps the tree raw.
     const blocks = shallowRef<MdNode[]>([])
     let renderedBlocks: MdNode[] | undefined
     let renderedChildren: VNode[] = []

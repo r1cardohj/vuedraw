@@ -2,7 +2,7 @@
 
 Each page covers **one** component (or a tight pair such as Popper + MenuItem) and embeds its WASM demo when assets are prepared. There is no all-in-one gallery dump on the homepage.
 
-Live demos share the js/wasm module from PR `#10` / `web/wasm`, but each page mounts an **independent** goja + Vue instance (same isolation idea as the spike gallery).
+Live demos share the js/wasm module from PR `#10` / `web/wasm`, but each page mounts an **independent** JS + Vue instance (same isolation idea as the spike gallery).
 
 | Component | Demo source |
 | --- | --- |

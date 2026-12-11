@@ -68,11 +68,11 @@ globalThis.__vuedrawNative.invoke("http.fetch", %s)
 		if err := app.processNativeResults(); err != nil {
 			t.Fatal(err)
 		}
-		if app.js.Get("fileText").String() == "persisted" && app.js.Get("fetchText").String() == "from-http" {
+		if app.jsGlobalString("fileText") == "persisted" && app.jsGlobalString("fetchText") == "from-http" {
 			return
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatalf("native results = file %q, fetch %q",
-		app.js.Get("fileText").String(), app.js.Get("fetchText").String())
+		app.jsGlobalString("fileText"), app.jsGlobalString("fetchText"))
 }

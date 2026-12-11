@@ -25,9 +25,19 @@ export interface ReleaseConfig {
   }
 }
 
+export interface MoejsConfig {
+  /**
+   * Build-time only: compile moejs with its JIT (`-tags moejs_jit`).
+   * VueDraw never reads this at runtime, so changing it requires a rebuild
+   * (and restarting `vuedraw dev`). `--jit` / `--no-jit` override it.
+   */
+  jit?: boolean
+}
+
 export interface ApplicationConfig {
   window?: WindowConfig
   native?: { features: NativeFeature[] }
+  moejs?: MoejsConfig
   release?: ReleaseConfig
 }
 
@@ -78,6 +88,16 @@ function parseNativeConfig(value: unknown): ApplicationConfig['native'] {
   return { features }
 }
 
+function parseMoejsConfig(value: unknown): MoejsConfig {
+  const moejs = object(value, 'moejs')
+  const result: MoejsConfig = {}
+  if (moejs.jit !== undefined) {
+    if (typeof moejs.jit !== 'boolean') throw invalidConfig('moejs.jit must be a boolean')
+    result.jit = moejs.jit
+  }
+  return result
+}
+
 function parseReleaseConfig(value: unknown): ReleaseConfig {
   const release = object(value, 'release')
   const result: ReleaseConfig = {}
@@ -111,8 +131,12 @@ function parseApplicationConfig(source: string): ApplicationConfig | undefined {
   const result: ApplicationConfig = {}
   if (value.window !== undefined) result.window = parseWindowConfig(value.window)
   if (value.native !== undefined) result.native = parseNativeConfig(value.native)
+  if (value.moejs !== undefined) result.moejs = parseMoejsConfig(value.moejs)
   if (value.release !== undefined) result.release = parseReleaseConfig(value.release)
-  return result.window === undefined && result.native === undefined && result.release === undefined ? undefined : result
+  return result.window === undefined && result.native === undefined && result.moejs === undefined &&
+    result.release === undefined
+    ? undefined
+    : result
 }
 
 export async function loadVuedrawConfig(filename: string): Promise<ApplicationConfig | undefined> {
@@ -124,6 +148,20 @@ export async function loadVuedrawConfig(filename: string): Promise<ApplicationCo
     throw error
   }
   return parseApplicationConfig(source)
+}
+
+/**
+ * Resolves whether to build with moejs JIT. The CLI flag wins over
+ * `moejs.jit` in vuedraw.config.json, which wins over the interpreter default.
+ * `flag` is `undefined` when neither `--jit` nor `--no-jit` was passed.
+ */
+export function resolveMoejsJit(flag: boolean | undefined, config: ApplicationConfig | undefined): boolean {
+  return flag ?? config?.moejs?.jit ?? false
+}
+
+/** Human-readable JIT mode for CLI build/release logs. */
+export function describeMoejsJit(enabled: boolean): string {
+  return enabled ? 'on (-tags moejs_jit)' : 'off (interpreter)'
 }
 
 export function vuedrawWindowConfig(): Plugin {

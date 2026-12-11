@@ -3,10 +3,24 @@ import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
-import { buildGoHost, nativeFeatureSource } from '../src/go-host'
+import { buildGoHost, goBuildArgs, nativeFeatureSource } from '../src/go-host'
 import { createNewApplication } from '../src/scaffold'
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
+
+it('passes -tags moejs_jit only when JIT is requested at build time', () => {
+  expect(goBuildArgs('out', { release: true })).toEqual(['build', '-trimpath', '-ldflags=-s -w', '-o', 'out', '.'])
+  expect(goBuildArgs('out', { release: true, moejsJit: true })).toEqual([
+    'build',
+    '-tags',
+    'moejs_jit',
+    '-trimpath',
+    '-ldflags=-s -w',
+    '-o',
+    'out',
+    '.',
+  ])
+})
 
 it('generates only selected native feature imports', () => {
   expect(nativeFeatureSource([])).toBe('package main\n')

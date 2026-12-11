@@ -1,6 +1,8 @@
 # 自研桌面后端
 
-goja + purego + 自研 GPU Renderer；Windows 使用 Win32/WGL/OpenGL 3.3，macOS 使用 Cocoa/CAMetalLayer/Metal，Linux 目前仅保留平台 stub。
+[moejs](https://github.com/MoeForge/moejs)（alpha）+ purego + 自研 GPU Renderer；Windows 使用 Win32/WGL/OpenGL 3.3，macOS 使用 Cocoa/CAMetalLayer/Metal，Linux 目前仅保留平台 stub。
+
+JS 宿主在 `js_runtime.go`：注入 `__vuedrawNative`，并用 `jsCallable` / `callJS` 包装桌面回调。moejs 以 `MutableIntrinsics: true` 运行（Vue Proxy / 原型需要）。许可为 Apache-2.0（含其 THIRD_PARTY_NOTICES）。
 
 本目录是 `github.com/r1cardohj/vuedraw` 模块的内部宿主实现，公开 API 在仓库根的 `vuedraw.go`（`NewApp` / `App.Run`）。通用 Host 入口在 `cmd/vuedraw-host/`。
 
@@ -9,6 +11,55 @@ npm run dev
 npm run build
 # Windows: examples/counter/dist/desktop/counter.exe
 # macOS:   examples/counter/dist/desktop/counter
+```
+
+### Counter / Todo（moejs）
+
+```bash
+# Headless proof (mount, click/input, patchTree, native invoke Promise)
+go test ./internal/host -run Moejs -v
+
+# Regenerate fixture bundles (optional; committed under testdata/moejs/)
+npx vite build --config examples/counter/vite.desktop.config.ts
+npx vite build --config examples/todo/vite.desktop.config.ts
+cp examples/counter/dist/desktop/app.js internal/host/testdata/moejs/counter.js
+cp examples/todo/dist/desktop/app.js internal/host/testdata/moejs/todo.js
+
+# Interactive desktop on Windows/macOS (Linux windowing is still a stub)
+go -C examples/counter build -o counter .
+go -C examples/todo build -o todo .
+```
+
+### Optional moejs JIT（仅构建/发布时选择，默认关闭）
+
+JIT **只**通过 Go build tag 开关：有 `-tags moejs_jit` 的二进制启用 JIT；没有 tag 的构建只有解释器（更小）。VueDraw **不**提供运行时 `MOEJS_JIT` 开关。CI 的 `go test ./...` / 默认 `vuedraw build|release` **不要**加该 tag。
+
+在 `vuedraw.config.json` 中设置 `"moejs": { "jit": true }` 可把 JIT 作为项目默认构建方式；仅 `vuedraw dev|build|release` 读取该字段（原始 `go build` 仍直接看 tag），`--jit` / `--no-jit` 覆盖它。修改后需重启 `vuedraw dev`，因为宿主只在启动时构建。
+
+支持 amd64/arm64；macOS app / iOS 不支持 JIT（与 moejs 一致）。
+
+```bash
+# Interpreter-only (default)
+go -C examples/counter build -o counter .
+vuedraw build
+vuedraw release                         # dist/release/<os>-<arch>
+
+# JIT binary (JIT is on; no runtime env)
+go -C examples/counter build -tags moejs_jit -o counter .
+vuedraw build --jit
+vuedraw release --jit                   # dist/release/<os>-<arch>-jit
+
+# Project default (build-time only; CLI flags win):
+#   "moejs": { "jit": true } in vuedraw.config.json
+vuedraw build --no-jit                  # force interpreter even when config says true
+
+# Headless proof (interpreter)
+go test ./internal/host -run 'Moejs|JITOff' -v
+# Optional local JIT host tests
+go test -tags moejs_jit ./internal/host -run Moejs -v
+
+# Ship both variants: release twice（分别 --jit / --no-jit）, or GitHub Actions
+# → Desktop release (workflow_dispatch inputs: jit / both).
 ```
 
 应用命令由 `@vuedraw/cli` 提供，桌面宿主和 bundle 路径不需要手动管理。开发模式使用外部 `app.js`，纯样式修改只更新样式并重绘，SFC 模板修改会原地重渲染，脚本修改会重载对应组件（包括根组件），其他模块修改则重载整个应用。构建失败时保留当前应用。发布构建默认通过 `go:embed` 将 bundle 编译进应用自己的 Go 模块，生成单个独立可执行文件；`--split` 改为输出可执行文件和外部 `app.js`。使用预编译 `--host` 的单文件构建仍采用追加 bundle 的方式。高级场景可通过 `-app` 指定外部 bundle。

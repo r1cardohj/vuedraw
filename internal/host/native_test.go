@@ -8,32 +8,6 @@ import (
 	"github.com/r1cardohj/vuedraw/internal/ui"
 )
 
-func newNativeTestApplication(t *testing.T) *application {
-	t.Helper()
-	app, err := newApplicationFromSource("app.js", `
-globalThis.layoutEvents = [];
-globalThis.__vuedrawDesktop = {
-  dispatchPointer() {}, wheel() {}, keyDown() {}, textInput() {}, resize() {},
-  layout(id, event) { globalThis.layoutEvents.push([id, JSON.parse(event)]); }
-};
-`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return app
-}
-
-func renderNativeFixture(t *testing.T, app *application, roots []*ui.Node) {
-	t.Helper()
-	source, err := json.Marshal(map[string]any{"roots": roots, "focusedId": 0})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := app.renderNativeTree(string(source)); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestNativeTransitionEndReachesJavaScript(t *testing.T) {
 	app, err := newApplicationFromSource("app.js", `
 globalThis.transitionEnds = [];
@@ -65,8 +39,8 @@ globalThis.__vuedrawDesktop = {
 		}
 		timestamp += 100
 	}
-	ends := app.js.Get("transitionEnds").ToObject(app.js)
-	if ends.Get("length").ToInteger() != 1 || ends.Get("0").ToInteger() != 7 {
+	ends := app.jsArray("transitionEnds")
+	if len(ends) != 1 || asInt64(ends[0]) != 7 {
 		t.Fatalf("transitionEnds = %v, want [7]", ends)
 	}
 }
@@ -116,7 +90,7 @@ func TestNativeVirtualListSkipsUnchangedRangeEvents(t *testing.T) {
 		root.Children = append(root.Children, &ui.Node{ID: index + 2, Type: "text", Text: "Row", Style: ui.Style{Height: 30.0}})
 	}
 	renderNativeFixture(t, app, []*ui.Node{root})
-	if got := app.js.Get("layoutEvents").ToObject(app.js).Get("length").ToInteger(); got != 1 {
+	if got := len(app.jsArray("layoutEvents")); got != 1 {
 		t.Fatalf("initial layout events = %d, want 1", got)
 	}
 	timestamp := 0.0
@@ -135,7 +109,7 @@ func TestNativeVirtualListSkipsUnchangedRangeEvents(t *testing.T) {
 		}
 		timestamp += 16
 	}
-	if got := app.js.Get("layoutEvents").ToObject(app.js).Get("length").ToInteger(); got != 1 {
+	if got := len(app.jsArray("layoutEvents")); got != 1 {
 		t.Fatalf("layout events within one range = %d, want 1", got)
 	}
 }

@@ -4,7 +4,7 @@ export interface OpenWindowOptions {
   title?: string
   width?: number
   height?: number
-  /** Empty or `"main"` reuses the primary app bundle in a new goja/Vue runtime. */
+  /** Empty or `"main"` reuses the primary app bundle in a new JS/Vue runtime. */
   entry?: string
   /**
    * Reserved long-term for URL-loaded bundles; there is no plan to support it.
@@ -32,7 +32,7 @@ function syncWindowCloseBridge(): void {
 }
 
 /**
- * Open an additional native window with its own goja runtime and Vue root.
+ * Open an additional native window with its own JS runtime and Vue root.
  * Application menu and system tray stay process-wide on the primary window.
  */
 export function openWindow(options: OpenWindowOptions = {}): Promise<OpenWindowResult> {

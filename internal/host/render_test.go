@@ -43,7 +43,7 @@ func TestFontWeightValue(t *testing.T) {
 	}{
 		{name: "JSON number", value: float64(600), want: 600},
 		{name: "integer", value: int(600), want: 600},
-		{name: "goja integer", value: int64(600), want: 600},
+		{name: "int64 integer", value: int64(600), want: 600},
 		{name: "numeric string", value: "500", want: 500},
 		{name: "missing", value: nil, want: 400},
 		{name: "unsupported type", value: true, want: 400},
