@@ -8,7 +8,6 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/dop251/goja"
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 )
@@ -118,7 +117,7 @@ func metalFramework() (uintptr, error) {
 }
 
 func dispatchTextInput(app *application, text string) error {
-	_, err := app.textInput(goja.Undefined(), app.js.ToValue(text))
+	err := callJS(app.textInput, text)
 	return err
 }
 

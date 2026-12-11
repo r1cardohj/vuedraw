@@ -1,3 +1,5 @@
+//go:build !moejs
+
 package host
 
 import (
@@ -7,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dop251/goja"
 )
 
 func writeBundle(t *testing.T, source string) string {
@@ -68,7 +69,7 @@ globalThis.__vuedrawDesktop = {
 
 	invalidations := 0
 	app.invalidate = func() { invalidations++ }
-	if _, err := app.dispatchPointer(goja.Undefined(), app.js.ToValue("click"), app.js.ToValue(12), app.js.ToValue(34)); err != nil {
+	if err := callJS(app.dispatchPointer, "click", 12, 34); err != nil {
 		t.Fatalf("dispatchPointer: %v", err)
 	}
 	if invalidations != 1 {
@@ -78,36 +79,33 @@ globalThis.__vuedrawDesktop = {
 		t.Fatalf("unexpected rendered commands: %+v", app.renderer.frame.Commands)
 	}
 
-	if _, err := app.wheel(goja.Undefined(), app.js.ToValue(120), app.js.ToValue(12), app.js.ToValue(34)); err != nil {
+	if err := callJS(app.wheel, 120, 12, 34); err != nil {
 		t.Fatalf("wheel: %v", err)
 	}
 	if got := app.js.Get("lastWheel").String(); got != "120,12,34" {
 		t.Fatalf("wheel callback received %q, want 120,12,34", got)
 	}
 
-	if _, err := app.keyDown(goja.Undefined(), app.js.ToValue("Enter")); err != nil {
+	if err := callJS(app.keyDown, "Enter"); err != nil {
 		t.Fatalf("keyDown: %v", err)
 	}
 	if got := app.js.Get("lastKey").String(); got != "Enter" {
 		t.Fatalf("key callback received %q, want Enter", got)
 	}
-	if _, err := app.keyDown(
-		goja.Undefined(), app.js.ToValue("ArrowLeft"), app.js.ToValue(true),
-		app.js.ToValue(false), app.js.ToValue(true),
-	); err != nil {
+	if err := callJS(app.keyDown, "ArrowLeft", true, false, true); err != nil {
 		t.Fatalf("modified keyDown: %v", err)
 	}
 	if got := app.js.Get("lastKeyModifiers").String(); got != "true,false,true" {
 		t.Fatalf("key modifiers = %q, want true,false,true", got)
 	}
-	if _, err := app.textInput(goja.Undefined(), app.js.ToValue("A")); err != nil {
+	if err := callJS(app.textInput, "A"); err != nil {
 		t.Fatalf("textInput: %v", err)
 	}
 	if got := app.js.Get("lastText").String(); got != "A" {
 		t.Fatalf("text input callback received %q, want A", got)
 	}
 
-	if _, err := app.resize(goja.Undefined()); err != nil {
+	if err := callJS(app.resize); err != nil {
 		t.Fatalf("resize: %v", err)
 	}
 	if !app.js.Get("resizeCalled").ToBoolean() {

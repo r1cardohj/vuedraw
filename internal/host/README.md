@@ -1,6 +1,8 @@
 # 自研桌面后端
 
-goja + purego + 自研 GPU Renderer；Windows 使用 Win32/WGL/OpenGL 3.3，macOS 使用 Cocoa/CAMetalLayer/Metal，Linux 目前仅保留平台 stub。
+默认 **goja** + purego + 自研 GPU Renderer；Windows 使用 Win32/WGL/OpenGL 3.3，macOS 使用 Cocoa/CAMetalLayer/Metal，Linux 目前仅保留平台 stub。
+
+可选 build tag **`moejs`** 将 JS 宿主切到 [moejs](https://github.com/MoeForge/moejs)（alpha）。默认无 tag 时 goja 路径不变。`js_goja.go` / `js_moejs.go` 分别实现 `__vuedrawNative` 注入与桌面回调包装。
 
 本目录是 `github.com/r1cardohj/vuedraw` 模块的内部宿主实现，公开 API 在仓库根的 `vuedraw.go`（`NewApp` / `App.Run`）。通用 Host 入口在 `cmd/vuedraw-host/`。
 
@@ -10,6 +12,26 @@ npm run build
 # Windows: examples/counter/dist/desktop/counter.exe
 # macOS:   examples/counter/dist/desktop/counter
 ```
+
+### moejs spike（Counter / Todo）
+
+```bash
+# Regenerate fixture bundles (optional; committed under testdata/moejs/)
+npx vite build --config examples/counter/vite.desktop.config.ts
+npx vite build --config examples/todo/vite.desktop.config.ts
+cp examples/counter/dist/desktop/app.js internal/host/testdata/moejs/counter.js
+cp examples/todo/dist/desktop/app.js internal/host/testdata/moejs/todo.js
+
+# Headless proof (mount, click/input, patchTree, native invoke Promise)
+go test -tags moejs ./internal/host -run Moejs -v
+
+# Interactive desktop on Windows/macOS (Linux windowing is still a stub)
+go -C examples/counter build -tags moejs -o counter-moejs .
+go -C examples/todo build -tags moejs -o todo-moejs .
+# then run the binary on a supported desktop OS
+```
+
+moejs is Apache-2.0 (+ third-party notices in its module). Only builds with `-tags moejs` link it.
 
 应用命令由 `@vuedraw/cli` 提供，桌面宿主和 bundle 路径不需要手动管理。开发模式使用外部 `app.js`，纯样式修改只更新样式并重绘，SFC 模板修改会原地重渲染，脚本修改会重载对应组件（包括根组件），其他模块修改则重载整个应用。构建失败时保留当前应用。发布构建默认通过 `go:embed` 将 bundle 编译进应用自己的 Go 模块，生成单个独立可执行文件；`--split` 改为输出可执行文件和外部 `app.js`。使用预编译 `--host` 的单文件构建仍采用追加 bundle 的方式。高级场景可通过 `-app` 指定外部 bundle。
 

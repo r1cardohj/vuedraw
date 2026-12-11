@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dop251/goja"
 )
 
 func TestInitialWindowSize(t *testing.T) {
@@ -165,7 +164,7 @@ func TestVirtualKeyName(t *testing.T) {
 
 func TestScheduleFrameBeforeHWNDQueuesPending(t *testing.T) {
 	app := &application{
-		animationFrames: map[int]goja.Callable{1: nil},
+		animationFrames: map[int]jsCallable{1: nil},
 		pendingFrames:   make(map[int]struct{}),
 		pendingTimers:   make(map[int]float64),
 	}

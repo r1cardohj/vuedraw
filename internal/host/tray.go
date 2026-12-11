@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/dop251/goja"
 	vuedrawnative "github.com/r1cardohj/vuedraw/native"
 )
 
@@ -187,9 +186,8 @@ func validateContextMenuItems(items []menuItem) error {
 }
 
 func (app *application) dispatchTrayClick() {
-	value := app.js.Get("__vuedrawTrayClick")
-	if fn, ok := goja.AssertFunction(value); ok {
-		if _, err := fn(goja.Undefined()); err != nil {
+	if fn, ok := app.wrapJSFunction(app.jsGlobal("__vuedrawTrayClick")); ok {
+		if err := callJS(fn); err != nil {
 			log.Printf("tray click: %v", err)
 		}
 	}
@@ -199,9 +197,8 @@ func (app *application) dispatchTrayMenuClick(id string) {
 	if id == "" {
 		return
 	}
-	value := app.js.Get("__vuedrawTrayMenuClick")
-	if fn, ok := goja.AssertFunction(value); ok {
-		if _, err := fn(goja.Undefined(), app.js.ToValue(id)); err != nil {
+	if fn, ok := app.wrapJSFunction(app.jsGlobal("__vuedrawTrayMenuClick")); ok {
+		if err := callJS(fn, id); err != nil {
 			log.Printf("tray menu click %q: %v", id, err)
 		}
 		return

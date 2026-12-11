@@ -6,7 +6,6 @@ import (
 	"log"
 	"os"
 
-	"github.com/dop251/goja"
 	"github.com/r1cardohj/vuedraw/internal/ui"
 	vuedrawnative "github.com/r1cardohj/vuedraw/native"
 )
@@ -24,17 +23,17 @@ type windowConfiguration struct {
 }
 
 type application struct {
-	js                    *goja.Runtime
-	dispatchPointer       goja.Callable
-	wheel                 goja.Callable
-	keyDown               goja.Callable
-	textInput             goja.Callable
-	resize                goja.Callable
-	layout                goja.Callable
-	transitionEnd         goja.Callable
-	dragEvent             goja.Callable
-	accessibilityAction   goja.Callable
-	menuClick             goja.Callable
+	js                    jsRuntime
+	dispatchPointer       jsCallable
+	wheel                 jsCallable
+	keyDown               jsCallable
+	textInput             jsCallable
+	resize                jsCallable
+	layout                jsCallable
+	transitionEnd         jsCallable
+	dragEvent             jsCallable
+	accessibilityAction   jsCallable
+	menuClick             jsCallable
 	renderer              *renderer
 	invalidate            func()
 	reloadChannel         <-chan string
@@ -47,7 +46,7 @@ type application struct {
 	bundleSource          string
 	nativeSurface         any    // *nativeWindow on desktop platforms
 	browserCanvasID       string // js/wasm only
-	animationFrames       map[int]goja.Callable
+	animationFrames       map[int]jsCallable
 	animationNextID       int
 	scheduleFrame         func(int)
 	cancelFrame           func(int)
@@ -71,7 +70,7 @@ type application struct {
 	nativeFocusVisibleID  int
 	nativeLayouts         map[int]nativeLayoutSignature
 	nativeAnimationFrames map[int]func(float64)
-	timerCallbacks        map[int]goja.Callable
+	timerCallbacks        map[int]jsCallable
 	timerNextID           int
 	pendingTimers         map[int]float64
 	pendingFrames         map[int]struct{}
@@ -112,8 +111,8 @@ func newApplicationConfigured(bundleName, bundle string, config Config) (*applic
 	app := &application{
 		renderer: renderer, invalidate: func() {}, native: newNativeBridgeState(), commands: vuedrawnative.NewRegistry(), config: config,
 		canvasPayloads:  make(map[int]string),
-		animationFrames: make(map[int]goja.Callable), animationNextID: 1,
-		timerCallbacks: make(map[int]goja.Callable), timerNextID: 1,
+		animationFrames: make(map[int]jsCallable), animationNextID: 1,
+		timerCallbacks: make(map[int]jsCallable), timerNextID: 1,
 		pendingTimers: make(map[int]float64), pendingFrames: make(map[int]struct{}),
 	}
 	app.nativeLayouts = make(map[int]nativeLayoutSignature)
@@ -216,7 +215,7 @@ func (app *application) setNativeFeatures(features []string) error {
 	return nil
 }
 
-func (app *application) requestAnimationFrame(callback goja.Callable) (int, error) {
+func (app *application) requestAnimationFrame(callback jsCallable) (int, error) {
 	id := app.animationNextID
 	app.animationNextID++
 	app.animationFrames[id] = callback
@@ -256,8 +255,7 @@ func (app *application) runAnimationFrame(id int) error {
 	if app.frameTimestamp != nil {
 		timestamp = app.frameTimestamp()
 	}
-	_, err := callback(goja.Undefined(), app.js.ToValue(timestamp))
-	return err
+	return callJS(callback, timestamp)
 }
 
 func (app *application) cancelAnimationFrames() {
@@ -275,8 +273,7 @@ func (app *application) runTimer(id int) error {
 		return nil
 	}
 	delete(app.timerCallbacks, id)
-	_, err := callback(goja.Undefined())
-	return err
+	return callJS(callback)
 }
 
 func (app *application) cancelTimers() {
@@ -315,209 +312,4 @@ func (app *application) flushPendingFrames() {
 			app.scheduleFrame(id)
 		}
 	}
-}
-
-func (app *application) initializeJavaScript(bundleName, bundle string) error {
-	runtime := goja.New()
-	app.js = runtime
-	native := runtime.NewObject()
-	if err := native.Set("configureWindow", func(call goja.FunctionCall) goja.Value {
-		if err := app.configureWindow(call.Argument(0).String()); err != nil {
-			panic(runtime.ToValue(err.Error()))
-		}
-		return goja.Undefined()
-	}); err != nil {
-		return err
-	}
-	if err := native.Set("requestAnimationFrame", func(call goja.FunctionCall) goja.Value {
-		callback, ok := goja.AssertFunction(call.Argument(0))
-		if !ok {
-			panic(runtime.ToValue("requestAnimationFrame requires a callback"))
-		}
-		id, err := app.requestAnimationFrame(callback)
-		if err != nil {
-			panic(runtime.ToValue(err.Error()))
-		}
-		return runtime.ToValue(id)
-	}); err != nil {
-		return err
-	}
-	if err := native.Set("cancelAnimationFrame", func(call goja.FunctionCall) goja.Value {
-		app.cancelAnimationFrame(int(call.Argument(0).ToInteger()))
-		return goja.Undefined()
-	}); err != nil {
-		return err
-	}
-	if err := native.Set("reduceMotion", func() bool {
-		return app.nativeUI.ReduceMotion()
-	}); err != nil {
-		return err
-	}
-	if err := native.Set("dragTo", func(call goja.FunctionCall) goja.Value {
-		app.nativeUI.DragTo(int(call.Argument(0).ToInteger()), call.Argument(1).ToFloat(), call.Argument(2).ToFloat())
-		return goja.Undefined()
-	}); err != nil {
-		return err
-	}
-	if err := native.Set("setTimeout", func(call goja.FunctionCall) goja.Value {
-		callback, ok := goja.AssertFunction(call.Argument(1))
-		if !ok {
-			panic(runtime.ToValue("setTimeout requires a callback"))
-		}
-		app.timerNextID++
-		id := app.timerNextID
-		app.timerCallbacks[id] = callback
-		if app.scheduleTimer != nil {
-			app.scheduleTimer(id, call.Argument(0).ToFloat())
-		} else {
-			app.pendingTimers[id] = call.Argument(0).ToFloat()
-		}
-		return runtime.ToValue(id)
-	}); err != nil {
-		return err
-	}
-	if err := native.Set("clearTimeout", func(call goja.FunctionCall) goja.Value {
-		id := int(call.Argument(0).ToInteger())
-		delete(app.timerCallbacks, id)
-		delete(app.pendingTimers, id)
-		if app.cancelTimer != nil {
-			app.cancelTimer(id)
-		}
-		return goja.Undefined()
-	}); err != nil {
-		return err
-	}
-	if err := native.Set("setCanvas", func(call goja.FunctionCall) goja.Value {
-		app.setCanvas(int(call.Argument(0).ToInteger()), call.Argument(1).String())
-		return goja.Undefined()
-	}); err != nil {
-		return err
-	}
-	if err := native.Set("renderTree", func(call goja.FunctionCall) goja.Value {
-		if err := app.renderNativeTree(call.Argument(0).String()); err != nil {
-			panic(runtime.ToValue(err.Error()))
-		}
-		app.invalidate()
-		return goja.Undefined()
-	}); err != nil {
-		return err
-	}
-	if err := native.Set("patchTree", func(call goja.FunctionCall) goja.Value {
-		if err := app.patchNativeTree(call.Argument(0).String()); err != nil {
-			panic(runtime.ToValue(err.Error()))
-		}
-		app.invalidate()
-		return goja.Undefined()
-	}); err != nil {
-		return err
-	}
-	if err := native.Set("getViewport", func() string {
-		encoded, _ := json.Marshal(app.renderer.viewport)
-		return string(encoded)
-	}); err != nil {
-		return err
-	}
-	if err := native.Set("measureText", func(call goja.FunctionCall) goja.Value {
-		return runtime.ToValue(app.renderer.measureText(
-			call.Argument(0).String(),
-			call.Argument(1).ToFloat(),
-			call.Argument(2).Export(),
-		))
-	}); err != nil {
-		return err
-	}
-	if err := native.Set("graphemeBoundaries", func(call goja.FunctionCall) goja.Value {
-		encoded, _ := json.Marshal(graphemeBoundaries(call.Argument(0).String()))
-		return runtime.ToValue(string(encoded))
-	}); err != nil {
-		return err
-	}
-	if err := native.Set("textareaNavigate", func(call goja.FunctionCall) goja.Value {
-		return runtime.ToValue(app.renderer.textareaNavigate(
-			call.Argument(0).String(),
-			int(call.Argument(1).ToInteger()),
-			call.Argument(2).String(),
-			call.Argument(3).ToFloat(),
-			call.Argument(4).ToFloat(),
-			call.Argument(5).ToFloat(),
-			call.Argument(6).Export(),
-			call.Argument(7).ToFloat(),
-		))
-	}); err != nil {
-		return err
-	}
-	if err := native.Set("render", func(call goja.FunctionCall) goja.Value {
-		var frame renderFrame
-		if err := json.Unmarshal([]byte(call.Argument(0).String()), &frame); err != nil {
-			panic(runtime.ToValue(err.Error()))
-		}
-		app.renderer.frame = frame
-		app.invalidate()
-		return goja.Undefined()
-	}); err != nil {
-		return err
-	}
-	if err := native.Set("log", func(level string, message string) {
-		log.Printf("[js:%s] %s", level, message)
-	}); err != nil {
-		return err
-	}
-	if err := native.Set("invoke", func(call goja.FunctionCall) goja.Value {
-		return app.invokeNative(call.Argument(0).String(), call.Argument(1).String())
-	}); err != nil {
-		return err
-	}
-	if err := runtime.Set("__vuedrawNative", native); err != nil {
-		return err
-	}
-	windowID := "primary"
-	if app.config.Secondary {
-		windowID = "secondary"
-	}
-	if err := runtime.Set("__vuedrawWindowId", windowID); err != nil {
-		return err
-	}
-	if _, err := runtime.RunScript(bundleName, bundle); err != nil {
-		return fmt.Errorf("evaluate application bundle: %w", err)
-	}
-
-	desktopValue := runtime.Get("__vuedrawDesktop")
-	if desktopValue == nil || goja.IsUndefined(desktopValue) || goja.IsNull(desktopValue) {
-		return fmt.Errorf("missing desktop global")
-	}
-	desktop := desktopValue.ToObject(runtime)
-	dispatchPointer, ok := goja.AssertFunction(desktop.Get("dispatchPointer"))
-	if !ok {
-		return fmt.Errorf("missing desktop pointer dispatcher")
-	}
-	wheel, ok := goja.AssertFunction(desktop.Get("wheel"))
-	if !ok {
-		return fmt.Errorf("missing desktop wheel handler")
-	}
-	keyDown, ok := goja.AssertFunction(desktop.Get("keyDown"))
-	if !ok {
-		return fmt.Errorf("missing desktop key handler")
-	}
-	textInput, ok := goja.AssertFunction(desktop.Get("textInput"))
-	if !ok {
-		return fmt.Errorf("missing desktop text input handler")
-	}
-	resize, ok := goja.AssertFunction(desktop.Get("resize"))
-	if !ok {
-		return fmt.Errorf("missing desktop resize handler")
-	}
-	app.dispatchPointer = dispatchPointer
-	app.wheel = wheel
-	app.keyDown = keyDown
-	app.textInput = textInput
-	app.resize = resize
-	app.layout, _ = goja.AssertFunction(desktop.Get("layout"))
-	app.transitionEnd, _ = goja.AssertFunction(desktop.Get("transitionEnd"))
-	app.dragEvent, _ = goja.AssertFunction(desktop.Get("dragEvent"))
-	app.accessibilityAction, _ = goja.AssertFunction(desktop.Get("accessibilityAction"))
-	app.menuClick, _ = goja.AssertFunction(desktop.Get("menuClick"))
-	if app.nativeEnabled {
-		return app.renderNative()
-	}
-	return nil
 }

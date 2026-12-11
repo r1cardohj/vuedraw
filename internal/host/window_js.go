@@ -9,8 +9,6 @@ import (
 	"math"
 	"syscall/js"
 	"time"
-
-	"github.com/dop251/goja"
 )
 
 func platformReduceMotion() bool { return false }
@@ -119,7 +117,7 @@ func (s *browserSurface) resizeCanvas() {
 		}
 		s.invalidate()
 	} else if app.resize != nil {
-		if _, err := app.resize(goja.Undefined()); err != nil {
+		if err := callJS(app.resize); err != nil {
 			log.Printf("resize JavaScript application: %v", err)
 		}
 	}
@@ -195,12 +193,12 @@ func (s *browserSurface) bindPointerEvents() {
 func (s *browserSurface) bindKeyEvents() {
 	s.canvas.Call("addEventListener", "keydown", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		event := args[0]
-		if _, err := s.app.keyDown(
-			goja.Undefined(),
-			s.app.js.ToValue(event.Get("key").String()),
-			s.app.js.ToValue(event.Get("ctrlKey").Bool()),
-			s.app.js.ToValue(event.Get("metaKey").Bool()),
-			s.app.js.ToValue(event.Get("shiftKey").Bool()),
+		if err := callJS(
+			s.app.keyDown,
+			event.Get("key").String(),
+			event.Get("ctrlKey").Bool(),
+			event.Get("metaKey").Bool(),
+			event.Get("shiftKey").Bool(),
 		); err != nil {
 			log.Printf("dispatch key event: %v", err)
 		}
@@ -258,10 +256,7 @@ func (app *application) dispatchBrowserPointer(eventType string, x, y float64) {
 			return
 		}
 	}
-	if _, err := app.dispatchPointer(
-		goja.Undefined(), app.js.ToValue(eventType), app.js.ToValue(int(x)),
-		app.js.ToValue(int(y)), app.js.ToValue(target), app.js.ToValue(textOffset), app.js.ToValue(1),
-	); err != nil {
+	if err := callJS(app.dispatchPointer, eventType, int(x), int(y), target, textOffset, 1); err != nil {
 		log.Printf("dispatch pointer event: %v", err)
 	}
 }

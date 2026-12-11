@@ -1,3 +1,5 @@
+//go:build !moejs
+
 package host
 
 import (
@@ -11,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dop251/goja"
 	vuedrawnative "github.com/r1cardohj/vuedraw/native"
 	nativemarkdown "github.com/r1cardohj/vuedraw/native/markdown"
 )
@@ -201,9 +202,7 @@ Promise.prototype.then = function (onFulfilled, onRejected) {
 	if textareaID == 0 {
 		t.Fatal("no textarea in the native tree")
 	}
-	if _, err := app.dispatchPointer(goja.Undefined(),
-		app.js.ToValue("pointerdown"), app.js.ToValue(10), app.js.ToValue(100),
-		app.js.ToValue(textareaID), app.js.ToValue(0), app.js.ToValue(1)); err != nil {
+	if err := callJS(app.dispatchPointer, "pointerdown", 10, 100, textareaID, 0, 1); err != nil {
 		t.Fatal(err)
 	}
 	flush()
@@ -230,7 +229,7 @@ Promise.prototype.then = function (onFulfilled, onRejected) {
 	t.Logf("document: %d bytes, native nodes before: %d", len(large), len(app.nativeNodes))
 
 	start := time.Now()
-	if _, err := app.textInput(goja.Undefined(), app.js.ToValue(large)); err != nil {
+	if err := callJS(app.textInput, large); err != nil {
 		t.Fatal(err)
 	}
 	injectInput := time.Since(start)
@@ -252,7 +251,7 @@ Promise.prototype.then = function (onFulfilled, onRejected) {
 	for i := 0; i < 20; i++ {
 		before := readPerf()
 		start := time.Now()
-		if _, err := app.textInput(goja.Undefined(), app.js.ToValue("x")); err != nil {
+		if err := callJS(app.textInput, "x"); err != nil {
 			t.Fatal(err)
 		}
 		inputs = append(inputs, time.Since(start))
@@ -297,7 +296,7 @@ Promise.prototype.then = function (onFulfilled, onRejected) {
 		}
 	}
 	for i := 0; i < 5; i++ {
-		if _, err := app.textInput(goja.Undefined(), app.js.ToValue("y")); err != nil {
+		if err := callJS(app.textInput, "y"); err != nil {
 			t.Fatal(err)
 		}
 		flush()

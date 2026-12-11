@@ -13,7 +13,6 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
-	"github.com/dop251/goja"
 	"github.com/ebitengine/purego"
 )
 
@@ -928,7 +927,7 @@ func (host *nativeWindow) clipboardShortcut(key uintptr) bool {
 			}
 			// Cut only edits focused inputs; read-only text selection is copy-only.
 			if key == 0x58 && !host.app.nativeUI.HasTextSelection() {
-				if _, err := host.app.keyDown(goja.Undefined(), host.app.js.ToValue("Backspace"), host.app.js.ToValue(false), host.app.js.ToValue(false), host.app.js.ToValue(false)); err != nil {
+				if err := callJS(host.app.keyDown, "Backspace", false, false, false); err != nil {
 					log.Printf("dispatch JavaScript cut event: %v", err)
 					postQuitMessage(1)
 				}
@@ -975,10 +974,7 @@ func (host *nativeWindow) pointerClickCount(eventType string, lParam uintptr, cl
 			}
 		}
 	}
-	if _, err := host.app.dispatchPointer(
-		goja.Undefined(), host.app.js.ToValue(eventType), host.app.js.ToValue(x),
-		host.app.js.ToValue(y), host.app.js.ToValue(target), host.app.js.ToValue(textOffset), host.app.js.ToValue(clickCount),
-	); err != nil {
+	if err := callJS(host.app.dispatchPointer, eventType, x, y, target, textOffset, clickCount); err != nil {
 		log.Printf("dispatch JavaScript pointer event: %v", err)
 		postQuitMessage(1)
 	}
@@ -1122,7 +1118,7 @@ func (host *nativeWindow) wheel(hwnd uintptr, wParam, lParam uintptr) {
 			}
 		}
 	}
-	if _, err := host.app.wheel(goja.Undefined(), host.app.js.ToValue(delta), host.app.js.ToValue(point.X), host.app.js.ToValue(point.Y), host.app.js.ToValue(target), host.app.js.ToValue(maximum), host.app.js.ToValue(current)); err != nil {
+	if err := callJS(host.app.wheel, delta, point.X, point.Y, target, maximum, current); err != nil {
 		log.Printf("dispatch JavaScript wheel event: %v", err)
 		postQuitMessage(1)
 	}
@@ -1153,7 +1149,7 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 				return 0
 			}
 			if host.app.resize != nil {
-				if _, err := host.app.resize(goja.Undefined()); err != nil {
+				if err := callJS(host.app.resize); err != nil {
 					log.Printf("resize JavaScript application: %v", err)
 					postQuitMessage(1)
 				}
@@ -1270,7 +1266,7 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 			}
 		}
 		if key != "" {
-			if _, err := host.app.keyDown(goja.Undefined(), host.app.js.ToValue(key), host.app.js.ToValue(ctrl), host.app.js.ToValue(meta), host.app.js.ToValue(shift)); err != nil {
+			if err := callJS(host.app.keyDown, key, ctrl, meta, shift); err != nil {
 				log.Printf("dispatch JavaScript key event: %v", err)
 				postQuitMessage(1)
 			}
@@ -1281,7 +1277,7 @@ func (host *nativeWindow) windowProc(hwnd uintptr, message uintptr, wParam, lPar
 			ctrl := windowsKeyPressed(vkControl)
 			meta := windowsKeyPressed(vkLWin) || windowsKeyPressed(vkRWin)
 			shift := windowsKeyPressed(vkShift)
-			if _, err := host.app.keyDown(goja.Undefined(), host.app.js.ToValue(text), host.app.js.ToValue(ctrl), host.app.js.ToValue(meta), host.app.js.ToValue(shift)); err != nil {
+			if err := callJS(host.app.keyDown, text, ctrl, meta, shift); err != nil {
 				log.Printf("dispatch JavaScript key event: %v", err)
 				postQuitMessage(1)
 			}
@@ -1485,7 +1481,7 @@ func (host *nativeWindow) charText(c uint16) string {
 }
 
 func (host *nativeWindow) dispatchText(text string) {
-	if _, err := host.app.textInput(goja.Undefined(), host.app.js.ToValue(text)); err != nil {
+	if err := callJS(host.app.textInput, text); err != nil {
 		log.Printf("dispatch JavaScript text input: %v", err)
 		postQuitMessage(1)
 	}

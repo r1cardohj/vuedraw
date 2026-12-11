@@ -10,7 +10,6 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"github.com/dop251/goja"
 	"github.com/ebitengine/purego/objc"
 )
 
@@ -494,7 +493,7 @@ func (host *nativeWindow) resize(width, height float64) {
 			log.Printf("resize native UI: %v", err)
 		}
 	} else if host.app.resize != nil {
-		if _, err := host.app.resize(goja.Undefined()); err != nil {
+		if err := callJS(host.app.resize); err != nil {
 			host.fatal("resize JavaScript application", err)
 		}
 	}
@@ -726,10 +725,7 @@ func (host *nativeWindow) pointer(view objc.ID, event objc.ID, eventType string)
 		}
 	}
 	clickCount := objc.Send[int](event, selector("clickCount"))
-	if _, err := host.app.dispatchPointer(
-		goja.Undefined(), host.app.js.ToValue(eventType), host.app.js.ToValue(x),
-		host.app.js.ToValue(y), host.app.js.ToValue(target), host.app.js.ToValue(textOffset), host.app.js.ToValue(clickCount),
-	); err != nil {
+	if err := callJS(host.app.dispatchPointer, eventType, x, y, target, textOffset, clickCount); err != nil {
 		host.fatal("dispatch JavaScript pointer event", err)
 	}
 }
@@ -767,10 +763,7 @@ func (host *nativeWindow) wheel(view objc.ID, event objc.ID) {
 			}
 		}
 	}
-	if _, err := host.app.wheel(
-		goja.Undefined(), host.app.js.ToValue(delta), host.app.js.ToValue(x), host.app.js.ToValue(y),
-		host.app.js.ToValue(target), host.app.js.ToValue(maximum), host.app.js.ToValue(current),
-	); err != nil {
+	if err := callJS(host.app.wheel, delta, x, y, target, maximum, current); err != nil {
 		host.fatal("dispatch JavaScript wheel event", err)
 	}
 }
@@ -844,10 +837,7 @@ func (host *nativeWindow) clipboardShortcut(keyCode uint16) bool {
 }
 
 func (host *nativeWindow) keyDown(key string, ctrl, meta, shift bool) {
-	if _, err := host.app.keyDown(
-		goja.Undefined(), host.app.js.ToValue(key), host.app.js.ToValue(ctrl),
-		host.app.js.ToValue(meta), host.app.js.ToValue(shift),
-	); err != nil {
+	if err := callJS(host.app.keyDown, key, ctrl, meta, shift); err != nil {
 		host.fatal("dispatch JavaScript key event", err)
 	}
 }

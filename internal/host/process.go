@@ -7,12 +7,11 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/dop251/goja"
 )
 
 // windowProcess owns the process-wide window registry. Tray and application
 // menu attach to the primary window; secondary windows each get an independent
-// goja runtime + Vue root (model A).
+// JS runtime + Vue root (model A).
 type windowProcess struct {
 	mu           sync.Mutex
 	primaryID    string
@@ -287,14 +286,15 @@ func (app *application) dispatchWindowClose(id string) {
 	if app == nil || app.js == nil {
 		return
 	}
-	value := app.js.Get("__vuedrawWindowClose")
-	if fn, ok := goja.AssertFunction(value); ok {
-		argID := id
-		if argID == "" {
-			argID = app.windowID
-		}
-		if _, err := fn(goja.Undefined(), app.js.ToValue(argID)); err != nil {
-			log.Printf("window close: %v", err)
-		}
+	fn, ok := app.wrapJSFunction(app.jsGlobal("__vuedrawWindowClose"))
+	if !ok {
+		return
+	}
+	argID := id
+	if argID == "" {
+		argID = app.windowID
+	}
+	if err := callJS(fn, argID); err != nil {
+		log.Printf("window close: %v", err)
 	}
 }

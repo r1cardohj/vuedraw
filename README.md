@@ -4,7 +4,7 @@
 
 **Docs:** [https://r1cardohj.github.io/vuedraw/](https://r1cardohj.github.io/vuedraw/) — getting started, native shell APIs, and per-component WASM demos.
 
-VueDraw is an experimental desktop UI framework: Vue SFC + a custom Vue renderer, goja, and a lightweight native Go host (Win32/OpenGL, Cocoa/Metal).
+VueDraw is an experimental desktop UI framework: Vue SFC + a custom Vue renderer, goja (default) or optional moejs (`-tags moejs`), and a lightweight native Go host (Win32/OpenGL, Cocoa/Metal).
 
 **No WebView. No Electron.** Apps are not wrapped Chromium — layout and paint run in the native Go host.
 
@@ -64,4 +64,13 @@ CI (`.github/workflows/ci.yml`): Go tests/vet, Vitest + typecheck, WASM browser 
 npm run build:cli
 npm test
 npm run typecheck
+```
+
+Optional JS engine spike (does not change the default goja path):
+
+```bash
+go test -tags moejs ./internal/host -run Moejs
+# Desktop (Windows/macOS): build examples with the same tag, e.g.
+#   go -C examples/counter build -tags moejs .
+# See internal/host/README.md
 ```

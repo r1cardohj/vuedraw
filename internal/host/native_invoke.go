@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/dop251/goja"
 	vuedrawnative "github.com/r1cardohj/vuedraw/native"
 )
 
@@ -72,8 +71,8 @@ func newNativeBridgeState() *nativeBridgeState {
 	}
 }
 
-func (app *application) invokeNative(method, payload string) goja.Value {
-	promise, resolve, reject := app.js.NewPromise()
+func (app *application) invokeNative(method, payload string) any {
+	promise, resolve, reject := app.jsNewPromise()
 	state := app.native
 	state.nextID++
 	id := state.nextID
@@ -86,14 +85,14 @@ func (app *application) invokeNative(method, payload string) goja.Value {
 		// callbacks may queue more work after the outer loop's idle check;
 		// a posted notify is the reliable fallback if the recheck misses.
 		state.notify()
-		return app.js.ToValue(promise)
+		return promise
 	}
 	go func() {
 		result, err := app.executeNativeMethod(method, payload)
 		state.results <- nativeInvokeResult{id: id, result: result, err: err}
 		state.notify()
 	}()
-	return app.js.ToValue(promise)
+	return promise
 }
 
 func (app *application) completeNativeResult(result nativeInvokeResult) {
@@ -166,7 +165,7 @@ func (app *application) processNativeResults() error {
 		}
 		// Flush promise jobs. Continuations may queue more UI-thread work
 		// (depth > 0 skips nested processNativeResults), so recheck after.
-		if _, err := app.js.RunString(""); err != nil {
+		if err := app.jsFlushMicrotasks(); err != nil {
 			return err
 		}
 		drained = false

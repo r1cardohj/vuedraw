@@ -7,7 +7,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/dop251/goja"
 	vuedrawnative "github.com/r1cardohj/vuedraw/native"
 )
 
@@ -197,17 +196,14 @@ func (app *application) dispatchMenuClick(id string) {
 	if id == "" {
 		return
 	}
-	value := app.js.Get("__vuedrawMenuClick")
-	if fn, ok := goja.AssertFunction(value); ok {
-		if _, err := fn(goja.Undefined(), app.js.ToValue(id)); err != nil {
+	if fn, ok := app.wrapJSFunction(app.jsGlobal("__vuedrawMenuClick")); ok {
+		if err := callJS(fn, id); err != nil {
 			log.Printf("menu click %q: %v", id, err)
 		}
 		return
 	}
-	if app.menuClick != nil {
-		if _, err := app.menuClick(goja.Undefined(), app.js.ToValue(id)); err != nil {
-			log.Printf("menu click %q: %v", id, err)
-		}
+	if err := callJS(app.menuClick, id); err != nil {
+		log.Printf("menu click %q: %v", id, err)
 	}
 }
 
