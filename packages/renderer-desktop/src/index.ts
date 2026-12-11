@@ -147,7 +147,7 @@ export function createDesktopHost(): RenderHost {
   setReducedMotion(typeof reduceMotion === 'function' ? reduceMotion() : false)
   globalThis.requestAnimationFrame = (callback) => globalThis.__vuedrawNative.requestAnimationFrame(callback)
   globalThis.cancelAnimationFrame = (id) => globalThis.__vuedrawNative.cancelAnimationFrame(id)
-  // goja exposes no timer API; prefer the native clock, fall back to frames.
+  // Host exposes no browser timer API; prefer the native clock, fall back to frames.
   const nativeSetTimeout = globalThis.__vuedrawNative.setTimeout
   const nativeClearTimeout = globalThis.__vuedrawNative.clearTimeout
   if (typeof nativeSetTimeout === 'function' && typeof nativeClearTimeout === 'function') {

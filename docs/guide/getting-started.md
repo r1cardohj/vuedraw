@@ -1,6 +1,6 @@
 # Getting started
 
-VueDraw apps are Vue SFCs rendered by a custom `@vue/runtime-core` host, executed in goja, and painted by a native Windows/macOS backend (or the js/wasm Canvas2D presenter for docs demos).
+VueDraw apps are Vue SFCs rendered by a custom `@vue/runtime-core` host, executed in moejs, and painted by a native Windows/macOS backend (or the js/wasm Canvas2D presenter for docs demos).
 
 ## Requirements
 

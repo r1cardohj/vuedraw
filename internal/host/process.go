@@ -47,7 +47,7 @@ type openWindowOptions struct {
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
 	// Entry selects the JS bundle. Empty or "main" reuses the primary bundle
-	// (independent goja + Vue mount). Other values may be an absolute .js path.
+	// (independent JS runtime + Vue mount). Other values may be an absolute .js path.
 	Entry string `json:"entry"`
 	URL   string `json:"url"`
 }

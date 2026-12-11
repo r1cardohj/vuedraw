@@ -1,5 +1,3 @@
-//go:build !moejs
-
 package host
 
 import (
@@ -47,7 +45,7 @@ func waitNativeResult(t *testing.T, app *application) nativeInvokeResult {
 
 func TestNativeInvokeResolvesPromise(t *testing.T) {
 	app := newNativeInvokeTestApplication(t, "os.getInfo")
-	if got := app.js.Get("nativeResult").String(); got != "" {
+	if got := app.jsGlobalString("nativeResult"); got != "" {
 		t.Fatalf("native invocation resolved synchronously: %q", got)
 	}
 	result := waitNativeResult(t, app)
@@ -59,10 +57,10 @@ func TestNativeInvokeResolvesPromise(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantPlatform := `"platform":"` + runtime.GOOS + `"`
-	if got := app.js.Get("nativeResult").String(); !strings.Contains(got, wantPlatform) {
+	if got := app.jsGlobalString("nativeResult"); !strings.Contains(got, wantPlatform) {
 		t.Fatalf("native result = %q, want platform %s", got, runtime.GOOS)
 	}
-	if got := app.js.Get("nativeError").String(); got != "" {
+	if got := app.jsGlobalString("nativeError"); got != "" {
 		t.Fatalf("unexpected native error: %q", got)
 	}
 }
@@ -94,10 +92,10 @@ func TestNativeInvokeRejectsUnknownMethod(t *testing.T) {
 	if err := app.processNativeResults(); err != nil {
 		t.Fatal(err)
 	}
-	if got := app.js.Get("nativeError").String(); !strings.Contains(got, "unknown native method") {
+	if got := app.jsGlobalString("nativeError"); !strings.Contains(got, "unknown native method") {
 		t.Fatalf("native error = %q, want unknown method error", got)
 	}
-	if got := app.js.Get("nativeResult").String(); got != "" {
+	if got := app.jsGlobalString("nativeResult"); got != "" {
 		t.Fatalf("unexpected native result: %q", got)
 	}
 }
@@ -185,7 +183,7 @@ globalThis.nativePromise = globalThis.__vuedrawNative.invoke("dialog.openFile", 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := app.js.Get("nativeResult").String(); got != "" {
+	if got := app.jsGlobalString("nativeResult"); got != "" {
 		t.Fatalf("UI-thread invoke resolved synchronously: %q", got)
 	}
 	select {
@@ -202,7 +200,7 @@ globalThis.nativePromise = globalThis.__vuedrawNative.invoke("dialog.openFile", 
 	if err := app.processNativeResults(); err != nil {
 		t.Fatal(err)
 	}
-	if got := app.js.Get("nativeResult").String(); got == "" && app.js.Get("nativeError").String() == "" {
+	if got := app.jsGlobalString("nativeResult"); got == "" && app.jsGlobalString("nativeError") == "" {
 		t.Fatal("expected UI-thread invoke to resolve or reject after processNativeResults")
 	}
 }
@@ -221,7 +219,7 @@ globalThis.__vuedrawDesktop = {
 	proc := newWindowProcess(app, "app.js", "/* empty */")
 	signaled := 0
 	proc.signalLifecycle = func() { signaled++ }
-	if _, err := app.js.RunString(`
+	if err := app.jsRunScript("open.js", `
 globalThis.__vuedrawNative.invoke("window.open", JSON.stringify({title:"Preview"})).then(
   value => { globalThis.nativeResult = value; },
   error => { globalThis.nativeError = String(error); }
@@ -235,7 +233,7 @@ globalThis.__vuedrawNative.invoke("window.open", JSON.stringify({title:"Preview"
 	if signaled != 1 {
 		t.Fatalf("lifecycle signal=%d, want 1 (open deferred off drain)", signaled)
 	}
-	if got := app.js.Get("nativeResult").String(); got != "" {
+	if got := app.jsGlobalString("nativeResult"); got != "" {
 		t.Fatalf("window.open resolved during drain: %q", got)
 	}
 	app.native.uiMu.Lock()
@@ -248,9 +246,9 @@ globalThis.__vuedrawNative.invoke("window.open", JSON.stringify({title:"Preview"
 		t.Fatal("expected window.open on lifecycle queue")
 	}
 	proc.drainLifecycle()
-	if got := app.js.Get("nativeError").String(); !strings.Contains(got, "unavailable") && !strings.Contains(got, "factory") && !strings.Contains(got, "process") {
+	if got := app.jsGlobalString("nativeError"); !strings.Contains(got, "unavailable") && !strings.Contains(got, "factory") && !strings.Contains(got, "process") {
 		// createNative is nil in this test — open should fail after deferred run.
-		if app.js.Get("nativeResult").String() == "" && got == "" {
+		if app.jsGlobalString("nativeResult") == "" && got == "" {
 			t.Fatal("expected deferred window.open to settle")
 		}
 	}
@@ -284,10 +282,10 @@ globalThis.__vuedrawNative.invoke("window.show", "null").then(
 	if err := app.processNativeResults(); err != nil {
 		t.Fatal(err)
 	}
-	if got := app.js.Get("first").String(); !strings.Contains(got, "unavailable") && !strings.Contains(got, "unknown") {
+	if got := app.jsGlobalString("first"); !strings.Contains(got, "unavailable") && !strings.Contains(got, "unknown") {
 		t.Fatalf("first error = %q", got)
 	}
-	if got := app.js.Get("second").String(); !strings.Contains(got, "unavailable") && !strings.Contains(got, "unknown") && got != "ok" {
+	if got := app.jsGlobalString("second"); !strings.Contains(got, "unavailable") && !strings.Contains(got, "unknown") && got != "ok" {
 		t.Fatalf("second invoke stranded after promise flush: %q", got)
 	}
 	app.native.uiMu.Lock()

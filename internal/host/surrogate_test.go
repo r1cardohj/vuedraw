@@ -1,4 +1,4 @@
-//go:build windows && !moejs
+//go:build windows
 
 package host
 
@@ -48,7 +48,7 @@ globalThis.__vuedrawDesktop = {
 		t.Fatalf("textInput: %v", err)
 	}
 
-	if got := app.js.Get("value").String(); got != "😂" {
+	if got := app.jsGlobalString("value"); got != "😂" {
 		t.Fatalf("javascript value = %q, want the joined surrogate pair", got)
 	}
 	box := app.nativeUI.FindBox(1)

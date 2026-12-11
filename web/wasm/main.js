@@ -6,7 +6,7 @@ document.title = `VueDraw WASM — ${name}`
 
 mount('vuedraw', `bundles/${name}.js`)
   .then(() => {
-    status.textContent = `running: ${name} — goja + internal/ui on WASM, Canvas2D presenter`
+    status.textContent = `running: ${name} — moejs + internal/ui on WASM, Canvas2D presenter`
   })
   .catch((error) => {
     status.textContent = `boot failed: ${error}`

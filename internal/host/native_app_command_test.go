@@ -1,5 +1,3 @@
-//go:build !moejs
-
 package host
 
 import (
@@ -40,13 +38,13 @@ globalThis.__vuedrawNative.invoke("fs.readFile", '{"path":"x"}')
 		if err := app.processNativeResults(); err != nil {
 			t.Fatal(err)
 		}
-		kind := app.js.Get("parsedKind").String()
-		rejected := app.js.Get("fsRejected").String()
+		kind := app.jsGlobalString("parsedKind")
+		rejected := app.jsGlobalString("fsRejected")
 		if kind == "document" && rejected != "" {
 			return
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatalf("parsedKind = %q, fsRejected = %q",
-		app.js.Get("parsedKind").String(), app.js.Get("fsRejected").String())
+		app.jsGlobalString("parsedKind"), app.jsGlobalString("fsRejected"))
 }

@@ -1,5 +1,3 @@
-//go:build !moejs
-
 package host
 
 import (
@@ -63,8 +61,8 @@ func TestMarkdownTypingPerf(t *testing.T) {
 	app.invalidate = func() {}
 
 	// Time the Go side of each frame the JS renderer sends, measured inside
-	// goja so JS serialization and diffing stay on the other side of it.
-	if _, err := app.js.RunScript("perf.js", `
+	// the JS runtime so serialization and diffing stay on the other side of it.
+	if err := app.jsRunScript("perf.js", `
 globalThis.__perf = { patchCalls: 0, patchMs: 0, patchBytes: 0, renderCalls: 0, renderMs: 0, renderBytes: 0, layoutCalls: 0, inflight: 0 };
 const perfNative = globalThis.__vuedrawNative;
 const perfPatchTree = perfNative.patchTree.bind(perfNative);
@@ -122,16 +120,16 @@ Promise.prototype.then = function (onFulfilled, onRejected) {
 		layoutCalls, inflight              int64
 	}
 	readPerf := func() perfCounters {
-		obj := app.js.Get("__perf").ToObject(app.js)
+		obj := app.jsObject("__perf")
 		return perfCounters{
-			patchCalls:  obj.Get("patchCalls").ToInteger(),
-			patchMs:     obj.Get("patchMs").ToInteger(),
-			patchBytes:  obj.Get("patchBytes").ToInteger(),
-			renderCalls: obj.Get("renderCalls").ToInteger(),
-			renderMs:    obj.Get("renderMs").ToInteger(),
-			renderBytes: obj.Get("renderBytes").ToInteger(),
-			layoutCalls: obj.Get("layoutCalls").ToInteger(),
-			inflight:    obj.Get("inflight").ToInteger(),
+			patchCalls:  asInt64(obj["patchCalls"]),
+			patchMs:     asInt64(obj["patchMs"]),
+			patchBytes:  asInt64(obj["patchBytes"]),
+			renderCalls: asInt64(obj["renderCalls"]),
+			renderMs:    asInt64(obj["renderMs"]),
+			renderBytes: asInt64(obj["renderBytes"]),
+			layoutCalls: asInt64(obj["layoutCalls"]),
+			inflight:    asInt64(obj["inflight"]),
 		}
 	}
 
@@ -156,7 +154,7 @@ Promise.prototype.then = function (onFulfilled, onRejected) {
 		}
 	}
 	flush := func() {
-		if _, err := app.js.RunString(""); err != nil {
+		if err := app.jsFlushMicrotasks(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -244,7 +242,7 @@ Promise.prototype.then = function (onFulfilled, onRejected) {
 	t.Logf("injected doc parse go: %8.2fms, native nodes after: %d", ms(time.Duration(parseNanos.Swap(0))), len(app.nativeNodes))
 
 	// Fast typing: one character per call. The Vue render flush runs before
-	// textInput returns (goja drains promise jobs on return to Go).
+	// textInput returns (moejs drains promise jobs on return to Go).
 	var inputs, flushes, patchTimes []time.Duration
 	var patchCalls []int
 	var patchBytesTotal int64
@@ -282,7 +280,7 @@ Promise.prototype.then = function (onFulfilled, onRejected) {
 
 	// Repeat single-character edits with the preview parse applied each time.
 	// The parse result is split into promise resolution and microtask flush.
-	if _, err := app.js.RunScript("reset.js", `globalThis.__slowThen.length = 0;`); err != nil {
+	if err := app.jsRunScript("reset.js", `globalThis.__slowThen.length = 0;`); err != nil {
 		t.Fatal(err)
 	}
 	parseNanos.Store(0)
@@ -325,11 +323,9 @@ Promise.prototype.then = function (onFulfilled, onRejected) {
 	}
 	stats("edit: settle after debounce", settle)
 	t.Logf("editor parse go: %8.2fms total over 5 edits", ms(time.Duration(parseNanos.Swap(0))))
-	if slow := app.js.Get("__slowThen"); slow != nil {
-		if entries, ok := slow.Export().([]interface{}); ok {
-			for _, entry := range entries {
-				t.Logf("slow continuation: %v", entry)
-			}
+	if entries := app.jsArray("__slowThen"); len(entries) > 0 {
+		for _, entry := range entries {
+			t.Logf("slow continuation: %v", entry)
 		}
 	}
 }

@@ -1,6 +1,6 @@
 # Multi-window (Model A)
 
-Each window has its own goja runtime and Vue root. Application menu and system tray stay process-wide on the **primary** window. The host injects `__vuedrawWindowId` (`"primary"` | secondary id) before the bundle runs.
+Each window has its own moejs runtime and Vue root. Application menu and system tray stay process-wide on the **primary** window. The host injects `__vuedrawWindowId` (`"primary"` | secondary id) before the bundle runs.
 
 ```ts
 import { closeWindow, onWindowClose, openWindow, showWindow } from '@vuedraw/native'

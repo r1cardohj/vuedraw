@@ -1,5 +1,3 @@
-//go:build !moejs
-
 package host
 
 import (
@@ -38,8 +36,13 @@ globalThis.__vuedrawDesktop = {
 	if err := app.performAccessibilityAction(2, "setValue", "Grace"); err != nil {
 		t.Fatal(err)
 	}
-	calls := app.js.Get("accessibilityCalls").ToObject(app.js)
-	if calls.Get("length").ToInteger() != 2 || calls.Get("0").ToObject(app.js).Get("1").String() != "press" || calls.Get("1").ToObject(app.js).Get("2").String() != "Grace" {
+	calls := app.jsArray("accessibilityCalls")
+	if len(calls) != 2 {
+		t.Fatalf("calls = %v", calls)
+	}
+	first, _ := calls[0].([]any)
+	second, _ := calls[1].([]any)
+	if asString(first[1]) != "press" || asString(second[2]) != "Grace" {
 		t.Fatalf("calls = %v", calls)
 	}
 	if err := app.performAccessibilityAction(3, "press", ""); err == nil {

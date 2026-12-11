@@ -1,5 +1,3 @@
-//go:build !moejs
-
 package host
 
 import (
@@ -45,7 +43,7 @@ globalThis.__vuedrawNative.invoke("image.load", `+strconv.Quote(string(payload))
 	if err := app.processNativeResults(); err != nil {
 		t.Fatal(err)
 	}
-	if got := app.js.Get("loadResult").String(); !strings.Contains(got, `"width":2`) {
+	if got := app.jsGlobalString("loadResult"); !strings.Contains(got, `"width":2`) {
 		t.Fatalf("image.load result = %q", got)
 	}
 

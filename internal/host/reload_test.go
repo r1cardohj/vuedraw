@@ -1,5 +1,3 @@
-//go:build !moejs
-
 package host
 
 import "testing"
@@ -73,7 +71,7 @@ globalThis.__vuedrawDesktop = {
 	if app.js != initialRuntime {
 		t.Fatal("hot reload replaced the JavaScript runtime")
 	}
-	if got := app.js.Get("evaluations").ToInteger(); got != 2 {
+	if got := app.jsGlobalInt("evaluations"); got != 2 {
 		t.Fatalf("evaluations = %d, want 2", got)
 	}
 
@@ -92,7 +90,7 @@ globalThis.__vuedrawDesktop = {
 	if app.native != initialNative {
 		t.Fatal("full reload replaced the native bridge state")
 	}
-	if got := app.js.Get("evaluations").ToInteger(); got != 10 {
+	if got := app.jsGlobalInt("evaluations"); got != 10 {
 		t.Fatalf("evaluations = %d, want 10", got)
 	}
 }

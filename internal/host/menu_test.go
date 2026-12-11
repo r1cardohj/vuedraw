@@ -1,5 +1,3 @@
-//go:build !moejs
-
 package host
 
 import (
@@ -93,10 +91,10 @@ globalThis.nativePromise = globalThis.__vuedrawNative.invoke(
 	if err := app.processNativeResults(); err != nil {
 		t.Fatal(err)
 	}
-	if got := app.js.Get("nativeError").String(); got != "" {
+	if got := app.jsGlobalString("nativeError"); got != "" {
 		t.Fatalf("menu.set error = %q", got)
 	}
-	if got := app.js.Get("nativeResult").String(); got != "{}" {
+	if got := app.jsGlobalString("nativeResult"); got != "{}" {
 		t.Fatalf("menu.set result = %q", got)
 	}
 	if len(app.pendingMenu) != 1 || app.pendingMenu[0].Label != "File" {
@@ -116,7 +114,7 @@ globalThis.__vuedrawDesktop = {
 		t.Fatal(err)
 	}
 	app.dispatchMenuClick("file.open")
-	if got := app.js.Get("clicked").String(); got != "file.open" {
+	if got := app.jsGlobalString("clicked"); got != "file.open" {
 		t.Fatalf("clicked = %q", got)
 	}
 }

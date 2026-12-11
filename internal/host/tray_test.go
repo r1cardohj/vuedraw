@@ -1,5 +1,3 @@
-//go:build !moejs
-
 package host
 
 import (
@@ -74,14 +72,14 @@ globalThis.nativePromise = globalThis.__vuedrawNative.invoke(
 	if err := app.processNativeResults(); err != nil {
 		t.Fatal(err)
 	}
-	if got := app.js.Get("nativeError").String(); got != "" {
+	if got := app.jsGlobalString("nativeError"); got != "" {
 		// Linux installs an unsupported controller that rejects create.
 		if !strings.Contains(got, "unavailable") {
 			t.Fatalf("tray.create error = %q", got)
 		}
 		return
 	}
-	if got := app.js.Get("nativeResult").String(); got != "{}" {
+	if got := app.jsGlobalString("nativeResult"); got != "{}" {
 		t.Fatalf("tray.create result = %q", got)
 	}
 	if app.pendingTray == nil || app.pendingTray.Tooltip != "VueDraw" {
@@ -103,11 +101,11 @@ globalThis.__vuedrawDesktop = {
 		t.Fatal(err)
 	}
 	app.dispatchTrayClick()
-	if !app.js.Get("trayClicked").ToBoolean() {
+	if !app.jsGlobalBool("trayClicked") {
 		t.Fatal("expected tray click bridge")
 	}
 	app.dispatchTrayMenuClick("tray.show")
-	if got := app.js.Get("clicked").String(); got != "tray.show" {
+	if got := app.jsGlobalString("clicked"); got != "tray.show" {
 		t.Fatalf("clicked = %q", got)
 	}
 }

@@ -1,5 +1,3 @@
-//go:build !moejs
-
 package host
 
 import (
@@ -37,7 +35,7 @@ globalThis.nativePromise = globalThis.__vuedrawNative.invoke("window.show", "nul
 	if err := app.processNativeResults(); err != nil {
 		t.Fatal(err)
 	}
-	if got := app.js.Get("nativeError").String(); got == "" {
+	if got := app.jsGlobalString("nativeError"); got == "" {
 		t.Fatal("expected window.show to fail without a native window")
 	} else if !strings.Contains(got, "unavailable") && !strings.Contains(got, "unknown") {
 		t.Fatalf("window.show error = %q", got)
@@ -66,7 +64,7 @@ globalThis.nativePromise = globalThis.__vuedrawNative.invoke("app.quit", "null")
 	if err := app.processNativeResults(); err != nil {
 		t.Fatal(err)
 	}
-	if got := app.js.Get("nativeError").String(); !strings.Contains(got, "unavailable") {
+	if got := app.jsGlobalString("nativeError"); !strings.Contains(got, "unavailable") {
 		t.Fatalf("app.quit error = %q", got)
 	}
 }

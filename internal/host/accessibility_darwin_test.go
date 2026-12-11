@@ -1,4 +1,4 @@
-//go:build darwin && !moejs
+//go:build darwin
 
 package host
 
@@ -93,15 +93,16 @@ globalThis.__vuedrawDesktop = {
 	if !performDarwinAccessibilityAction(element, "press", "") {
 		t.Fatal("action was not queued")
 	}
-	if got := app.js.Get("accessibilityCalls").ToObject(app.js).Get("length").ToInteger(); got != 0 {
+	if got := len(app.jsArray("accessibilityCalls")); got != 0 {
 		t.Fatalf("action ran inline: %d calls", got)
 	}
 	app.process.drainLifecycle()
-	calls := app.js.Get("accessibilityCalls").ToObject(app.js)
-	if got := calls.Get("length").ToInteger(); got != 1 {
-		t.Fatalf("queued calls = %d", got)
+	calls := app.jsArray("accessibilityCalls")
+	if len(calls) != 1 {
+		t.Fatalf("queued calls = %d", len(calls))
 	}
-	if got := calls.Get("0").ToObject(app.js).Get("1").String(); got != "press" {
+	first, _ := calls[0].([]any)
+	if got := asString(first[1]); got != "press" {
 		t.Fatalf("action = %q", got)
 	}
 }

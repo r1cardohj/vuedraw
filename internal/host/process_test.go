@@ -1,5 +1,3 @@
-//go:build !moejs
-
 package host
 
 import (
@@ -47,7 +45,7 @@ globalThis.nativePromise = globalThis.__vuedrawNative.invoke(
 	if err := app.processNativeResults(); err != nil {
 		t.Fatal(err)
 	}
-	if got := app.js.Get("nativeError").String(); !strings.Contains(got, "unavailable") && !strings.Contains(got, "process") {
+	if got := app.jsGlobalString("nativeError"); !strings.Contains(got, "unavailable") && !strings.Contains(got, "process") {
 		t.Fatalf("window.open error = %q", got)
 	}
 }
@@ -76,7 +74,7 @@ globalThis.__vuedrawDesktop = {
 	}
 	app.windowID = "window-2"
 	app.dispatchWindowClose("window-2")
-	if got := app.js.Get("closedId").String(); got != "window-2" {
+	if got := app.jsGlobalString("closedId"); got != "window-2" {
 		t.Fatalf("closedId = %q", got)
 	}
 }

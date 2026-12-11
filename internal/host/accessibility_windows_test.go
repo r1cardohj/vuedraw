@@ -1,4 +1,4 @@
-//go:build windows && !moejs
+//go:build windows
 
 package host
 
@@ -75,8 +75,12 @@ globalThis.__vuedrawDesktop = {
 		t.Fatalf("SetValue failed: %#x", hr)
 	}
 
-	calls := app.js.Get("accessibilityCalls").ToObject(app.js)
-	if calls.Get("length").ToInteger() != 3 || calls.Get("2").ToObject(app.js).Get("2").String() != "Grace" {
+	calls := app.jsArray("accessibilityCalls")
+	if len(calls) != 3 {
+		t.Fatalf("calls = %v", calls)
+	}
+	third, _ := calls[2].([]any)
+	if asString(third[2]) != "Grace" {
 		t.Fatalf("calls = %v", calls)
 	}
 
@@ -227,16 +231,19 @@ globalThis.__vuedrawDesktop = {
 	if hr := windowsAccessibilityComCall(document, 16); int32(uint32(hr)) < 0 {
 		t.Fatalf("Select failed: %#x", hr)
 	}
-	calls := app.js.Get("accessibilityCalls").ToObject(app.js)
-	selection := calls.Get("0").ToObject(app.js)
+	calls := app.jsArray("accessibilityCalls")
+	if len(calls) == 0 {
+		t.Fatal("expected accessibilityCalls")
+	}
+	selection, _ := calls[0].([]any)
 	var selected struct {
 		Start int `json:"start"`
 		End   int `json:"end"`
 	}
-	if err := json.Unmarshal([]byte(selection.Get("2").String()), &selected); err != nil {
+	if err := json.Unmarshal([]byte(asString(selection[2])), &selected); err != nil {
 		t.Fatal(err)
 	}
-	if selection.Get("1").String() != "selectText" || selected.Start != 1 || selected.End != 3 {
+	if asString(selection[1]) != "selectText" || selected.Start != 1 || selected.End != 3 {
 		t.Fatalf("selection action = %v", selection)
 	}
 

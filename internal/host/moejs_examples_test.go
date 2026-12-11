@@ -1,5 +1,3 @@
-//go:build moejs
-
 package host
 
 import (

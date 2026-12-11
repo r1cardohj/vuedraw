@@ -1,5 +1,3 @@
-//go:build moejs
-
 package host
 
 import (
@@ -111,6 +109,61 @@ func (app *application) jsGlobalBool(name string) bool {
 	}
 	b, _ := out.(bool)
 	return b
+}
+
+
+func (app *application) jsGlobalInt(name string) int64 {
+	return int64(app.jsGlobalFloat(name))
+}
+
+func (app *application) jsExport(name string) any {
+	v := app.jsGlobal(name)
+	if v.IsUndefined() || v.IsNull() {
+		return nil
+	}
+	out, err := app.js.ToGo(v)
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+func (app *application) jsArray(name string) []any {
+	out, _ := app.jsExport(name).([]any)
+	return out
+}
+
+func (app *application) jsObject(name string) map[string]any {
+	out, _ := app.jsExport(name).(map[string]any)
+	return out
+}
+
+func (app *application) jsDefined(name string) bool {
+	v := app.jsGlobal(name)
+	return !v.IsUndefined() && !v.IsNull()
+}
+
+func asInt64(v any) int64 {
+	switch n := v.(type) {
+	case int64:
+		return n
+	case int:
+		return int64(n)
+	case float64:
+		return int64(n)
+	default:
+		return 0
+	}
+}
+
+func asString(v any) string {
+	if v == nil {
+		return ""
+	}
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return fmt.Sprint(v)
 }
 
 func (app *application) wrapJSFunction(value moejs.Value) (jsCallable, bool) {

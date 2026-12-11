@@ -15,7 +15,7 @@ func platformReduceMotion() bool { return false }
 
 // RunBrowserApp evaluates the bundle and mounts it onto the canvas with
 // the given DOM id. Any number of applications can run side by side, each
-// with its own goja runtime and canvas. Drawing goes through the page's
+// with its own JS runtime and canvas. Drawing goes through the page's
 // vuedrawPresent(canvasID, frameJSON); text measures via vuedrawMeasureRuns.
 func RunBrowserApp(canvasID, source string) error {
 	app, err := newApplicationFromSource(canvasID+".js", source)
@@ -59,7 +59,7 @@ func runNativeWindow(app *application) error {
 		return float64(time.Since(surface.started).Microseconds()) / 1000
 	}
 	app.native.notify = func() {
-		// notify can fire inside a goja call stack; drain on a later turn.
+		// notify can fire inside a JS call stack; drain on a later turn.
 		js.Global().Call("setTimeout", oneShotBrowserCallback(func() {
 			if err := app.processNativeResults(); err != nil {
 				log.Printf("process native results: %v", err)
