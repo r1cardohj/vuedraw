@@ -1,0 +1,86 @@
+# Manual desktop release builds for Counter (template for shipping interpreter and/or JIT).
+# Default CI stays interpreter-only. Use workflow_dispatch to pick JIT vs non-JIT (or both).
+name: Desktop release
+
+on:
+  workflow_dispatch:
+    inputs:
+      jit:
+        description: Build with experimental moejs JIT (-tags moejs_jit / vuedraw --jit)
+        type: boolean
+        default: false
+      both:
+        description: Build both interpreter-only and JIT variants
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Resolve variants
+    runs-on: ubuntu-latest
+    outputs:
+      variants: ${{ steps.set.outputs.variants }}
+    steps:
+      - id: set
+        run: |
+          if [ "${{ inputs.both }}" = "true" ]; then
+            echo 'variants=["interpreter","jit"]' >> "$GITHUB_OUTPUT"
+          elif [ "${{ inputs.jit }}" = "true" ]; then
+            echo 'variants=["jit"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'variants=["interpreter"]' >> "$GITHUB_OUTPUT"
+          fi
+
+  windows-installer:
+    name: Windows installer (${{ matrix.variant }})
+    needs: resolve
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(needs.resolve.outputs.variants) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build CLI
+        run: npm run build:cli
+
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          choco install nsis --yes --no-progress
+          Add-Content $env:GITHUB_PATH 'C:\Program Files (x86)\NSIS'
+
+      - name: Build Counter installer
+        working-directory: examples/counter
+        shell: pwsh
+        run: |
+          $jit = '${{ matrix.variant }}' -eq 'jit'
+          if ($jit) {
+            node ../../packages/cli/dist/cli.js release --jit
+            $dir = 'dist/release/windows-amd64-jit'
+          } else {
+            node ../../packages/cli/dist/cli.js release
+            $dir = 'dist/release/windows-amd64'
+          }
+          if ($LASTEXITCODE -ne 0) { throw "vuedraw release exited with code $LASTEXITCODE" }
+          $installer = Get-ChildItem "$dir/*-setup.exe"
+          if (-not $installer) { throw "No Windows installer was produced under $dir" }
+          Write-Output "Installer (${{ matrix.variant }}): $($installer.FullName) ($($installer.Length) bytes)"

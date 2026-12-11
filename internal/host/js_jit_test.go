@@ -8,7 +8,7 @@ import (
 	"github.com/MoeForge/moejs"
 )
 
-func TestMoejsJITDefaultOffInUntaggedBuilds(t *testing.T) {
+func TestMoejsJITOffWithoutBuildTag(t *testing.T) {
 	// CI and default `go test ./...` must not pass -tags moejs_jit.
 	if moejs.JITEnabled() {
 		t.Fatal("moejs JIT is on; default builds must use the interpreter (omit -tags moejs_jit)")

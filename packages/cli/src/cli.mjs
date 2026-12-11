@@ -39,7 +39,7 @@ async function startDevelopment(appDirectory, appName, configFile, bundlePath, o
   } else {
     const executableName = process.platform === 'win32' ? `${appName}-dev.exe` : `${appName}-dev`
     executablePath = path.join(developmentDirectory, executableName)
-    await buildGoHost(appDirectory, executablePath, false)
+    await buildGoHost(appDirectory, executablePath, false, false, undefined, options.moejsJit)
   }
 
   let application = null
@@ -113,6 +113,7 @@ async function main() {
   const versionFlag = args.indexOf('--version')
   const installNsis = args.includes('--install-nsis')
   const split = args.includes('--split')
+  const moejsJit = args.includes('--jit')
   if (split && args.includes('--single')) throw new Error('--split and --single cannot be used together')
   if (command === 'release' && split) throw new Error('vuedraw release always embeds the application bundle; use vuedraw build --split for a split build')
   if (command === 'release' && hostFlag >= 0) throw new Error('vuedraw release builds each target from source and does not support --host')
@@ -121,10 +122,15 @@ async function main() {
   if (command !== 'release' && installNsis) throw new Error('--install-nsis is only available with vuedraw release')
   if (platformFlag >= 0 && !args[platformFlag + 1]) throw new Error('--platform requires a comma-separated target list')
   if (versionFlag >= 0 && !args[versionFlag + 1]) throw new Error('--version requires a version')
-  const releaseTargets = command === 'release' ? parseReleaseTargets(platformFlag >= 0 ? args[platformFlag + 1] : undefined) : []
+  const releaseTargets = command === 'release'
+    ? parseReleaseTargets(platformFlag >= 0 ? args[platformFlag + 1] : undefined).map((target) => (
+      moejsJit ? { ...target, directory: `${target.directory}-jit` } : target
+    ))
+    : []
   const options = {
     hostPath: hostFlag >= 0 ? args[hostFlag + 1] : null,
     split,
+    moejsJit,
   }
   if (hostFlag >= 0 && !options.hostPath) throw new Error('--host requires a path')
 
@@ -154,9 +160,9 @@ async function main() {
       const hostName = `${appName}-host-${target.directory}${target.platform === 'win32' ? '.exe' : ''}`
       const hostPath = path.join(appDirectory, 'node_modules', '.vuedraw', hostName)
       await mkdir(releaseDirectory, { recursive: true })
-      await buildGoHost(appDirectory, hostPath, true, true, target)
+      await buildGoHost(appDirectory, hostPath, true, true, target, moejsJit)
       await copyFile(hostPath, executablePath)
-      console.log(`Desktop application (${target.directory}): ${executablePath}`)
+      console.log(`Desktop application (${target.directory}${moejsJit ? ', moejs JIT' : ''}): ${executablePath}`)
       const installerPath = await packageApplication({
         appDirectory,
         appName,
@@ -180,7 +186,7 @@ async function main() {
     const hostName = process.platform === 'win32' ? `${appName}-host.exe` : `${appName}-host`
     hostPath = path.join(appDirectory, 'node_modules', '.vuedraw', hostName)
     await mkdir(path.dirname(hostPath), { recursive: true })
-    await buildGoHost(appDirectory, hostPath, true, !options.split)
+    await buildGoHost(appDirectory, hostPath, true, !options.split, undefined, options.moejsJit)
   }
   if (!existsSync(hostPath)) throw new Error(`Host executable does not exist: ${hostPath}`)
   if (options.split) {

@@ -67,10 +67,20 @@ npm run typecheck
 # Counter/Todo on moejs are covered by go test ./internal/host -run Moejs
 ```
 
-Optional experimental moejs JIT (default **off**; CI stays interpreter-only):
+Optional experimental moejs JIT is **build/release only** (default **off**; CI stays interpreter-only). No runtime env toggle:
 
 ```bash
+# Interpreter-only (default, smaller)
+go -C examples/counter build -o counter .
+vuedraw build
+vuedraw release
+
+# JIT-capable binary (-tags moejs_jit; JIT is on in that binary)
 go -C examples/counter build -tags moejs_jit -o counter .
-MOEJS_JIT=1 ./counter    # on in a moejs_jit binary; MOEJS_JIT=0 forces interpreter
+vuedraw build --jit
+vuedraw release --jit   # artifacts under dist/release/<os>-<arch>-jit
+
+# Ship both: run release twice (with and without --jit), or use
+# Actions → Desktop release → workflow_dispatch (jit / both).
 # See internal/host/README.md
 ```

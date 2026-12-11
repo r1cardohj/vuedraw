@@ -30,25 +30,30 @@ go -C examples/counter build -o counter .
 go -C examples/todo build -o todo .
 ```
 
-### Optional moejs JIT（默认关闭）
+### Optional moejs JIT（仅构建/发布时选择，默认关闭）
 
-默认构建只用解释器；CI 的 `go test ./...` **不要**加 `-tags moejs_jit`。
+JIT **只**通过 Go build tag 开关：有 `-tags moejs_jit` 的二进制启用 JIT；没有 tag 的构建只有解释器（更小）。VueDraw **不**提供运行时 `MOEJS_JIT` 开关。CI 的 `go test ./...` / 默认 `vuedraw build|release` **不要**加该 tag。
 
-与 moejs 自身 opt-in 一致（amd64/arm64；macOS app / iOS 不支持 JIT）：
+支持 amd64/arm64；macOS app / iOS 不支持 JIT（与 moejs 一致）。
 
 ```bash
-# Build Counter / Todo with the experimental JIT linked
+# Interpreter-only (default)
+go -C examples/counter build -o counter .
+vuedraw build
+vuedraw release                         # dist/release/<os>-<arch>
+
+# JIT binary (JIT is on; no runtime env)
 go -C examples/counter build -tags moejs_jit -o counter .
-go -C examples/todo build -tags moejs_jit -o todo .
+vuedraw build --jit
+vuedraw release --jit                   # dist/release/<os>-<arch>-jit
 
-# Runtime: JIT is on by default in a moejs_jit binary; be explicit with env
-MOEJS_JIT=1 ./counter          # leave JIT on
-MOEJS_JIT=0 ./counter          # force interpreter in the same binary
-
-# Headless proof still works without JIT (default)
-go test ./internal/host -run 'Moejs|JITDefault' -v
-# Optional: exercise a JIT-tagged host test binary locally
+# Headless proof (interpreter)
+go test ./internal/host -run 'Moejs|JITOff' -v
+# Optional local JIT host tests
 go test -tags moejs_jit ./internal/host -run Moejs -v
+
+# Ship both variants: release twice, or GitHub Actions → Desktop release
+# (workflow_dispatch inputs: jit / both).
 ```
 
 应用命令由 `@vuedraw/cli` 提供，桌面宿主和 bundle 路径不需要手动管理。开发模式使用外部 `app.js`，纯样式修改只更新样式并重绘，SFC 模板修改会原地重渲染，脚本修改会重载对应组件（包括根组件），其他模块修改则重载整个应用。构建失败时保留当前应用。发布构建默认通过 `go:embed` 将 bundle 编译进应用自己的 Go 模块，生成单个独立可执行文件；`--split` 改为输出可执行文件和外部 `app.js`。使用预编译 `--host` 的单文件构建仍采用追加 bundle 的方式。高级场景可通过 `-app` 指定外部 bundle。

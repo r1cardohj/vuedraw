@@ -94,12 +94,28 @@ export function nativeFeatureSource(features: NativeFeature[]): string {
   return `package main\n\nimport (\n${imports.join('\n')}\n)\n\nfunc init() {\n${registrations.join('\n')}\n}\n`
 }
 
+/** Go `build` argv after the `build` verb (tags, ldflags, -o, package). */
+export function goBuildArgs(
+  executablePath: string,
+  options: { release?: boolean; windows?: boolean; moejsJit?: boolean } = {},
+): string[] {
+  const args = ['build']
+  if (options.moejsJit) args.push('-tags', 'moejs_jit')
+  if (options.release) {
+    const linkerFlags = options.windows ? '-s -w -H=windowsgui' : '-s -w'
+    args.push('-trimpath', `-ldflags=${linkerFlags}`)
+  }
+  args.push('-o', executablePath, '.')
+  return args
+}
+
 export async function buildGoHost(
   appDirectory: string,
   executablePath: string,
   release: boolean,
   embedBundle = false,
   target?: GoBuildTarget,
+  moejsJit = false,
 ): Promise<void> {
   if (!existsSync(path.join(appDirectory, 'go.mod'))) {
     throw new Error('Building requires a go.mod in the application root (see the scaffolded main.go and commands.go)')
@@ -132,13 +148,7 @@ export async function buildGoHost(
         await writeFile(windowsResource, windowsIconResource(await readFile(iconPath), windowsArchitecture))
       }
     }
-    const args = ['build']
-    if (release) {
-      const linkerFlags = windows ? '-s -w -H=windowsgui' : '-s -w'
-      args.push('-trimpath', `-ldflags=${linkerFlags}`)
-    }
-    args.push('-o', executablePath, '.')
-    await runGo(appDirectory, args, target)
+    await runGo(appDirectory, goBuildArgs(executablePath, { release, windows, moejsJit }), target)
   } finally {
     if (windows) await rm(windowsResource, { force: true })
     await rm(nativeGeneratedFile, { force: true })
