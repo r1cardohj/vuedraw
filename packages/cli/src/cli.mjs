@@ -12,7 +12,7 @@ import { createNewApplication, initApplication } from './scaffold.ts'
 import { appendApplicationBundle } from './single.ts'
 import { buildGoHost } from './go-host.ts'
 import { packageApplication, parseReleaseTargets, resolveReleaseVersion } from './release.ts'
-import { loadVuedrawConfig } from './window-config.ts'
+import { loadVuedrawConfig, resolveMoejsJit } from './window-config.ts'
 
 function stopProcess(child) {
   return new Promise((resolve) => {
@@ -113,7 +113,10 @@ async function main() {
   const versionFlag = args.indexOf('--version')
   const installNsis = args.includes('--install-nsis')
   const split = args.includes('--split')
-  const moejsJit = args.includes('--jit')
+  const jit = args.includes('--jit')
+  const noJit = args.includes('--no-jit')
+  if (jit && noJit) throw new Error('--jit and --no-jit cannot be used together')
+  const jitFlag = jit ? true : noJit ? false : undefined
   if (split && args.includes('--single')) throw new Error('--split and --single cannot be used together')
   if (command === 'release' && split) throw new Error('vuedraw release always embeds the application bundle; use vuedraw build --split for a split build')
   if (command === 'release' && hostFlag >= 0) throw new Error('vuedraw release builds each target from source and does not support --host')
@@ -122,15 +125,9 @@ async function main() {
   if (command !== 'release' && installNsis) throw new Error('--install-nsis is only available with vuedraw release')
   if (platformFlag >= 0 && !args[platformFlag + 1]) throw new Error('--platform requires a comma-separated target list')
   if (versionFlag >= 0 && !args[versionFlag + 1]) throw new Error('--version requires a version')
-  const releaseTargets = command === 'release'
-    ? parseReleaseTargets(platformFlag >= 0 ? args[platformFlag + 1] : undefined).map((target) => (
-      moejsJit ? { ...target, directory: `${target.directory}-jit` } : target
-    ))
-    : []
   const options = {
     hostPath: hostFlag >= 0 ? args[hostFlag + 1] : null,
     split,
-    moejsJit,
   }
   if (hostFlag >= 0 && !options.hostPath) throw new Error('--host requires a path')
 
@@ -138,7 +135,14 @@ async function main() {
   const packageJson = JSON.parse(await readFile(path.join(appDirectory, 'package.json'), 'utf8'))
   const appName = packageJson.name.split('/').at(-1)
   if (!appName) throw new Error('The application package must have a name')
-  const applicationConfig = command === 'release' ? await loadVuedrawConfig(path.join(appDirectory, 'vuedraw.config.json')) : undefined
+  const applicationConfig = await loadVuedrawConfig(path.join(appDirectory, 'vuedraw.config.json'))
+  const moejsJit = resolveMoejsJit(jitFlag, applicationConfig)
+  options.moejsJit = moejsJit
+  const releaseTargets = command === 'release'
+    ? parseReleaseTargets(platformFlag >= 0 ? args[platformFlag + 1] : undefined).map((target) => (
+      moejsJit ? { ...target, directory: `${target.directory}-jit` } : target
+    ))
+    : []
   const releaseVersion = command === 'release'
     ? resolveReleaseVersion(packageJson.version, applicationConfig?.release?.version, versionFlag >= 0 ? args[versionFlag + 1] : undefined)
     : undefined

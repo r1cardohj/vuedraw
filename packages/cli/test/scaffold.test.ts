@@ -56,6 +56,7 @@ describe('application scaffolding', () => {
       title: 'sample-app', width: 800, height: 600, minWidth: 480, minHeight: 360, resizable: true,
     })
     expect(windowConfig.native).toEqual({ features: [] })
+    expect(windowConfig.moejs).toEqual({ jit: false })
     expect(windowConfig.release).toEqual({ name: 'sample-app', identifier: 'dev.vuedraw.sample-app' })
   })
 

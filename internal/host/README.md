@@ -34,6 +34,8 @@ go -C examples/todo build -o todo .
 
 JIT **只**通过 Go build tag 开关：有 `-tags moejs_jit` 的二进制启用 JIT；没有 tag 的构建只有解释器（更小）。VueDraw **不**提供运行时 `MOEJS_JIT` 开关。CI 的 `go test ./...` / 默认 `vuedraw build|release` **不要**加该 tag。
 
+在 `vuedraw.config.json` 中设置 `"moejs": { "jit": true }` 可把 JIT 作为项目默认构建方式；仅 `vuedraw dev|build|release` 读取该字段（原始 `go build` 仍直接看 tag），`--jit` / `--no-jit` 覆盖它。修改后需重启 `vuedraw dev`，因为宿主只在启动时构建。
+
 支持 amd64/arm64；macOS app / iOS 不支持 JIT（与 moejs 一致）。
 
 ```bash
@@ -47,13 +49,17 @@ go -C examples/counter build -tags moejs_jit -o counter .
 vuedraw build --jit
 vuedraw release --jit                   # dist/release/<os>-<arch>-jit
 
+# Project default (build-time only; CLI flags win):
+#   "moejs": { "jit": true } in vuedraw.config.json
+vuedraw build --no-jit                  # force interpreter even when config says true
+
 # Headless proof (interpreter)
 go test ./internal/host -run 'Moejs|JITOff' -v
 # Optional local JIT host tests
 go test -tags moejs_jit ./internal/host -run Moejs -v
 
-# Ship both variants: release twice, or GitHub Actions → Desktop release
-# (workflow_dispatch inputs: jit / both).
+# Ship both variants: release twice（分别 --jit / --no-jit）, or GitHub Actions
+# → Desktop release (workflow_dispatch inputs: jit / both).
 ```
 
 应用命令由 `@vuedraw/cli` 提供，桌面宿主和 bundle 路径不需要手动管理。开发模式使用外部 `app.js`，纯样式修改只更新样式并重绘，SFC 模板修改会原地重渲染，脚本修改会重载对应组件（包括根组件），其他模块修改则重载整个应用。构建失败时保留当前应用。发布构建默认通过 `go:embed` 将 bundle 编译进应用自己的 Go 模块，生成单个独立可执行文件；`--split` 改为输出可执行文件和外部 `app.js`。使用预编译 `--host` 的单文件构建仍采用追加 bundle 的方式。高级场景可通过 `-app` 指定外部 bundle。

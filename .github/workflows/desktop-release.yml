@@ -77,7 +77,8 @@ jobs:
             node ../../packages/cli/dist/cli.js release --jit
             $dir = 'dist/release/windows-amd64-jit'
           } else {
-            node ../../packages/cli/dist/cli.js release
+            # Explicit: the app's vuedraw.config.json `moejs.jit` may default to true.
+            node ../../packages/cli/dist/cli.js release --no-jit
             $dir = 'dist/release/windows-amd64'
           }
           if ($LASTEXITCODE -ne 0) { throw "vuedraw release exited with code $LASTEXITCODE" }

@@ -67,7 +67,7 @@ npm run typecheck
 # Counter/Todo on moejs are covered by go test ./internal/host -run Moejs
 ```
 
-Optional experimental moejs JIT is **build/release only** (default **off**; CI stays interpreter-only). No runtime env toggle:
+Optional experimental moejs JIT is **build/release only** (default **off**; CI stays interpreter-only). No runtime env toggle. Set `"moejs": { "jit": true }` in `vuedraw.config.json` to make it the project default for `vuedraw dev|build|release`; `--jit` / `--no-jit` override it, and changing it requires restarting `vuedraw dev` (the host is built once at startup).
 
 ```bash
 # Interpreter-only (default, smaller)
@@ -80,7 +80,11 @@ go -C examples/counter build -tags moejs_jit -o counter .
 vuedraw build --jit
 vuedraw release --jit   # artifacts under dist/release/<os>-<arch>-jit
 
-# Ship both: run release twice (with and without --jit), or use
+# Project default (build-time only; CLI flags win):
+#   "moejs": { "jit": true } in vuedraw.config.json
+vuedraw build --no-jit  # force the interpreter build even when config says true
+
+# Ship both: run release twice (--jit and --no-jit), or use
 # Actions → Desktop release → workflow_dispatch (jit / both).
 # See internal/host/README.md
 ```
