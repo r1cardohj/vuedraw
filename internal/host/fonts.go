@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
@@ -55,6 +56,84 @@ func systemFontCandidates() (regular []string, bold []string) {
 		}
 	}
 	return regular, bold
+}
+
+// primaryFontCandidates lists the UI fonts of the software text path, which
+// draws canvas text. They match the engine's "system-ui" family as closely as
+// the platform lets us, and only load when no Inter face is embedded.
+func primaryFontCandidates() (regular, bold []string) {
+	switch runtime.GOOS {
+	case "windows":
+		windir := os.Getenv("WINDIR")
+		if windir == "" {
+			windir = `C:\Windows`
+		}
+		dir := filepath.Join(windir, "Fonts")
+		regular = []string{"segoeui.ttf", "arial.ttf", "tahoma.ttf"}
+		bold = []string{"segoeuib.ttf", "arialbd.ttf", "tahomabd.ttf"}
+		for i := range regular {
+			regular[i] = filepath.Join(dir, regular[i])
+		}
+		for i := range bold {
+			bold[i] = filepath.Join(dir, bold[i])
+		}
+	case "darwin":
+		regular = []string{"/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/Helvetica.ttc"}
+		bold = regular
+	default:
+		regular = []string{
+			"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+			"/usr/share/fonts/TTF/DejaVuSans.ttf",
+			"/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+		}
+		bold = []string{
+			"/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+			"/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+			"/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+		}
+	}
+	fallbackRegular, fallbackBold := systemFontCandidates()
+	return append(regular, fallbackRegular...), append(bold, fallbackBold...)
+}
+
+func (r *renderer) loadPrimary() {
+	regularPaths, boldPaths := primaryFontCandidates()
+	for _, path := range regularPaths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		if parsed := r.parseFont(data, strings.HasSuffix(strings.ToLower(path), ".ttc")); len(parsed) > 0 {
+			r.regular = parsed[0]
+			break
+		}
+	}
+	if r.regular == nil {
+		return
+	}
+	for _, path := range boldPaths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		if parsed := r.parseFont(data, strings.HasSuffix(strings.ToLower(path), ".ttc")); len(parsed) > 0 {
+			r.semiBold = parsed[0]
+			break
+		}
+	}
+	if r.semiBold == nil {
+		r.semiBold = r.regular
+	}
+}
+
+// ensurePrimary loads the system UI font for canvas text once, when the
+// embedded Inter faces are not part of the build.
+func (r *renderer) ensurePrimary() {
+	if r.regular != nil || r.primaryTried {
+		return
+	}
+	r.primaryTried = true
+	r.loadPrimary()
 }
 
 func (r *renderer) loadFallbacks() {
@@ -139,8 +218,11 @@ func (r *renderer) fallbackFace(source *opentype.Font, fontSize float64) font.Fa
 
 func (r *renderer) faceForRune(char rune, fontSize float64, weight any) font.Face {
 	primary := r.face(fontSize, weight)
+	if primary == nil {
+		return nil
+	}
 	source := r.regular
-	if fontWeightValue(weight) >= 600 {
+	if fontWeightValue(weight) >= 600 && r.semiBold != nil {
 		source = r.semiBold
 	}
 	if fontHasGlyph(source, char) {

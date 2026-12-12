@@ -4,6 +4,8 @@
 
 JS 宿主在 `js_runtime.go`：注入 `__vuedrawNative`，并用 `jsCallable` / `callJS` 包装桌面回调。moejs 以 `MutableIntrinsics: true` 运行（Vue Proxy / 原型需要）。许可为 Apache-2.0（含其 THIRD_PARTY_NOTICES）。
 
+字体：桌面构建使用系统文本引擎（DirectWrite / Core Text / Pango）和系统 fallback，不内嵌字体；Canvas 2D 文本在没有内嵌字体时使用系统 UI 字体（Segoe UI / SF / DejaVu）。只有 `internal/text` 没有引擎的平台才内嵌 `internal/host/assets/Inter_*.ttf`；需要强制带上兜底字体时用 `-tags vuedraw_fontfallback`。
+
 本目录是 `github.com/r1cardohj/vuedraw` 模块的内部宿主实现，公开 API 在仓库根的 `vuedraw.go`（`NewApp` / `App.Run`）。通用 Host 入口在 `cmd/vuedraw-host/`。
 
 ```bash

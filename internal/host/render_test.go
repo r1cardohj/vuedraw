@@ -59,6 +59,9 @@ func TestFontWeightValue(t *testing.T) {
 }
 
 func TestMeasureTextAndCacheFaces(t *testing.T) {
+	if regularFont == nil {
+		t.Skip("fallback fonts are not embedded; build with -tags vuedraw_fontfallback")
+	}
 	renderer, err := newRenderer()
 	if err != nil {
 		t.Fatalf("newRenderer: %v", err)
@@ -92,6 +95,9 @@ func TestMeasureTextAndCacheFaces(t *testing.T) {
 }
 
 func TestMeasureTextFallback(t *testing.T) {
+	if regularFont == nil {
+		t.Skip("fallback fonts are not embedded; build with -tags vuedraw_fontfallback")
+	}
 	renderer, err := newRenderer()
 	if err != nil {
 		t.Fatalf("newRenderer: %v", err)
@@ -120,6 +126,9 @@ func TestMeasureTextFallback(t *testing.T) {
 }
 
 func TestRasterizeTextFallback(t *testing.T) {
+	if regularFont == nil {
+		t.Skip("fallback fonts are not embedded; build with -tags vuedraw_fontfallback")
+	}
 	renderer, err := newRenderer()
 	if err != nil {
 		t.Fatalf("newRenderer: %v", err)
