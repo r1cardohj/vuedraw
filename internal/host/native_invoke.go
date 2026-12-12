@@ -224,6 +224,9 @@ func (app *application) registerNativeCommands() {
 		if err := json.Unmarshal([]byte(payload), &args); err != nil {
 			return "", err
 		}
+		if isRemoteImageSource(args.Src) && !app.nativeFeatures["http"] {
+			return "", errRemoteImageFeature
+		}
 		img, err := loadImage(args.Src)
 		if err != nil {
 			return "", err

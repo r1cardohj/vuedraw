@@ -3,23 +3,30 @@ package host
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
-	"io"
 	"math"
-	"net/http"
 	"os"
 	"strings"
 	"sync"
-	"time"
 
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
+
+	"github.com/r1cardohj/vuedraw/internal/imagefetch"
 )
+
+// errRemoteImageFeature tells the app how to enable http(s) image sources.
+var errRemoteImageFeature = errors.New(`remote image sources require the "http" native feature`)
+
+func isRemoteImageSource(src string) bool {
+	return strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://")
+}
 
 var images = struct {
 	sync.Mutex
@@ -49,17 +56,12 @@ func loadImage(src string) (image.Image, error) {
 			return nil, err
 		}
 		raw = decoded
-	case strings.HasPrefix(src, "http://"), strings.HasPrefix(src, "https://"):
-		client := &http.Client{Timeout: 15 * time.Second}
-		resp, err := client.Get(src)
-		if err != nil {
-			return nil, err
+	case isRemoteImageSource(src):
+		var err error
+		raw, err = imagefetch.Load(src)
+		if errors.Is(err, imagefetch.ErrUnavailable) {
+			return nil, errRemoteImageFeature
 		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("image fetch: %s", resp.Status)
-		}
-		raw, err = io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 		if err != nil {
 			return nil, err
 		}
