@@ -40,6 +40,7 @@ From this repo:
 npm install
 npm run dev            # Counter
 npm run dev:todo
+npm run dev:md         # Makima — flagship Markdown note editor
 npm run dev:windows    # multi-window Model A
 ```
 

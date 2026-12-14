@@ -1,16 +1,24 @@
-import type { Button, CheckBox, Input, Markdown, ScrollView, Text, TextArea, View, VirtualList } from '@vuedraw/components'
+import type {
+  Button,
+  Dialog,
+  Markdown,
+  ScrollView,
+  Text,
+  TextArea,
+  ToastHost,
+  View,
+} from '@vuedraw/components'
 
 declare module 'vue' {
   export interface GlobalComponents {
     Button: typeof Button
-    CheckBox: typeof CheckBox
-    Input: typeof Input
+    Dialog: typeof Dialog
     Markdown: typeof Markdown
     ScrollView: typeof ScrollView
     TextArea: typeof TextArea
     Text: typeof Text
+    ToastHost: typeof ToastHost
     View: typeof View
-    VirtualList: typeof VirtualList
   }
 }
 

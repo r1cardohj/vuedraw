@@ -2,6 +2,7 @@
   "name": "@vuedraw/markdown",
   "version": "0.1.7",
   "private": true,
+  "description": "Makima — VueDraw flagship Markdown note editor showcase",
   "type": "module",
   "scripts": {
     "dev": "vuedraw dev",
