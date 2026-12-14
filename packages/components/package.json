@@ -1,6 +1,6 @@
 {
   "name": "@vuedraw/components",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/r1cardohj/vuedraw.git",
@@ -13,9 +13,9 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
-    "@vuedraw/core": "0.1.6",
-    "@vuedraw/native": "0.1.6",
-    "@vuedraw/renderer-interface": "0.1.6",
+    "@vuedraw/core": "0.1.7",
+    "@vuedraw/native": "0.1.7",
+    "@vuedraw/renderer-interface": "0.1.7",
     "@vue/runtime-core": "^3.5.0"
   }
 }
